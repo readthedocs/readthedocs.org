@@ -31,11 +31,11 @@ billiard==4.3.2
     # via
     #   -r requirements/pip.txt
     #   celery
-boto3==1.43.126
+boto3==1.44.3
     # via
     #   -r requirements/pip.txt
     #   django-storages
-botocore==1.43.126
+botocore==1.44.3
     # via
     #   -r requirements/pip.txt
     #   boto3
@@ -85,7 +85,7 @@ colorama==0.4.6
     # via
     #   -r requirements/pip.txt
     #   bumpver
-coverage[toml]==7.17.2
+coverage[toml]==7.17.3
     # via pytest-cov
 cron-descriptor==1.4.5
     # via
@@ -132,7 +132,7 @@ django==5.2.19
     #   djangorestframework
     #   drf-extensions
     #   jsonfield
-django-allauth[mfa,saml,socialaccount]==65.21.1
+django-allauth[mfa,saml,socialaccount]==65.22.1
     # via -r requirements/pip.txt
 django-autoslug==1.9.9
     # via -r requirements/pip.txt
@@ -203,7 +203,7 @@ drf-extensions==0.8.0
     # via -r requirements/pip.txt
 drf-flex-fields==1.0.2
     # via -r requirements/pip.txt
-elastic-transport==9.4.2
+elastic-transport==9.4.3
     # via
     #   -r requirements/pip.txt
     #   elasticsearch
@@ -217,12 +217,12 @@ fido2==2.2.1
     # via
     #   -r requirements/pip.txt
     #   django-allauth
-filelock==4.2.9
+filelock==4.2.10
     # via
     #   -r requirements/pip.txt
     #   python-discovery
     #   virtualenv
-gunicorn==26.2.0
+gunicorn==27.0.1
     # via -r requirements/pip.txt
 idna==3.20
     # via
@@ -294,9 +294,9 @@ prompt-toolkit==3.0.53
     # via
     #   -r requirements/pip.txt
     #   click-repl
-psycopg[binary,pool]==3.3.8
+psycopg[binary,pool]==3.3.9
     # via -r requirements/pip.txt
-psycopg-binary==3.3.8
+psycopg-binary==3.3.9
     # via
     #   -r requirements/pip.txt
     #   psycopg
@@ -382,7 +382,7 @@ qrcode==8.2
     #   django-allauth
 redis==8.1.0
     # via -r requirements/pip.txt
-regex==2026.11.7
+regex==2026.11.9
     # via -r requirements/pip.txt
 requests==2.34.2
     # via

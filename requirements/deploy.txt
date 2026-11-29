@@ -29,11 +29,11 @@ billiard==4.3.2
     # via
     #   -r requirements/pip.txt
     #   celery
-boto3==1.43.126
+boto3==1.44.3
     # via
     #   -r requirements/pip.txt
     #   django-storages
-botocore==1.43.126
+botocore==1.44.3
     # via
     #   -r requirements/pip.txt
     #   boto3
@@ -127,7 +127,7 @@ django==5.2.19
     #   djangorestframework
     #   drf-extensions
     #   jsonfield
-django-allauth[mfa,saml,socialaccount]==65.21.1
+django-allauth[mfa,saml,socialaccount]==65.22.1
     # via -r requirements/pip.txt
 django-autoslug==1.9.9
     # via -r requirements/pip.txt
@@ -192,7 +192,7 @@ drf-extensions==0.8.0
     # via -r requirements/pip.txt
 drf-flex-fields==1.0.2
     # via -r requirements/pip.txt
-elastic-transport==9.4.2
+elastic-transport==9.4.3
     # via
     #   -r requirements/pip.txt
     #   elasticsearch
@@ -206,12 +206,12 @@ fido2==2.2.1
     # via
     #   -r requirements/pip.txt
     #   django-allauth
-filelock==4.2.9
+filelock==4.2.10
     # via
     #   -r requirements/pip.txt
     #   python-discovery
     #   virtualenv
-gunicorn==26.2.0
+gunicorn==27.0.1
     # via -r requirements/pip.txt
 idna==3.20
     # via
@@ -253,7 +253,7 @@ markdown==3.11.3
     # via -r requirements/pip.txt
 matplotlib-inline==0.2.2
     # via ipython
-newrelic==14.2.0
+newrelic==14.3.0
     # via -r requirements/deploy.in
 oauthlib==4.0.1
     # via
@@ -286,9 +286,9 @@ prompt-toolkit==3.0.53
     #   ipython
 psutil==7.2.2
     # via ipython
-psycopg[binary,pool]==3.3.8
+psycopg[binary,pool]==3.3.9
     # via -r requirements/pip.txt
-psycopg-binary==3.3.8
+psycopg-binary==3.3.9
     # via
     #   -r requirements/pip.txt
     #   psycopg
@@ -360,7 +360,7 @@ qrcode==8.2
     #   django-allauth
 redis==8.1.0
     # via -r requirements/pip.txt
-regex==2026.11.7
+regex==2026.11.9
     # via -r requirements/pip.txt
 requests==2.34.2
     # via
@@ -384,7 +384,7 @@ s3transfer==0.19.3
     #   boto3
 selectolax==1.0.2
     # via -r requirements/pip.txt
-sentry-sdk==2.74.0
+sentry-sdk==2.75.0
     # via structlog-sentry
 six==1.17.0
     # via
