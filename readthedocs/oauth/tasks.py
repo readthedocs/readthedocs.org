@@ -326,7 +326,7 @@ class GitHubAppWebhookHandler:
         except Exception:
             if self.event in ("push", "pull_request"):
                 for project in self._get_projects():
-                    self._record_event(project, "Failed to handle event.", status_code=500)
+                    self._record_event(project, "Failed to handle {event}.", status_code=500)
             raise
 
     def _handle_installation_event(self):
@@ -590,9 +590,9 @@ class GitHubAppWebhookHandler:
         if created or deleted:
             for project in self._get_projects():
                 if trigger_sync_versions(project):
-                    self._record_event(project, "Started syncing versions.")
+                    self._record_event(project, "Version sync started after {event}.")
                 else:
-                    self._record_event(project, "Skipped syncing versions.")
+                    self._record_event(project, "Version sync skipped after {event}.")
             return
 
         version_name, version_type = parse_version_from_ref(self.data["ref"])
@@ -642,20 +642,31 @@ class GitHubAppWebhookHandler:
                             break
 
                 if rule_triggered_for_project:
-                    self._record_event(project, "Automation rule matched, triggered build.")
+                    self._record_event(
+                        project, "Build triggered by an automation rule after {event}."
+                    )
                 else:
-                    self._record_event(project, "No automation rule matched, skipped build.")
+                    self._record_event(
+                        project, "Build skipped after {event}, no automation rule matched."
+                    )
             else:
                 to_build, not_building = build_versions_from_names(
                     project, [VersionInfo(name=version_name, type=version_type)]
                 )
                 if to_build:
-                    detail = f"Triggered builds: {', '.join(sorted(to_build))}."
+                    self._record_event(
+                        project,
+                        "Build triggered for {versions} after {event}.",
+                        versions=", ".join(sorted(to_build)),
+                    )
                 elif not_building:
-                    detail = f"Not built (inactive or skipped): {', '.join(sorted(not_building))}."
+                    self._record_event(
+                        project,
+                        "Build skipped after {event}, inactive or skipped versions: {versions}.",
+                        versions=", ".join(sorted(not_building)),
+                    )
                 else:
-                    detail = "Skipped, no version matches."
-                self._record_event(project, detail)
+                    self._record_event(project, "Build skipped after {event}, no version matches.")
 
     def _handle_pull_request_event(self):
         """
@@ -681,10 +692,14 @@ class GitHubAppWebhookHandler:
             # Closed events are still handled below, so uploaded previews get cleaned up.
             for project in self._get_projects():
                 if project.is_direct_upload:
-                    self._record_event(project, "Skipped, project uses direct upload.")
+                    self._record_event(
+                        project, "Build skipped for {event}, the project uses direct upload."
+                    )
                     continue
                 if not project.external_builds_enabled:
-                    self._record_event(project, "Skipped, pull request previews are disabled.")
+                    self._record_event(
+                        project, "Build skipped for {event}, pull request previews are disabled."
+                    )
                     continue
 
                 external_version = get_or_create_external_version(
@@ -738,9 +753,13 @@ class GitHubAppWebhookHandler:
                             break
 
                     if rule_triggered:
-                        self._record_event(project, "Automation rule matched, triggered build.")
+                        self._record_event(
+                            project, "Build triggered by an automation rule for {event}."
+                        )
                     else:
-                        self._record_event(project, "No automation rule matched, skipped build.")
+                        self._record_event(
+                            project, "Build skipped for {event}, no automation rule matched."
+                        )
                 else:
                     _, build = trigger_build(
                         project=project,
@@ -748,18 +767,21 @@ class GitHubAppWebhookHandler:
                         commit=external_version.identifier,
                         from_webhook=True,
                     )
-                    self._record_event(
-                        project, f"Triggered build {build.pk}." if build else "Skipped build."
-                    )
+                    if build:
+                        self._record_event(
+                            project, "Build {build_id} triggered for {event}.", build_id=build.pk
+                        )
+                    else:
+                        self._record_event(project, "Build skipped for {event}.")
             return
 
         if action == "closed":
             # Queue the external version for deletion.
             for project in self._get_projects():
                 if close_external_version(project=project, version_data=external_version_data):
-                    self._record_event(project, "Closed, deleting its version.")
+                    self._record_event(project, "Version deleted for closed {event}.")
                 else:
-                    self._record_event(project, "Closed, no version to delete.")
+                    self._record_event(project, "No version to delete for closed {event}.")
             return
 
         # We don't care about the other actions.
@@ -851,13 +873,19 @@ class GitHubAppWebhookHandler:
         # A GitHub App receives this webhook by default and cannot unsubscribe from this event.
         # We don't need to do anything here for now.
 
-    def _record_event(self, project, detail, status_code=200):
-        """Log what we did with the event, and save it on the project's GitHub App integration."""
+    def _record_event(self, project, detail, status_code=200, **context):
+        """
+        Log what we did with the event, and save it on the project's GitHub App integration.
+
+        ``detail`` is a sentence where ``{event}`` is replaced by the event's description,
+        like "pull request #42" or "push to main".
+        """
         if self.event == "pull_request":
-            detail = f"Pull request #{self.data['pull_request']['number']}: {detail}"
+            event = f"pull request #{self.data['pull_request']['number']}"
         else:
             version_name, _ = parse_version_from_ref(self.data["ref"])
-            detail = f"Push to {version_name}: {detail}"
+            event = f"push to {version_name}"
+        detail = detail.format(event=event, **context)
         log.info("Recorded GitHub App event.", event_detail=detail)
         integration = project.integrations.filter(integration_type=Integration.GITHUBAPP).first()
         if integration:

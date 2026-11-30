@@ -483,7 +483,7 @@ class TestGitHubAppWebhook(TestCase):
         exchange = integration.exchanges.get()
         assert exchange.request_headers["X-GitHub-Event"] == "push"
         version_slugs = ", ".join(sorted([self.version_main.slug, self.version_latest.slug]))
-        assert exchange.response_detail == f"Push to main: Triggered builds: {version_slugs}."
+        assert exchange.response_detail == f"Build triggered for {version_slugs} after push to main."
 
     @mock.patch("readthedocs.core.views.hooks.trigger_build", return_value=(None, None))
     def test_push_branch_build_skipped(self, trigger_build):
@@ -508,7 +508,7 @@ class TestGitHubAppWebhook(TestCase):
         version_slugs = ", ".join(sorted([self.version_main.slug, self.version_latest.slug]))
         assert (
             integration.exchanges.get().response_detail
-            == f"Push to main: Not built (inactive or skipped): {version_slugs}."
+            == f"Build skipped after push to main, inactive or skipped versions: {version_slugs}."
         )
 
     @mock.patch("readthedocs.core.views.hooks.trigger_build", side_effect=Exception)
@@ -532,7 +532,7 @@ class TestGitHubAppWebhook(TestCase):
         integration = self.project.integrations.get(integration_type=Integration.GITHUBAPP)
         exchange = integration.exchanges.get()
         assert exchange.status_code == 500
-        assert exchange.response_detail == "Push to main: Failed to handle event."
+        assert exchange.response_detail == "Failed to handle push to main."
 
     @mock.patch(
         "readthedocs.core.views.hooks.trigger_build", return_value=(None, mock.sentinel.build)
@@ -605,7 +605,7 @@ class TestGitHubAppWebhook(TestCase):
         exchange = integration.exchanges.get()
         assert exchange.request_headers["X-GitHub-Event"] == "pull_request"
         assert json.loads(exchange.request_body) == payload
-        assert exchange.response_detail == f"Pull request #1: Triggered build {build.pk}."
+        assert exchange.response_detail == f"Build {build.pk} triggered for pull request #1."
 
     @mock.patch("readthedocs.oauth.tasks.trigger_build")
     def test_pull_request_opened_pr_previews_disabled(self, trigger_build):
@@ -641,7 +641,7 @@ class TestGitHubAppWebhook(TestCase):
         integration = self.project.integrations.get(integration_type=Integration.GITHUBAPP)
         exchange = integration.exchanges.get()
         assert (
-            exchange.response_detail == "Pull request #1: Skipped, pull request previews are disabled."
+            exchange.response_detail == "Build skipped for pull request #1, pull request previews are disabled."
         )
 
     @mock.patch("readthedocs.oauth.tasks.trigger_build")
