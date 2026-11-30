@@ -203,6 +203,19 @@ class TestBuildMediaStorage(TestCase):
             self.storage.rclone_sync_directory(tmp_files_dir, storage_dir)
         self.assertFileTree(storage_dir, tree)
 
+    def test_rclone_sync_uses_fast_list(self):
+        from readthedocs.storage import rclone
+
+        with (
+            override_settings(DOCROOT=files_dir),
+            mock.patch.object(rclone.subprocess, "run") as run,
+        ):
+            self.storage.rclone_sync_directory(files_dir, "files")
+
+        command = run.call_args.args[0]
+        assert command[1] == "sync"
+        assert "--fast-list" in command[: command.index("--")]
+
     def test_rclone_sync_source_symlink(self):
         tmp_dir = Path(tempfile.mkdtemp())
         tmp_symlink_dir = Path(tempfile.mkdtemp()) / "files"
