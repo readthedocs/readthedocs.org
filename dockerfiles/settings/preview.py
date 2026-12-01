@@ -1,9 +1,3 @@
-"""
-Settings for dashboard previews of a pull request.
-
-One process, SQLite baked into the image, no Celery workers, no builds.
-"""
-
 import os
 
 from .test import CommunityTestSettings
@@ -17,16 +11,21 @@ class DisableMigrations(dict):
         return None
 
 
-class CommunityPreviewSettings(CommunityTestSettings):
+class PreviewSettings(CommunityTestSettings):
+    """Dashboard preview of a pull request: one process, SQLite, no builds."""
+
     PRODUCTION_DOMAIN = os.environ.get("RTD_PRODUCTION_DOMAIN", "localhost:8000")
     PUBLIC_DOMAIN = PRODUCTION_DOMAIN
     PUBLIC_API_URL = f"https://{PRODUCTION_DOMAIN}"
     SESSION_COOKIE_DOMAIN = None
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+    ACCOUNT_EMAIL_VERIFICATION = "none"
 
     # Create tables straight from the models, like ``pytest --nomigrations``.
     MIGRATION_MODULES = DisableMigrations()
 
+    # Our Font Awesome kit only serves our own domains,
+    # so ``dockerfiles/preview/templates`` loads the free icons from cdnjs.
     @property
     def TEMPLATES(self):  # noqa
         templates = super().TEMPLATES
@@ -42,4 +41,4 @@ class CommunityPreviewSettings(CommunityTestSettings):
         return super().CSP_FONT_SRC + ["https://cdnjs.cloudflare.com"]
 
 
-CommunityPreviewSettings.load_settings(__name__)
+PreviewSettings.load_settings(__name__)

@@ -1,6 +1,5 @@
 # Dashboard preview of a pull request: the web app with a seeded SQLite database.
-# Build it with dockerfiles/preview/build.sh, which picks the ext-theme and
-# readthedocs-ext branches.
+# Built by dockerfiles/preview/deploy.sh.
 FROM python:3.14-slim
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -26,10 +25,13 @@ RUN --mount=type=secret,id=github_token \
     fi
 
 COPY . .
-ENV DJANGO_SETTINGS_MODULE=readthedocs.settings.preview
+# Same layout as the docker compose settings in ``docker-compose.override.yml``.
+RUN cp dockerfiles/settings/preview.py readthedocs/settings/preview_docker.py
+ENV DJANGO_SETTINGS_MODULE=readthedocs.settings.preview_docker
 RUN python manage.py migrate --run-syncdb --noinput \
     && python manage.py migrate --run-syncdb --database telemetry --noinput \
-    && python manage.py shell < dockerfiles/preview/seed.py
+    && DJANGO_SUPERUSER_PASSWORD=admin python manage.py createsuperuser --noinput --username admin --email admin@admin.com \
+    && python manage.py loaddata test_data dockerfiles/preview/builds.json
 
 EXPOSE 8000
 CMD ["python", "manage.py", "runserver", "--insecure", "--noreload", "0.0.0.0:8000"]

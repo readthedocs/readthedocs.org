@@ -1,3 +1,2 @@
 node_modules/
-wrangler.json
-Dockerfile
+wrangler.deploy.toml

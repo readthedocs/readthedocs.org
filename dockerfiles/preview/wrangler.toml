@@ -1,0 +1,19 @@
+# deploy.sh sets the name to rtd-preview-pr-<pull request number>
+name = "rtd-preview"
+main = "worker.js"
+compatibility_date = "2026-11-01"
+workers_dev = true
+
+[[containers]]
+class_name = "Preview"
+image = "./Dockerfile.wrangler"
+instance_type = "standard-1"
+max_instances = 1
+
+[[durable_objects.bindings]]
+name = "PREVIEW"
+class_name = "Preview"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Preview"]
