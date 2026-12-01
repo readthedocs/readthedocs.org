@@ -23,7 +23,8 @@ branch="$2"
 name="rtd-preview-pr-$pr"
 image="$name:$(git rev-parse --short HEAD)"
 
-dockerfiles/preview/build.sh "$branch" "$image"
+# Cloudflare Containers run linux/amd64 images.
+dockerfiles/preview/build.sh "$branch" "$image" --platform linux/amd64
 "$wrangler" containers push "$image"
 
 cat > dockerfiles/preview/wrangler.json <<JSON
