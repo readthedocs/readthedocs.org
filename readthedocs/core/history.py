@@ -1,10 +1,14 @@
 from functools import partial
 
+import structlog
 from django import forms
 from django.db import models
 from django.utils.translation import gettext_lazy as _
 from simple_history.admin import SimpleHistoryAdmin
 from simple_history.models import HistoricalRecords
+
+
+log = structlog.get_logger(__name__)
 
 
 def set_change_reason(instance, reason, user=None):
@@ -26,6 +30,28 @@ def set_change_reason(instance, reason, user=None):
     instance._change_reason = reason
     if user:
         instance._history_user = user
+
+
+def safe_update_change_reason(instance, reason):
+    """
+    Set the change reason on the latest historical record of the instance.
+
+    Call this right after saving the instance.
+    django-simple-history's ``update_change_reason`` looks up the record
+    by matching every field, which never matches a ``JSONField`` set to ``None``.
+
+    If you already have control over the object, use `set_change_reason`
+    before updating/deleting the object instead.
+    """
+    try:
+        record = instance.history.latest()
+        record.history_change_reason = reason
+        record.save()
+    except Exception:
+        log.exception(
+            "An error occurred while updating the change reason of the instance.",
+            instance=instance,
+        )
 
 
 class ExtraFieldsHistoricalModel(models.Model):
