@@ -1,8 +1,9 @@
 #!/bin/sh
 # Deploy (or remove) the dashboard preview of a pull request on Cloudflare.
 #
-# Needs CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID, and GITHUB_TOKEN to
-# include readthedocs-ext. Run from the repository root.
+# Uses CLOUDFLARE_API_TOKEN, or your `wrangler login` session. The account
+# comes from CLOUDFLARE_ACCOUNT_ID, or your first account in `wrangler whoami`.
+# Set GITHUB_TOKEN to include readthedocs-ext. Run from the repository root.
 #
 # Usage: dockerfiles/preview/deploy.sh <pr number> <branch>
 #        dockerfiles/preview/deploy.sh --delete <pr number>
@@ -12,6 +13,15 @@ cd dockerfiles/preview
 npm install --silent --no-audit --no-fund
 cd ../..
 wrangler="dockerfiles/preview/node_modules/.bin/wrangler"
+
+if [ -z "${CLOUDFLARE_ACCOUNT_ID:-}" ]; then
+    CLOUDFLARE_ACCOUNT_ID="$("$wrangler" whoami --json | node -e '
+        let json = "";
+        process.stdin.on("data", (data) => (json += data));
+        process.stdin.on("end", () => console.log(JSON.parse(json).accounts[0].id));
+    ')"
+    export CLOUDFLARE_ACCOUNT_ID
+fi
 
 if [ "$1" = "--delete" ]; then
     "$wrangler" delete --name "rtd-preview-pr-$2" --force
