@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+
+{% comment %}
+  Our Font Awesome kit only serves our own domains, so previews use the free
+  set from cdnjs. Pro styles fall back to solid icons.
+{% endcomment %}
+{% block head_scripts %}
+  {{ block.super }}
+  <link rel="stylesheet"
+        href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css"
+        crossorigin="anonymous" />
+  <style>
+    .fa-duotone, .fa-light, .fa-thin, .fa-sharp {
+      font-family: "Font Awesome 6 Free";
+      font-weight: 900;
+    }
+  </style>
+{% endblock head_scripts %}

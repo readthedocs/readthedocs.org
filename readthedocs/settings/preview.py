@@ -29,6 +29,20 @@ class CommunityPreviewSettings(CommunityTestSettings):
     MIGRATION_MODULES = DisableMigrations()
 
     @property
+    def TEMPLATES(self):  # noqa
+        templates = super().TEMPLATES
+        templates[0]["DIRS"].insert(0, os.path.join(self.SITE_ROOT, "dockerfiles/preview/templates"))
+        return templates
+
+    @property
+    def CSP_STYLE_SRC(self):  # noqa
+        return super().CSP_STYLE_SRC + ["https://cdnjs.cloudflare.com"]
+
+    @property
+    def CSP_FONT_SRC(self):  # noqa
+        return super().CSP_FONT_SRC + ["https://cdnjs.cloudflare.com"]
+
+    @property
     def DATABASES(self):  # noqa
         databases = super().DATABASES
         databases["default"]["NAME"] = os.path.join(self.SITE_ROOT, "preview.db")
