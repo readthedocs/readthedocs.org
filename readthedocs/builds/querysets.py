@@ -344,7 +344,21 @@ class RelatedBuildQuerySet(NoReprQuerySet, models.QuerySet):
         return queryset
 
     def public(self, user=None):
-        queryset = self.filter(build__version__privacy_level=constants.PUBLIC)
+        """
+        Get all allowed objects.
+
+        Objects are public if their build is public,
+        following the same rules as :py:meth:`BuildQuerySet.public`.
+        """
+        queryset = self.filter(
+            build__version__privacy_level=constants.PUBLIC,
+            build__version__project__privacy_level=constants.PUBLIC,
+        ).exclude(build__version__type=EXTERNAL)
+        queryset |= self.filter(
+            build__version__type=EXTERNAL,
+            build__project__external_builds_privacy_level=constants.PUBLIC,
+            build__project__privacy_level=constants.PUBLIC,
+        )
         if user:
             if user.is_superuser:
                 queryset = self.all()
