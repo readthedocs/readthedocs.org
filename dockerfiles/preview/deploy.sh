@@ -10,7 +10,7 @@ set -eu
 
 cd dockerfiles/preview
 echo "Installing wrangler..."
-npm ci --no-audit --no-fund
+npm install --no-package-lock --no-audit --no-fund
 cd ../..
 wrangler="dockerfiles/preview/node_modules/.bin/wrangler"
 
