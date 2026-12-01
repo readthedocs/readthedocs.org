@@ -211,14 +211,12 @@ class MkDocsBuilderTest(TestCase):
         }
         self.build_env.api_client = mock.MagicMock()
 
-    @patch("readthedocs.doc_builder.backends.mkdocs.BaseMkdocs.run")
     @patch("readthedocs.projects.models.Project.checkout_path")
     @patch("readthedocs.doc_builder.python_environments.load_yaml_config")
     def test_project_without_mkdocs_yml(
         self,
         load_yaml_config,
         checkout_path,
-        _,
     ):
         """
         Test for a project with a missing ``mkdocs.yml`` file.
