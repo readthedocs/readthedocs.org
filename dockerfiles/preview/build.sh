@@ -27,10 +27,12 @@ ext_theme_ref="$(ref ext-theme)"
 ext_ref="$(ref readthedocs-ext)"
 echo "readthedocs.org: $branch, ext-theme: $ext_theme_ref, readthedocs-ext: $ext_ref"
 
-docker build \
+# Build from committed files only, so nothing local (settings, .env files,
+# media) ends up in the image.
+git archive --format=tar HEAD | docker build \
     -f dockerfiles/Dockerfile.preview \
     --build-arg EXT_THEME_REF="$ext_theme_ref" \
     --build-arg EXT_REF="$ext_ref" \
     --secret id=github_token,env=GITHUB_TOKEN \
     -t "$tag" \
-    "$@" .
+    "$@" -
