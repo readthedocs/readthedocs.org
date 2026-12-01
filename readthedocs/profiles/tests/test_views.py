@@ -252,13 +252,13 @@ class TestMigrateToGitHubAppView(TestCase):
 
     def test_user_without_github_account_with_legacy_projects(self):
         self.user.socialaccount_set.all().delete()
-        connect_url = self.url + "?step=connect"
+        connect_url = reverse("migrate_to_github_app", query={"step": "connect"})
 
         response = self.client.get(self.url)
         assert response.status_code == 302
         assert response["Location"] == connect_url
 
-        response = self.client.get(self.url + "?step=install")
+        response = self.client.get(self.url, data={"step": "install"})
         assert response.status_code == 302
         assert response["Location"] == connect_url
 
@@ -281,9 +281,9 @@ class TestMigrateToGitHubAppView(TestCase):
         self.user.socialaccount_set.exclude(provider=GitHubAppProvider.id).delete()
         response = self.client.get(self.url)
         assert response.status_code == 302
-        assert response["Location"] == self.url + "?step=install"
+        assert response["Location"] == reverse("migrate_to_github_app", query={"step": "install"})
 
-        response = self.client.get(self.url + "?step=install")
+        response = self.client.get(self.url, data={"step": "install"})
         assert response.status_code == 200
         assert response.context["step_connect_completed"] is True
 
@@ -293,19 +293,19 @@ class TestMigrateToGitHubAppView(TestCase):
         self.user.socialaccount_set.exclude(provider=GitHubAppProvider.id).delete()
         response = self.client.get(self.url)
         assert response.status_code == 302
-        assert response["Location"] == self.url + "?step=migrate"
+        assert response["Location"] == reverse("migrate_to_github_app", query={"step": "migrate"})
 
     def test_old_and_github_app_accounts_go_to_install(self):
         response = self.client.get(self.url)
         assert response.status_code == 302
-        assert response["Location"] == self.url + "?step=install"
+        assert response["Location"] == reverse("migrate_to_github_app", query={"step": "install"})
 
     def test_old_and_github_app_accounts_installed_go_to_migrate(self):
         for project in self._legacy_projects():
             self._create_github_app_remote_repository(project.remote_repository)
         response = self.client.get(self.url)
         assert response.status_code == 302
-        assert response["Location"] == self.url + "?step=migrate"
+        assert response["Location"] == reverse("migrate_to_github_app", query={"step": "migrate"})
 
     @requests_mock.Mocker(kw="request")
     def test_migration_page_initial_state(self, request):
