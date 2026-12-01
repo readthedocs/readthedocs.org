@@ -5,7 +5,6 @@ from rest_framework.response import Response
 
 from readthedocs.builds.models import Build
 from readthedocs.builds.models import Version
-from readthedocs.core.history import safe_update_change_reason
 from readthedocs.core.history import set_change_reason
 from readthedocs.organizations.models import Organization
 from readthedocs.projects.models import Project
@@ -36,7 +35,8 @@ class UpdateChangeReasonMixin:
 
     def perform_create(self, serializer):
         obj = serializer.save()
-        safe_update_change_reason(obj, self.get_change_reason())
+        # The object was just created, so all its history records are from this request.
+        obj.history.update(history_change_reason=self.get_change_reason())
         return obj
 
     def perform_update(self, serializer):
