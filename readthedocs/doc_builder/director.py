@@ -10,7 +10,9 @@ It "directs" all of the high-level build jobs:
 
 import datetime
 import os
-import tarfile
+import shutil
+import tempfile
+from pathlib import Path
 
 import structlog
 import yaml
@@ -589,29 +591,42 @@ class BuildDirector:
             tool_path = f"{build_os}-{tool}-{full_version}.tar.gz"
             tool_version_cached = build_tools_storage.exists(tool_path)
             if tool_version_cached:
-                remote_fd = build_tools_storage.open(tool_path, mode="rb")
-                with tarfile.open(fileobj=remote_fd) as tar:
-                    # Extract it on the shared path between host and Docker container
-                    extract_path = os.path.join(self.data.project.doc_path, "tools")
+                # SECURITY: the project's path is shared with the build container,
+                # where user code has already run, so it may contain symlinks
+                # pointing to arbitrary paths on the host.
+                # We never extract the archive from the host, instead we write it
+                # to a new file with a random name (`mkstemp` uses `O_EXCL | O_NOFOLLOW`),
+                # and extract it from inside the container.
+                fd, tarball_path = tempfile.mkstemp(
+                    dir=self.data.project.doc_path,
+                    prefix="tool-",
+                    suffix=".tar.gz",
+                )
+                try:
+                    with (
+                        os.fdopen(fd, "wb") as local_fd,
+                        build_tools_storage.open(tool_path, mode="rb") as remote_fd,
+                    ):
+                        shutil.copyfileobj(remote_fd, local_fd)
 
-                    # NOTE: we are using `filter="fully_trusted"` to avoid the following error:
-                    # AbsoluteLink: 'miniforge3-25.11.0-1/_conda' is a link to an absolute path
-                    # We should find a better solution.
-                    tar.extractall(extract_path, filter="fully_trusted")
-
-                    # Move the extracted content to the ``asdf`` installation
+                    # The archive contains a ``{full_version}/`` directory at its root.
                     cmd = [
-                        "mv",
-                        f"{extract_path}/{full_version}",
+                        "tar",
+                        "-xzf",
+                        tarball_path,
+                        "-C",
                         os.path.join(
                             settings.RTD_DOCKER_WORKDIR,
-                            f".asdf/installs/{tool}/{full_version}",
+                            f".asdf/installs/{tool}",
                         ),
                     ]
                     self.build_environment.run(
                         *cmd,
                         record=False,
                     )
+                finally:
+                    # ``unlink`` doesn't follow symlinks.
+                    Path(tarball_path).unlink(missing_ok=True)
             else:
                 log.debug(
                     "Cached version for tool not found.",

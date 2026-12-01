@@ -1,3 +1,4 @@
+import io
 import os
 import pathlib
 import textwrap
@@ -2302,10 +2303,9 @@ class TestBuildTask(BuildEnvironmentBase):
             ]
         )
 
-    @mock.patch("readthedocs.doc_builder.director.tarfile")
     @mock.patch("readthedocs.projects.tasks.storage._get_build_tools_storage_class")
     @mock.patch("readthedocs.doc_builder.director.load_yaml_config")
-    def test_build_tools_cached(self, load_yaml_config, get_build_tools_storage_class, tarfile):
+    def test_build_tools_cached(self, load_yaml_config, get_build_tools_storage_class):
         config = BuildConfigV2(
             {
                 "version": 2,
@@ -2324,9 +2324,10 @@ class TestBuildTask(BuildEnvironmentBase):
         config.validate()
         load_yaml_config.return_value = config
 
-        get_build_tools_storage_class()().open.return_value = b""
+        get_build_tools_storage_class()().open.side_effect = lambda *args, **kwargs: io.BytesIO(
+            b"data"
+        )
         get_build_tools_storage_class()().exists.return_value = True
-        tarfile.open.return_value.__enter__.return_value.extract_all.return_value = None
 
         self._trigger_update_docs_task()
 
@@ -2337,35 +2338,41 @@ class TestBuildTask(BuildEnvironmentBase):
         self.mocker.mocks["environment.run"].assert_has_calls(
             [
                 mock.call(
-                    "mv",
-                    # Use mock.ANY here because path differs when ran locally
-                    # and on CircleCI
+                    "tar",
+                    "-xzf",
                     mock.ANY,
-                    f"/home/docs/.asdf/installs/python/{python_version}",
+                    "-C",
+                    "/home/docs/.asdf/installs/python",
                     record=False,
                 ),
                 mock.call("asdf", "global", "python", python_version),
                 mock.call("asdf", "reshim", "python", record=False),
                 mock.call(
-                    "mv",
+                    "tar",
+                    "-xzf",
                     mock.ANY,
-                    f"/home/docs/.asdf/installs/nodejs/{nodejs_version}",
+                    "-C",
+                    "/home/docs/.asdf/installs/nodejs",
                     record=False,
                 ),
                 mock.call("asdf", "global", "nodejs", nodejs_version),
                 mock.call("asdf", "reshim", "nodejs", record=False),
                 mock.call(
-                    "mv",
+                    "tar",
+                    "-xzf",
                     mock.ANY,
-                    f"/home/docs/.asdf/installs/rust/{rust_version}",
+                    "-C",
+                    "/home/docs/.asdf/installs/rust",
                     record=False,
                 ),
                 mock.call("asdf", "global", "rust", rust_version),
                 mock.call("asdf", "reshim", "rust", record=False),
                 mock.call(
-                    "mv",
+                    "tar",
+                    "-xzf",
                     mock.ANY,
-                    f"/home/docs/.asdf/installs/golang/{golang_version}",
+                    "-C",
+                    "/home/docs/.asdf/installs/golang",
                     record=False,
                 ),
                 mock.call("asdf", "global", "golang", golang_version),
