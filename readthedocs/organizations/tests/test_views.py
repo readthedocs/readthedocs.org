@@ -3,9 +3,11 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 import io
 import itertools
 from unittest import mock
+from urllib.parse import urlparse
 
 from django.contrib.auth.models import User
 from django.core.cache import cache
+from django.http import QueryDict
 from django.test import TestCase
 from django.test.utils import override_settings
 from django.urls import reverse
@@ -601,6 +603,21 @@ class OrganizationUnspecifiedSingleOrganizationRedirect(TestCase):
         self.assertRedirects(
             resp, reverse("organization_edit", kwargs={"slug": self.organization.slug})
         )
+
+    def test_unspecified_slug_redirect_keeps_next_querystring(self):
+        resp = self.client.get(
+            reverse("organization_choose", kwargs={"next_name": "organization_edit"}),
+            data={"next_querystring": "a=1&a=2&b=&c=x%26y"},
+        )
+        assert resp.status_code == 302
+        location = urlparse(resp["Location"])
+        assert location.path == reverse(
+            "organization_edit", kwargs={"slug": self.organization.slug}
+        )
+        query = QueryDict(location.query)
+        assert query.getlist("a") == ["1", "2"]
+        assert query["b"] == ""
+        assert query["c"] == "x&y"
 
 
 @override_settings(
