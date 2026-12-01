@@ -1,0 +1,6 @@
+.git
+.tox
+**/__pycache__
+common
+*.db
+dockerfiles/preview/node_modules

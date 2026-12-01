@@ -1,0 +1,28 @@
+"""
+Settings for dashboard previews of a pull request.
+
+One process, SQLite baked into the image, no Celery workers, no builds.
+"""
+
+import os
+
+from .test import CommunityTestSettings
+
+
+class CommunityPreviewSettings(CommunityTestSettings):
+    PRODUCTION_DOMAIN = os.environ.get("RTD_PRODUCTION_DOMAIN", "localhost:8000")
+    PUBLIC_DOMAIN = PRODUCTION_DOMAIN
+    PUBLIC_API_URL = f"https://{PRODUCTION_DOMAIN}"
+    SESSION_COOKIE_DOMAIN = None
+    CSRF_TRUSTED_ORIGINS = [f"https://{PRODUCTION_DOMAIN}"]
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+
+    @property
+    def DATABASES(self):  # noqa
+        databases = super().DATABASES
+        databases["default"]["NAME"] = os.path.join(self.SITE_ROOT, "preview.db")
+        databases["telemetry"]["NAME"] = os.path.join(self.SITE_ROOT, "preview-telemetry.db")
+        return databases
+
+
+CommunityPreviewSettings.load_settings(__name__)
