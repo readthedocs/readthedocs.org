@@ -9,6 +9,14 @@ import os
 from .test import CommunityTestSettings
 
 
+class DisableMigrations(dict):
+    def __contains__(self, item):
+        return True
+
+    def __getitem__(self, item):
+        return None
+
+
 class CommunityPreviewSettings(CommunityTestSettings):
     PRODUCTION_DOMAIN = os.environ.get("RTD_PRODUCTION_DOMAIN", "localhost:8000")
     PUBLIC_DOMAIN = PRODUCTION_DOMAIN
@@ -16,6 +24,9 @@ class CommunityPreviewSettings(CommunityTestSettings):
     SESSION_COOKIE_DOMAIN = None
     CSRF_TRUSTED_ORIGINS = [f"https://{PRODUCTION_DOMAIN}"]
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+
+    # Create tables straight from the models, like ``pytest --nomigrations``.
+    MIGRATION_MODULES = DisableMigrations()
 
     @property
     def DATABASES(self):  # noqa

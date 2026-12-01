@@ -27,8 +27,8 @@ RUN --mount=type=secret,id=github_token \
 
 COPY . .
 ENV DJANGO_SETTINGS_MODULE=readthedocs.settings.preview
-RUN python manage.py migrate --noinput \
-    && python manage.py migrate --database telemetry --noinput \
+RUN python manage.py migrate --run-syncdb --noinput \
+    && python manage.py migrate --run-syncdb --database telemetry --noinput \
     && python manage.py shell < dockerfiles/preview/seed.py
 
 EXPOSE 8000
