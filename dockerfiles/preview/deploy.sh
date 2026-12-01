@@ -8,10 +8,8 @@
 #        dockerfiles/preview/deploy.sh --delete <pr number>
 set -eu
 
-cd dockerfiles/preview
 echo "Installing wrangler..."
-npm install --no-package-lock --no-audit --no-fund
-cd ../..
+npm install --prefix dockerfiles/preview --no-package-lock --no-audit --no-fund
 wrangler="dockerfiles/preview/node_modules/.bin/wrangler"
 
 if [ "$1" = "--delete" ]; then

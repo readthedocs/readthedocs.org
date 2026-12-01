@@ -22,7 +22,6 @@ class CommunityPreviewSettings(CommunityTestSettings):
     PUBLIC_DOMAIN = PRODUCTION_DOMAIN
     PUBLIC_API_URL = f"https://{PRODUCTION_DOMAIN}"
     SESSION_COOKIE_DOMAIN = None
-    CSRF_TRUSTED_ORIGINS = [f"https://{PRODUCTION_DOMAIN}"]
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 
     # Create tables straight from the models, like ``pytest --nomigrations``.
@@ -41,13 +40,6 @@ class CommunityPreviewSettings(CommunityTestSettings):
     @property
     def CSP_FONT_SRC(self):  # noqa
         return super().CSP_FONT_SRC + ["https://cdnjs.cloudflare.com"]
-
-    @property
-    def DATABASES(self):  # noqa
-        databases = super().DATABASES
-        databases["default"]["NAME"] = os.path.join(self.SITE_ROOT, "preview.db")
-        databases["telemetry"]["NAME"] = os.path.join(self.SITE_ROOT, "preview-telemetry.db")
-        return databases
 
 
 CommunityPreviewSettings.load_settings(__name__)
