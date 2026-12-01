@@ -1,8 +1,11 @@
+import io
+
 import django_dynamic_fixture as fixture
 from django.test import TestCase
 from rest_framework.test import APIClient
 
 from readthedocs.api.v2.views.integrations import GITHUB_SIGNATURE_HEADER
+from readthedocs.integrations.admin import pretty_json_field
 from readthedocs.integrations.models import GitHubWebhook, HttpExchange, Integration
 from readthedocs.projects.models import Project
 from readthedocs.rtd_tests.tests.test_api import get_signature
@@ -116,6 +119,32 @@ class HttpExchangeTests(TestCase):
             },
         )
 
+    def test_multipart_request_rejected_without_storing_exchange(self):
+        # A multipart body (with a file part) is the shape that used to be stored
+        # as ``str(QueryDict)`` and rendered unescaped. The webhook views only
+        # accept JSON/form, so it's now refused with 415 before a project is
+        # resolved, and no exchange is recorded, on every provider endpoint.
+        providers = [
+            ("github", Integration.GITHUB_WEBHOOK),
+            ("gitlab", Integration.GITLAB_WEBHOOK),
+            ("bitbucket", Integration.BITBUCKET_WEBHOOK),
+        ]
+        for url_name, integration_type in providers:
+            project = fixture.get(Project, main_language_project=None)
+            integration = fixture.get(
+                Integration,
+                project=project,
+                integration_type=integration_type,
+                provider_data="",
+            )
+            resp = APIClient().post(
+                "/api/v2/webhook/{}/{}/".format(url_name, project.slug),
+                {"payload": "{}", "f": io.BytesIO(b"-")},
+                format="multipart",
+            )
+            assert resp.status_code == 415, (url_name, resp.status_code)
+            assert HttpExchange.objects.filter(integrations=integration).count() == 0
+
     def test_extraneous_exchanges_deleted_in_correct_order(self):
         client = APIClient()
         client.login(username="super", password="test")
@@ -184,6 +213,41 @@ class HttpExchangeTests(TestCase):
                 "X-Foo": "bar",
             },
         )
+
+
+class HttpExchangeFormattingTests(TestCase):
+
+    """Stored exchange bodies must be escaped when rendered (CWE-79)."""
+
+    def test_formatted_json_escapes_non_json_body(self):
+        # A body that isn't JSON must come back HTML-escaped, not raw.
+        exchange = HttpExchange(request_body="<script>alert(1)</script>")
+        result = exchange.formatted_json("request_body")
+        assert "<script>" not in result
+        assert "&lt;script&gt;alert(1)&lt;/script&gt;" in result
+
+    def test_formatted_json_highlights_json_body(self):
+        # Valid JSON is still pretty-printed and Pygments-highlighted.
+        exchange = HttpExchange(request_body='{"ref": "main"}')
+        result = exchange.formatted_json("request_body")
+        assert 'class="highlight"' in result
+        assert "<script>" not in result
+
+    def test_admin_field_escapes_non_json_body(self):
+        # Mirrors the ``str(QueryDict)`` an unsigned multipart webhook stores: it
+        # must reach the admin page as text, not as live <script>/data-bind markup.
+        body = (
+            "<QueryDict: {'x': ['>"
+            '<script src="/static/evil.js"></script>'
+            '<i data-bind="text: alert(document.domain)"></i>'
+            "']}>"
+        )
+        exchange = HttpExchange(request_body=body)
+        render = pretty_json_field("request_body", "Request body")
+        html = render(None, exchange)
+        assert "<script" not in html
+        assert "<i data-bind" not in html
+        assert "&lt;script" in html
 
 
 class IntegrationModelTests(TestCase):
