@@ -19,7 +19,6 @@ from django.conf import settings
 from readthedocs.builds.constants import EXTERNAL
 from readthedocs.config.config import CONFIG_FILENAME_REGEX
 from readthedocs.config.find import find_one
-from readthedocs.core.utils.filesystem import safe_open
 from readthedocs.core.utils.objects import get_dotted_attribute
 from readthedocs.doc_builder.config import load_yaml_config
 from readthedocs.doc_builder.exceptions import BuildUserError
@@ -881,8 +880,10 @@ class BuildDirector:
             return
 
         try:
-            with safe_open(yaml_path, "r") as f:
-                data = yaml.safe_load(f)
+            # Read from inside the container to avoid racing the user's build
+            # commands, which can mutate the checkout while it runs.
+            content = self.build_environment.read_file(yaml_path)
+            data = yaml.safe_load(content)
         except Exception:
             # NOTE: skip this work for now until we decide whether or not this
             # YAML file is required.

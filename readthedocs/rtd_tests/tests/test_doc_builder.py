@@ -241,6 +241,9 @@ class MkDocsBuilderTest(TestCase):
             build_env=self.build_env,
             python_env=python_env,
         )
+        # The existence check now runs inside the container (``test -e``); a
+        # non-zero exit means the configured file is missing.
+        self.build_env.run.return_value = mock.MagicMock(successful=False)
         with self.assertRaises(UserFileNotFound) as e:
             base_mkdocs.show_conf()
 
@@ -251,6 +254,9 @@ class MkDocsBuilderTest(TestCase):
         self.assertEqual(
             e.exception.format_values.get("filename"),
             "mkdocs.yml",
+        )
+        self.build_env.run.assert_called_once_with(
+            "test", "-e", "mkdocs.yml", cwd=mock.ANY, record=False
         )
 
     @patch("readthedocs.doc_builder.backends.mkdocs.BaseMkdocs.run")

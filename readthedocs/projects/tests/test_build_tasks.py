@@ -2560,6 +2560,19 @@ class TestBuildTask(BuildEnvironmentBase):
                 mock.call("asdf", "install", "python", python_version),
                 mock.call("asdf", "global", "python", python_version),
                 mock.call("asdf", "reshim", "python", record=False),
+                # ``_append_core_requirements`` checks the file exists, then
+                # reads it in the container before rewriting it, instead of
+                # opening it on the host.
+                mock.call("test", "-e", "environment.yaml", cwd=mock.ANY, record=False),
+                mock.call(
+                    "cat",
+                    "--",
+                    "environment.yaml",
+                    record=False,
+                    demux=True,
+                    cwd=mock.ANY,
+                    user=None,
+                ),
                 mock.call(
                     "cat",
                     "environment.yaml",
@@ -2646,6 +2659,19 @@ class TestBuildTask(BuildEnvironmentBase):
                 mock.call("asdf", "install", "python", "mambaforge-4.10.3-10"),
                 mock.call("asdf", "global", "python", "mambaforge-4.10.3-10"),
                 mock.call("asdf", "reshim", "python", record=False),
+                # ``_append_core_requirements`` checks the file exists, then
+                # reads it in the container before rewriting it, instead of
+                # opening it on the host.
+                mock.call("test", "-e", "environment.yaml", cwd=mock.ANY, record=False),
+                mock.call(
+                    "cat",
+                    "--",
+                    "environment.yaml",
+                    record=False,
+                    demux=True,
+                    cwd=mock.ANY,
+                    user=None,
+                ),
                 mock.call(
                     "cat",
                     "environment.yaml",
