@@ -26,6 +26,14 @@ class CommunityTestSettings(CommunityBaseSettings):
 
     CELERY_TASK_ALWAYS_EAGER = True
 
+    # Build tests reuse the same project slugs,
+    # so each pytest-xdist worker gets its own directory.
+    DOCROOT = os.path.join(
+        CommunityBaseSettings.SITE_ROOT,
+        "user_builds",
+        os.environ.get("PYTEST_XDIST_WORKER", "main"),
+    )
+
     # No Auto Scaling calls from dispatch in tests; ``builds/tests/test_ec2.py``
     # enables them explicitly.
     RTD_BUILD_ISOLATED_ASG_NAME = None
