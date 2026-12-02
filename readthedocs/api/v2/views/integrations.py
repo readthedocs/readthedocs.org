@@ -718,9 +718,11 @@ class GitLabWebhookView(WebhookMixin, APIView):
             if action in [
                 GITLAB_MERGE_REQUEST_OPEN,
                 GITLAB_MERGE_REQUEST_REOPEN,
-                GITLAB_MERGE_REQUEST_UPDATE,
-            ]:
-                # Handle open, update, reopen merge_request event.
+            ] or (
+                action == GITLAB_MERGE_REQUEST_UPDATE
+                and self.data.get("object_attributes", {}).get("oldrev")
+            ):
+                # Handle open, reopen, and code-change update merge_request events.
                 return self.get_external_version_response(self.project)
 
             if action in [GITLAB_MERGE_REQUEST_CLOSE, GITLAB_MERGE_REQUEST_MERGE]:
