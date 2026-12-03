@@ -1,25 +1,3 @@
-// Shared by all screenshots: the Makefile injects this file into each entry's
-// javascript (the HELPERS placeholder). It tidies the page and defines helpers.
-document.documentElement.dataset.theme = "light";
-for (const img of document.querySelectorAll('img[src*="gravatar.com"]')) {
-  img.src = "https://assets.readthedocs.org/static/images/silhouette.png";
-}
-const _style = document.createElement("style");
-_style.textContent = "readthedocs-notification, #djDebug { display: none !important; }";
-document.head.append(_style);
-// Organization and "Unofficial" badges in the project header, staff-only Debug tab
-for (const el of document.querySelectorAll('a.ui.label[href*="/organizations/"]')) el.remove();
-for (const el of document.querySelectorAll(".ui.label, a.item")) {
-  if (["Unofficial", "Debug"].includes(el.textContent.trim())) el.remove();
-}
-[...document.querySelectorAll("h2")]
-  .find((h) => h.textContent.trim() === "Help topics")
-  ?.closest(".segment")
-  ?.remove();
-for (const el of document.querySelectorAll("input")) {
-  el.value = el.value.replace(/https?:\/\/devthedocs\.(org|com)/g, "https://app.readthedocs.org");
-}
-
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function until(check, timeout = 10000) {
@@ -39,10 +17,8 @@ function replaceText(pairs, regex = false) {
   for (const el of document.querySelectorAll("input, textarea")) el.value = swap(el.value);
 }
 
-// Show the projects borrowed from the database as "docs"
-for (const slug of new Set(["${PROJECT}", "${BUSY_PROJECT}"])) {
-  if (slug !== "docs") replaceText([[slug, "docs"]]);
-}
+// Show the project borrowed from the database as "docs"
+replaceText([["test-builds", "docs"]]);
 
 function recentTimes(when = "2 minutes ago") {
   replaceText([[String.raw`\b(a|an|\d+)\s+(year|month|week|day|hour)s?(,\s*\d+\s+\w+)?\s+ago\b`, when]], true);
@@ -78,24 +54,6 @@ function byText(text, root = document.body) {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   while (walker.nextNode()) {
     if (walker.currentNode.nodeValue.trim() === text) return walker.currentNode.parentElement;
-  }
-}
-
-// The input of a field shown with a header, like "Webhook URL"
-function fieldInput(header) {
-  return byText(header)?.closest(".content")?.querySelector("input");
-}
-
-// Business pages shown as Community: product badge and Business-only links
-function asCommunity() {
-  // Same as the template, includes/utils/site_label.html
-  for (const label of document.querySelectorAll(".ui.violet.label")) {
-    if (label.textContent.trim() !== "Business") continue;
-    label.textContent = "Community";
-    label.classList.replace("violet", "teal");
-  }
-  for (const el of document.querySelectorAll("a.item")) {
-    if (["Organizations", "Sharing", "SSH keys"].includes(el.textContent.trim())) el.remove();
   }
 }
 
@@ -164,65 +122,3 @@ function fakeSearch(search, results) {
   });
 }
 
-// --- Crop: entries use `selector: "#shot"`, an invisible box over the area ---
-
-const PAD = 16;
-
-function box(el) {
-  const r = el.getBoundingClientRect();
-  return { top: r.top + scrollY, bottom: r.bottom + scrollY, left: r.left, right: r.right };
-}
-
-function clip(rect) {
-  // Whole pixels, so the box isn't snapped one pixel larger
-  const [x, y, width, height] = [rect.x, rect.y, rect.width, rect.height].map(Math.round);
-  const div = document.createElement("div");
-  div.id = "shot";
-  Object.assign(div.style, {
-    position: "absolute",
-    left: `${x}px`,
-    top: `${y}px`,
-    width: `${width}px`,
-    height: `${height}px`,
-    pointerEvents: "none",
-  });
-  document.body.append(div);
-}
-
-// The whole page, without the footer
-function aboveFooter() {
-  clip({ x: 0, y: 0, width: innerWidth, height: box(document.querySelector("footer, .footer")).top });
-}
-
-// The main content column: from its heading to the end of its content
-function mainColumn() {
-  const heading = [...document.querySelectorAll("h2")].find((h) => {
-    const column = h.closest(".column");
-    return column && !column.querySelector(".ui.vertical.menu") && h.offsetHeight;
-  });
-  const rects = [...heading.closest(".column").children].map(box).filter((r) => r.bottom > r.top);
-  const top = box(heading).top;
-  const bottom = Math.max(...rects.map((r) => r.bottom));
-  const left = Math.min(...rects.map((r) => r.left));
-  const right = Math.max(...rects.map((r) => r.right));
-  // Less padding on top, to leave out the project header border
-  clip({ x: left - PAD, y: top - 12, width: right - left + 2 * PAD, height: bottom - top + 12 + PAD });
-}
-
-// The right-hand content column, between two elements
-function contentColumn(topEl, bottomEl) {
-  const top = box(topEl);
-  const bottom = box(bottomEl);
-  // 1200: right edge of the dashboard container at 1280 pixels
-  clip({
-    x: top.left - PAD,
-    y: top.top - PAD,
-    width: 1200 - top.left + 2 * PAD,
-    height: bottom.bottom - top.top + 2 * PAD,
-  });
-}
-
-function element(el, pad = PAD) {
-  const b = box(el);
-  clip({ x: b.left - pad, y: b.top - pad, width: b.right - b.left + 2 * pad, height: b.bottom - b.top + 2 * pad });
-}
