@@ -22,6 +22,7 @@ from readthedocs.core.views.hooks import get_or_create_external_version
 from readthedocs.core.views.hooks import trigger_sync_versions
 from readthedocs.notifications.models import Notification
 from readthedocs.oauth.clients import get_gh_app_client
+from readthedocs.oauth.constants import GITHUB
 from readthedocs.oauth.constants import GITHUB_APP
 from readthedocs.oauth.models import GitHubAppInstallation
 from readthedocs.oauth.models import RemoteRepository
@@ -29,7 +30,9 @@ from readthedocs.oauth.notifications import MESSAGE_OAUTH_SYNCING_REMOTE_REPOSIT
 from readthedocs.oauth.notifications import MESSAGE_OAUTH_UNSUPPORTED_GIT_PROVIDER
 from readthedocs.oauth.notifications import MESSAGE_OAUTH_WEBHOOK_INTEGRATION_MISMATCH
 from readthedocs.oauth.notifications import MESSAGE_OAUTH_WEBHOOK_NO_ACCOUNT
+from readthedocs.oauth.notifications import MESSAGE_OAUTH_WEBHOOK_NO_ACCOUNT_GITHUB
 from readthedocs.oauth.notifications import MESSAGE_OAUTH_WEBHOOK_NO_PERMISSIONS
+from readthedocs.oauth.notifications import MESSAGE_OAUTH_WEBHOOK_NO_PERMISSIONS_GITHUB
 from readthedocs.oauth.services import GitHubAppService
 from readthedocs.oauth.services import registry
 from readthedocs.oauth.services.base import SyncServiceError
@@ -239,10 +242,15 @@ def attach_webhook(project_pk, user_pk, integration=None, **kwargs):
         )
         return False
 
+    old_github_integration = service_class.vcs_provider_slug == GITHUB
     services = list(service_class.for_user(user))
     if not services:
         Notification.objects.add(
-            message_id=MESSAGE_OAUTH_WEBHOOK_NO_ACCOUNT,
+            message_id=(
+                MESSAGE_OAUTH_WEBHOOK_NO_ACCOUNT_GITHUB
+                if old_github_integration
+                else MESSAGE_OAUTH_WEBHOOK_NO_ACCOUNT
+            ),
             dismissable=True,
             attached_to=project,
             format_values={
@@ -263,7 +271,11 @@ def attach_webhook(project_pk, user_pk, integration=None, **kwargs):
             return True
 
     Notification.objects.add(
-        message_id=MESSAGE_OAUTH_WEBHOOK_NO_PERMISSIONS,
+        message_id=(
+            MESSAGE_OAUTH_WEBHOOK_NO_PERMISSIONS_GITHUB
+            if old_github_integration
+            else MESSAGE_OAUTH_WEBHOOK_NO_PERMISSIONS
+        ),
         dismissable=True,
         attached_to=project,
         format_values={

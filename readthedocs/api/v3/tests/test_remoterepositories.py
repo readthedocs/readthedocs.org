@@ -3,6 +3,7 @@ from allauth.socialaccount.models import SocialAccount
 from django.urls import reverse
 
 from readthedocs.oauth.constants import GITHUB
+from readthedocs.oauth.constants import GITHUB_APP
 from readthedocs.oauth.models import (
     RemoteOrganization,
     RemoteOrganizationRelation,
@@ -206,3 +207,37 @@ class RemoteRepositoryEndpointTests(APIEndpointMixin):
             "mydocs/project",
             "readthedocs/docs-locked",
         ]
+
+    def test_remote_repository_list_import_ordering_hides_old_github_copy(self):
+        github_app_copy = fixture.get(
+            RemoteRepository,
+            full_name="rtd/project",
+            name="project",
+            remote_id=self.remote_repository.remote_id,
+            vcs=REPO_TYPE_GIT,
+            vcs_provider=GITHUB_APP,
+            private=False,
+        )
+        fixture.get(
+            RemoteRepositoryRelation,
+            remote_repository=github_app_copy,
+            user=self.me,
+            account=fixture.get(SocialAccount, user=self.me, provider=GITHUB_APP),
+            admin=True,
+        )
+        old_only = self._make_remote_repository("rtd/old-only", admin=True)
+
+        self.client.credentials(HTTP_AUTHORIZATION=f"Token {self.token.key}")
+        response = self.client.get(
+            reverse("remoterepositories-list"),
+            {"ordering": "import"},
+        )
+        assert response.status_code == 200
+        assert {repo["pk"] for repo in response.json()["results"]} == {
+            github_app_copy.pk,
+            old_only.pk,
+        }
+
+        # Other orderings keep listing both copies.
+        response = self.client.get(reverse("remoterepositories-list"))
+        assert len(response.json()["results"]) == 3
