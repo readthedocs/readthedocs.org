@@ -8,10 +8,15 @@ tier performs the Auto Scaling calls with the ``scalein`` IAM user.
 A periodic task raises desired capacity so a buffer of idle instances stays
 ahead of demand, and every finished build terminates its own instance
 with a decrement, so idle capacity never grows and nothing has to scale in.
+
+There is one fleet per queue, and each queue is consumed by the ASG named after
+it: ``build:isolated`` -> ``build-isolated``, ``build:isolated-large`` ->
+``build-isolated-large``.
 """
 
 import datetime
 import re
+from collections import Counter
 from enum import StrEnum
 
 import boto3
@@ -41,6 +46,19 @@ class InstanceState(StrEnum):
 
 class InvalidBuilder(ValueError):
     """``Build.builder`` is not a valid build instance hostname."""
+
+
+def get_build_isolated_queue(build_queue: str | None) -> str:
+    """
+    Isolated queue for a project's legacy ``build_queue``.
+
+    ``build:<name>`` maps to ``build:isolated-<name>`` (``build:large`` ->
+    ``build:isolated-large``); unset and ``build:default`` map to the default queue.
+    """
+    name = (build_queue or "").removeprefix("build:")
+    if name in ("", "default"):
+        return settings.RTD_BUILD_ISOLATED_QUEUE
+    return f"build:isolated-{name}"
 
 
 def parse_builder(builder: str) -> tuple[str, str]:
@@ -94,21 +112,22 @@ def protect_instance(builder: str) -> bool:
     return _set_protection(_autoscaling_client(), asg_name, instance_id, protected=True)
 
 
-def _dispatched_builds() -> int:
+def dispatched_builds() -> Counter:
     """
-    Builds dispatched to the isolated fleet that haven't finished, queued or running.
+    Builds dispatched to the isolated fleets that haven't finished, per queue.
 
-    One instance is needed per build counted here. Same query as the
-    "Builds dispatched" CloudWatch metric.
+    One instance is needed per build counted here, queued or running. Also
+    used by the "Builds dispatched" CloudWatch metric (readthedocs-ext).
     """
-    return (
+    build_queues = (
         Build.objects.filter(
             dispatched_date__isnull=False,
             date__gte=timezone.now() - datetime.timedelta(days=1),
         )
         .exclude(state__in=BUILD_FINAL_STATES)
-        .count()
+        .values_list("project__build_queue", flat=True)
     )
+    return Counter(get_build_isolated_queue(build_queue) for build_queue in build_queues)
 
 
 def _describe_group(client, asg_name: str) -> dict | None:
@@ -124,28 +143,38 @@ def _describe_group(client, asg_name: str) -> dict | None:
 
 def ensure_warm_buffer():
     """
-    Raise the fleet's desired capacity so ``RTD_BUILD_ISOLATED_BUFFER`` idle
-    instances stay ahead of demand.
+    Raise each fleet's desired capacity so its buffer of idle instances stays
+    ahead of demand.
 
-    Called every few seconds from the ``autoscaling`` queue. Desired must cover
-    every dispatched build plus the buffer. This only ever raises desired: a
-    finished build removes its instance and its demand together.
+    Called every few seconds from the ``autoscaling`` queue, for every queue in
+    ``RTD_BUILD_ISOLATED_BUFFERS``. Desired must cover every dispatched build plus
+    the buffer. This only ever raises desired: a finished build removes its
+    instance and its demand together.
     """
-    # NOTE: eventually, when we have more ASG running isolated builds,
-    # we will want to get the ASG name from the queue name (e.g., "build:isolated-large").
-    asg_name = settings.RTD_BUILD_ISOLATED_ASG_NAME
-    if settings.RTD_DOCKER_COMPOSE or not asg_name:
+    buffers = settings.RTD_BUILD_ISOLATED_BUFFERS
+    if settings.RTD_DOCKER_COMPOSE or not buffers:
         return
 
     try:
         client = _autoscaling_client()
+        dispatched = dispatched_builds()
+    except Exception:
+        log.exception("Failed to count dispatched builds.")
+        return
+
+    for queue, buffer in buffers.items():
+        _lift_fleet(client, queue.replace(":", "-"), dispatched[queue], buffer)
+
+
+def _lift_fleet(client, asg_name: str, dispatched: int, buffer: int):
+    """Raise ``asg_name``'s desired capacity to ``dispatched + buffer``, never lowering it."""
+    try:
         group = _describe_group(client, asg_name)
         if group is None:
             return
 
         desired = group["DesiredCapacity"]
-        dispatched = _dispatched_builds()
-        target = min(dispatched + settings.RTD_BUILD_ISOLATED_BUFFER, group["MaxSize"])
+        target = min(dispatched + buffer, group["MaxSize"])
         log.info(
             "Warm buffer checked.",
             asg_name=asg_name,

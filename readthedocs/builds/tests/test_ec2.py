@@ -1,5 +1,6 @@
 from unittest import mock
 
+import pytest
 from botocore.exceptions import ClientError
 from django.core.cache import cache
 from django.test import TestCase
@@ -18,29 +19,42 @@ from readthedocs.projects.models import Project
 
 
 ASG_NAME = "build-isolated"
+LARGE_ASG_NAME = "build-isolated-large"
 
 
 def group(desired, max_size=100):
     return {"AutoScalingGroups": [{"DesiredCapacity": desired, "MaxSize": max_size}]}
 
 
+@pytest.mark.parametrize(
+    "build_queue, queue",
+    [
+        (None, "build:isolated"),
+        ("", "build:isolated"),
+        ("build:default", "build:isolated"),
+        ("build:large", "build:isolated-large"),
+    ],
+)
+def test_get_build_isolated_queue(build_queue, queue):
+    assert ec2.get_build_isolated_queue(build_queue) == queue
+
+
 @override_settings(
     RTD_DOCKER_COMPOSE=False,
     RTD_AWS_SCALE_IN_REGION_NAME="us-east-2",
-    RTD_BUILD_ISOLATED_ASG_NAME=ASG_NAME,
-    RTD_BUILD_ISOLATED_BUFFER=5,
+    RTD_BUILD_ISOLATED_BUFFERS={"build:isolated": 5},
 )
 @mock.patch("readthedocs.builds.ec2.boto3.client")
 class EnsureWarmBufferTests(TestCase):
     def setUp(self):
         self.project = get(Project)
-        self.version = get(Version, project=self.project)
 
-    def build(self, state=BUILD_STATE_TRIGGERED, dispatched=True):
+    def build(self, state=BUILD_STATE_TRIGGERED, dispatched=True, project=None):
+        project = project or self.project
         return get(
             Build,
-            project=self.project,
-            version=self.version,
+            project=project,
+            version=get(Version, project=project),
             state=state,
             dispatched_date=timezone.now() if dispatched else None,
         )
@@ -88,8 +102,41 @@ class EnsureWarmBufferTests(TestCase):
             HonorCooldown=False,
         )
 
-    @override_settings(RTD_BUILD_ISOLATED_ASG_NAME=None)
-    def test_skips_without_an_asg_name(self, boto3_client):
+    @override_settings(RTD_BUILD_ISOLATED_BUFFERS={"build:isolated": 5, "build:isolated-large": 2})
+    def test_lifts_each_fleet_with_its_own_dispatched_builds_and_buffer(self, boto3_client):
+        asg = self.asg(boto3_client, desired=0)
+        large = get(Project, build_queue="build:large")
+        self.build()
+        self.build()
+        self.build(project=large)
+
+        ec2.ensure_warm_buffer()
+
+        asg.set_desired_capacity.assert_has_calls(
+            [
+                mock.call(AutoScalingGroupName=ASG_NAME, DesiredCapacity=2 + 5, HonorCooldown=False),
+                mock.call(
+                    AutoScalingGroupName=LARGE_ASG_NAME, DesiredCapacity=1 + 2, HonorCooldown=False
+                ),
+            ]
+        )
+
+    @override_settings(RTD_BUILD_ISOLATED_BUFFERS={"build:isolated": 5, "build:isolated-large": 2})
+    def test_one_failing_fleet_does_not_block_the_others(self, boto3_client):
+        asg = self.asg(boto3_client, desired=0)
+        asg.describe_auto_scaling_groups.side_effect = [
+            ClientError({"Error": {"Code": "Throttling", "Message": "slow down"}}, "Describe"),
+            group(0),
+        ]
+
+        ec2.ensure_warm_buffer()
+
+        asg.set_desired_capacity.assert_called_once_with(
+            AutoScalingGroupName=LARGE_ASG_NAME, DesiredCapacity=2, HonorCooldown=False
+        )
+
+    @override_settings(RTD_BUILD_ISOLATED_BUFFERS={})
+    def test_skips_without_buffers(self, boto3_client):
         ec2.ensure_warm_buffer()
 
         boto3_client.assert_not_called()
