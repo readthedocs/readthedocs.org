@@ -21,3 +21,29 @@
   -webkit-font-smoothing: antialiased;
 
 }
+
+/* Link previews are added outside `.rst-content`, so the theme doesn't style their content */
+.tooltip-content ol,
+.tooltip-content ul {
+  margin: 0 0 12px 24px;
+}
+
+.tooltip-content ol > li {
+  list-style: decimal;
+}
+
+.tooltip-content ul > li {
+  list-style: disc;
+}
+
+.tooltip-content li > p {
+  margin: 0;
+}
+
+.tooltip-content .guilabel {
+  font-weight: 700;
+  border: 1px solid #7fbbe3;
+  border-radius: 4px;
+  background: #e7f2fa;
+  padding: 1px 5px;
+}
