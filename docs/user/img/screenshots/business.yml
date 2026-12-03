@@ -35,9 +35,11 @@
       items.forEach((item) => item.classList.remove("selected"));
       team.classList.add("selected");
     })();
-  js_selectors:
-    - "el === byText('Add project')"
-    - "el === document.querySelector('#div_id_organization_team-organization_team .menu')"
+  selector_all: |-
+    body
+    > div.ui.very.padded.container
+    .ui.grid > .column[class*="eleven wide computer"]
+    > *
   padding: 16
   output: business-project-manual-team-select.png
 
@@ -59,9 +61,11 @@
       document.activeElement.blur();
       return true;
     })()
-  js_selectors:
-    - "el === [...document.querySelectorAll('*')].find((e) => [...e.childNodes].some((n) => n.nodeType === 3 && n.nodeValue.trim() === 'Add project'))"
-    - "el === [...document.querySelectorAll('input[type=\"submit\"]')].pop()"
+  selector_all: |-
+    body
+    > div.ui.very.padded.container
+    .ui.grid > .column[class*="eleven wide computer"]
+    > *
   padding: 16
   output: business-project-manual-form.png
 
@@ -74,45 +78,13 @@
       [String.raw`^ssh-\S+ \S+.*$`, "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQC" + "0".repeat(64)],
     ], true);
     replaceText([["read-the-docs-qa-test-builds-en", "docs"]]);
-  js_selectors:
-    - "el === xpath('//*[self::h1 or self::h2][contains(normalize-space(), \"SSH keys\")]')"
-    - "el === xpath('(//input | //textarea)[last()]/ancestor::div[contains(@class,\"field\")][1]')"
+  selector_all: |-
+    body
+    > div.ui.very.padded.container
+    .ui.grid > .column[class*="eleven wide computer"]
+    > *
   padding: 16
   output: business-project-ssh-key.png
-
-# Incoming webhook integration, with sample activity. Shown as Community, even
-# when the data comes from Business.
-- url: https://app.readthedocs.com/dashboard/read-the-docs-qa-test-builds-en/integrations/2614/
-  javascript: |-
-    ${HELPERS}
-    const name = document.querySelector('a[href$="/projects/read-the-docs-qa-test-builds-en/"]')?.textContent.trim();
-    replaceText([["read-the-docs-qa-test-builds-en", "docs"], [name || "read-the-docs-qa-test-builds-en", "docs"]]);
-    // Same as the template, includes/utils/site_label.html
-    for (const label of document.querySelectorAll(".ui.violet.label")) {
-      if (label.textContent.trim() !== "Business") continue;
-      label.textContent = "Community";
-      label.classList.replace("violet", "teal");
-    }
-    for (const el of document.querySelectorAll("a.item")) {
-      if (["Organizations", "Sharing", "SSH keys"].includes(el.textContent.trim())) el.remove();
-    }
-    const url = byText("Webhook URL")?.closest(".content")?.querySelector("input");
-    url.value = url.value.replace(/^https?:\/\/[^/]+\/api\/v2\/webhook\/[^/]+\//, "https://app.readthedocs.org/api/v2/webhook/docs/");
-    // Never publish the real secret
-    const secret = byText("Secret")?.closest(".content")?.querySelector("input");
-    if (secret) secret.value = "7tt135QRvfzCxjRLR8kfE1EXR607TwnO";
-    document.querySelector(".ui.warning.message")?.remove();
-    const times = ["2 minutes ago", "14 minutes ago", "1 hour, 3 minutes ago", "1 hour, 56 minutes ago",
-      "3 hours, 12 minutes ago", "5 hours, 40 minutes ago", "1 day, 2 hours ago", "1 day, 4 hours ago",
-      "2 days, 1 hour ago", "3 days, 6 hours ago"];
-    byText("Recent Activity").nextElementSibling.querySelectorAll(".item").forEach((item, i) => {
-      const label = item.querySelector(".ui.label");
-      label.className = "ui green label";
-      label.textContent = "200";
-      item.querySelector("a").textContent = times[i % times.length];
-    });
-    document.querySelectorAll("footer, .footer").forEach((el) => el.remove());
-  output: community-project-webhook-integration.png
 
 # A single subproject, with a generic domain
 - url: https://app.readthedocs.com/dashboard/read-the-docs-qa-superproject/subprojects/

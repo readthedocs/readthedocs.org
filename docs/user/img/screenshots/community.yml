@@ -12,8 +12,6 @@
   padding: 20
   output: community-project-repo.png
 
-# --- Project settings ---------------------------------------------------------
-
 - url: https://app.readthedocs.org/dashboard/test-builds/rules/create/
   selector_all: |-
     body
@@ -31,6 +29,22 @@
     > *
   padding: 20
   output: community-project-environment-variables.png
+
+# GitLab webhook on a temporary test-builds project in the readthedocs group.
+# Used because we can't use a GitHub incoming webhook integration and GHA
+# integration at the same time.
+- url: https://app.readthedocs.org/dashboard/test-builds/integrations/337394/
+  javascript: |-
+    const elems = document.querySelectorAll("input[type='text'][readonly]");
+    elems[0].value = "https://app.readthedocs.org/dashboard/test-builds/integrations/12345/"
+    elems[1].value = "RTD000QRvfzCxjRLR8kfE1EXR607TwnO";
+  selector_all: |-
+    body
+    > div.ui.very.padded.container
+    .ui.grid > .column[class*="eleven wide computer"]
+    > *
+  padding: 16
+  output: community-project-integration-edit.png
 
 # Redirects list, with sample docs-like paths
 - url: https://app.readthedocs.org/dashboard/test-builds/redirects/
@@ -96,8 +110,6 @@
   padding: 16
   output: community-project-build-configuration-file.png
 
-# --- Analytics, with sample data -------------------------------------------------
-
 - url: https://app.readthedocs.org/dashboard/test-builds/search-analytics/
   javascript: |-
     ${HELPERS}
@@ -138,8 +150,6 @@
   padding: 16
   output: community-project-traffic-analytics.png
 
-# --- Webhooks and subprojects ------------------------------------------------------
-
 - url: https://app.readthedocs.org/dashboard/test-builds/webhooks/create/
   selector_all: |-
     body
@@ -171,7 +181,7 @@
 # Never publish the real secret
 - url: https://app.readthedocs.org/dashboard/test-builds/webhooks/616/edit/
   javascript: |-
-    document.querySelector("#id_secret").value = "7tt135QRvfzCxjRLR8kfE1EXR607TwnO";
+    document.querySelector("#id_secret").value = "RTD000QRvfzCxjRLR8kfE1EXR607TwnO";
   selector: "#div_id_secret"
   padding: 20
   output: community-project-webhook-secret.png
@@ -184,8 +194,6 @@
     > *
   padding: 20
   output: community-project-subproject-create.png
-
-# --- Account ---------------------------------------------------------------------
 
 - url: https://app.readthedocs.org/accounts/social/connections/
   javascript: |-
@@ -226,8 +234,6 @@
     > *
   padding: 20
   output: community-account-connected-services.png
-
-# --- Tutorial, the project is shown as "tutorial" -----------------------------------
 
 # Same markup as the template's empty state (includes/crud/table_list.html)
 - url: https://app.readthedocs.org/dashboard/
