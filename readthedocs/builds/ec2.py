@@ -16,13 +16,13 @@ it: ``build:isolated`` -> ``build-isolated``, ``build:isolated-large`` ->
 
 import datetime
 import re
-from collections import Counter
 from enum import StrEnum
 
 import boto3
 import structlog
 from botocore.exceptions import ClientError
 from django.conf import settings
+from django.db.models import Q
 from django.utils import timezone
 
 from readthedocs.builds.constants import BUILD_FINAL_STATES
@@ -59,6 +59,15 @@ def get_build_isolated_queue(build_queue: str | None) -> str:
     if name in ("", "default"):
         return settings.RTD_BUILD_ISOLATED_QUEUE
     return f"build:isolated-{name}"
+
+
+def build_isolated_queue_filter(queue: str) -> Q:
+    """Builds whose project's ``build_queue`` is dispatched to the isolated ``queue``."""
+    if queue == settings.RTD_BUILD_ISOLATED_QUEUE:
+        return Q(project__build_queue__isnull=True) | Q(
+            project__build_queue__in=["", "build:default"]
+        )
+    return Q(project__build_queue=queue.replace("build:isolated-", "build:", 1))
 
 
 def parse_builder(builder: str) -> tuple[str, str]:
@@ -112,22 +121,22 @@ def protect_instance(builder: str) -> bool:
     return _set_protection(_autoscaling_client(), asg_name, instance_id, protected=True)
 
 
-def dispatched_builds() -> Counter:
+def dispatched_builds(queue: str) -> int:
     """
-    Builds dispatched to the isolated fleets that haven't finished, per queue.
+    Builds dispatched to the ``queue`` isolated fleet that haven't finished.
 
     One instance is needed per build counted here, queued or running. Also
     used by the "Builds dispatched" CloudWatch metric (readthedocs-ext).
     """
-    build_queues = (
+    return (
         Build.objects.filter(
+            build_isolated_queue_filter(queue),
             dispatched_date__isnull=False,
             date__gte=timezone.now() - datetime.timedelta(days=1),
         )
         .exclude(state__in=BUILD_FINAL_STATES)
-        .values_list("project__build_queue", flat=True)
+        .count()
     )
-    return Counter(get_build_isolated_queue(build_queue) for build_queue in build_queues)
 
 
 def _describe_group(client, asg_name: str) -> dict | None:
@@ -157,23 +166,24 @@ def ensure_warm_buffer():
 
     try:
         client = _autoscaling_client()
-        dispatched = dispatched_builds()
     except Exception:
-        log.exception("Failed to count dispatched builds.")
+        log.exception("Failed to create the Auto Scaling client.")
         return
 
     for queue, buffer in buffers.items():
-        _lift_fleet(client, queue.replace(":", "-"), dispatched[queue], buffer)
+        _lift_fleet(client, queue, buffer)
 
 
-def _lift_fleet(client, asg_name: str, dispatched: int, buffer: int):
-    """Raise ``asg_name``'s desired capacity to ``dispatched + buffer``, never lowering it."""
+def _lift_fleet(client, queue: str, buffer: int):
+    """Raise the ``queue`` fleet's desired capacity to dispatched + ``buffer``, never lowering it."""
+    asg_name = queue.replace(":", "-")
     try:
         group = _describe_group(client, asg_name)
         if group is None:
             return
 
         desired = group["DesiredCapacity"]
+        dispatched = dispatched_builds(queue)
         target = min(dispatched + buffer, group["MaxSize"])
         log.info(
             "Warm buffer checked.",

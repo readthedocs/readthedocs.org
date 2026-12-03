@@ -39,6 +39,20 @@ def test_get_build_isolated_queue(build_queue, queue):
     assert ec2.get_build_isolated_queue(build_queue) == queue
 
 
+class BuildIsolatedQueueFilterTests(TestCase):
+    def test_matches_the_queue_builds_are_dispatched_to(self):
+        """The filter is the reverse of ``get_build_isolated_queue``; they must agree."""
+        queues = ["build:isolated", "build:isolated-large"]
+        for build_queue in [None, "", "build:default", "build:large"]:
+            project = get(Project, build_queue=build_queue)
+            build = get(Build, project=project, version=get(Version, project=project))
+            for queue in queues:
+                matched = Build.objects.filter(
+                    ec2.build_isolated_queue_filter(queue), pk=build.pk
+                ).exists()
+                assert matched is (queue == ec2.get_build_isolated_queue(build_queue))
+
+
 @override_settings(
     RTD_DOCKER_COMPOSE=False,
     RTD_AWS_SCALE_IN_REGION_NAME="us-east-2",
@@ -47,7 +61,7 @@ def test_get_build_isolated_queue(build_queue, queue):
 @mock.patch("readthedocs.builds.ec2.boto3.client")
 class EnsureWarmBufferTests(TestCase):
     def setUp(self):
-        self.project = get(Project)
+        self.project = get(Project, build_queue=None)
 
     def build(self, state=BUILD_STATE_TRIGGERED, dispatched=True, project=None):
         project = project or self.project
