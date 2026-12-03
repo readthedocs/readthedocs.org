@@ -55,7 +55,7 @@ jinja2==3.1.6
     #   sphinx-prompt
 kiwisolver==1.5.1
     # via matplotlib
-markdown-it-py==4.2.0
+markdown-it-py==4.3.0
     # via
     #   mdit-py-plugins
     #   myst-parser
@@ -63,11 +63,11 @@ markupsafe==3.0.4
     # via jinja2
 matplotlib==3.11.2
     # via -r requirements/docs.in
-mdit-py-plugins==0.6.1
+mdit-py-plugins==0.7.0
     # via myst-parser
 mdurl==0.1.2
     # via markdown-it-py
-myst-parser==5.1.0
+myst-parser==5.2.0
     # via -r requirements/docs.in
 numpy==2.5.4
     # via
@@ -121,7 +121,7 @@ sphinx-autobuild==2025.8.25
     # via -r requirements/docs.in
 sphinx-copybutton==0.5.2
     # via -r requirements/docs.in
-sphinx-design==0.7.0
+sphinx-design==0.8.0
     # via -r requirements/docs.in
 sphinx-intl==2.4.0
     # via -r requirements/docs.in
