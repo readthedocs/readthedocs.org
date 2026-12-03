@@ -546,7 +546,7 @@ class Version(TimeStampedModel):
             # This usually happens when we haven't pulled the ``default_branch`` for LATEST.
             return "Unknown yet"
 
-        if re.match(r"^[0-9a-f]{40}$", self.identifier, re.I):
+        if re.match(r"^(?:[0-9a-f]{40}|[0-9a-f]{64})$", self.identifier, re.I):
             return self.identifier[:8]
         return self.identifier
 

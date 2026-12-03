@@ -63,7 +63,9 @@ GITLAB_MERGE_REQUEST_REOPEN = "reopen"
 GITLAB_MERGE_REQUEST_UPDATE = "update"
 GITLAB_TOKEN_HEADER = "X-GitLab-Token"
 GITLAB_PUSH = "push"
-GITLAB_NULL_HASH = "0" * 40
+# GitLab sends an all-zero hash in ``before``/``after`` when a ref is created or deleted.
+# Its length depends on the repository's object format (SHA-1 or SHA-256).
+GITLAB_NULL_HASHES = ("0" * 40, "0" * 64)
 GITLAB_TAG_PUSH = "tag_push"
 BITBUCKET_EVENT_HEADER = "X-Event-Key"
 BITBUCKET_SIGNATURE_HEADER = "X-Hub-Signature"
@@ -698,7 +700,7 @@ class GitLabWebhookView(WebhookMixin, APIView):
             before = data.get("before")
             after = data.get("after")
             # Tag/branch created/deleted
-            if GITLAB_NULL_HASH in (before, after):
+            if before in GITLAB_NULL_HASHES or after in GITLAB_NULL_HASHES:
                 log.debug(
                     "Triggered sync_versions.",
                     before=before,
