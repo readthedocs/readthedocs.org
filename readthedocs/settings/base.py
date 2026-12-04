@@ -175,6 +175,10 @@ class CommunityBaseSettings(Settings):
     # How long a build may sit dispatched to the build-isolated fleet before
     # we consider it "lost" (no builder ever picked it up) and cancel it.
     RTD_BUILD_DISPATCH_TIMEOUT = 5 * 60  # seconds
+    # How long a build may stay unfinished on the build-isolated fleet. Above the
+    # builder's hard task time limit (2.4h), so only builds whose builder is gone
+    # get here: a leftover container keeps the healthcheck alive forever.
+    RTD_BUILD_ISOLATED_MAX_DURATION = 3 * 60 * 60  # seconds
     RTD_MAX_CONCURRENT_BUILDS = 4
     RTD_BUILDS_MAX_RETRIES = 25
     RTD_BUILDS_RETRY_DELAY = 5 * 60  # seconds
@@ -635,6 +639,9 @@ class CommunityBaseSettings(Settings):
     # desired capacity to dispatched builds + BUFFER.
     RTD_BUILD_ISOLATED_ASG_NAME = "build-isolated"
     RTD_BUILD_ISOLATED_BUFFER = 30
+    # How long after its build ended an instance may stay protected before we
+    # consider it leaked and terminate it.
+    RTD_BUILD_ISOLATED_LEAKED_INSTANCE_TIMEOUT = 10 * 60  # seconds
 
     # ``scalein`` IAM user used for Auto Scaling calls on behalf of builders.
     RTD_AWS_SCALE_IN_ACCESS_KEY = None
@@ -796,6 +803,11 @@ class CommunityBaseSettings(Settings):
             "task": "readthedocs.builds.tasks.set_build_isolated_desired_capacity",
             "schedule": timedelta(seconds=5),
             "options": {"queue": "autoscaling", "expires": 5},
+        },
+        "every-minute-reap-leaked-build-isolated-instances": {
+            "task": "readthedocs.builds.tasks.reap_leaked_build_isolated_instances",
+            "schedule": crontab(minute="*"),
+            "options": {"queue": "autoscaling", "expires": 60},
         },
     }
 

@@ -28,6 +28,7 @@ from readthedocs.builds.constants import EXTERNAL
 from readthedocs.builds.constants import EXTERNAL_VERSION_STATE_CLOSED
 from readthedocs.builds.constants import TAG
 from readthedocs.builds.ec2 import ensure_warm_buffer
+from readthedocs.builds.ec2 import reap_leaked_instances
 from readthedocs.builds.models import Build
 from readthedocs.builds.models import BuildConfig
 from readthedocs.builds.models import Version
@@ -65,6 +66,22 @@ def set_build_isolated_desired_capacity(self):
             log.warning("Build-isolated desired capacity task still locked.")
             return False
         ensure_warm_buffer()
+    return True
+
+
+@app.task(queue="autoscaling", bind=True)
+def reap_leaked_build_isolated_instances(self):
+    """
+    Terminate build-isolated instances that outlived their build.
+
+    Runs every minute from beat.
+    """
+    lock_id = f"{self.name}-lock"
+    with memcache_lock(lock_id, lock_expire=60, app_identifier=self.app.oid) as acquired:
+        if not acquired:
+            log.warning("Build-isolated leaked instances task still locked.")
+            return False
+        reap_leaked_instances()
     return True
 
 
