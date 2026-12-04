@@ -186,3 +186,35 @@ class TestFinishInactiveBuildsTask(TestCase):
 
         queued.refresh_from_db()
         assert queued.state == BUILD_STATE_TRIGGERED
+
+    @patch("readthedocs.projects.tasks.utils.app")
+    def test_finish_unhealthy_builds_finishes_overdue_dispatched_builds(self, mocked_app):
+        """A leftover container keeps the healthcheck alive after its builder is gone."""
+        project = get(Project)
+
+        overdue = get(
+            Build,
+            project=project,
+            version=project.get_stable_version(),
+            state=BUILD_STATE_CLONING,
+            healthcheck=timezone.now(),
+            dispatched_date=timezone.now() - datetime.timedelta(hours=4),
+        )
+        running = get(
+            Build,
+            project=project,
+            version=project.get_stable_version(),
+            state=BUILD_STATE_CLONING,
+            healthcheck=timezone.now(),
+            dispatched_date=timezone.now() - datetime.timedelta(hours=2),
+        )
+
+        finish_unhealthy_builds()
+
+        overdue.refresh_from_db()
+        assert overdue.state == BUILD_STATE_CANCELLED
+        assert overdue.success is False
+        assert overdue.notifications.count() == 1
+
+        running.refresh_from_db()
+        assert running.state == BUILD_STATE_CLONING
