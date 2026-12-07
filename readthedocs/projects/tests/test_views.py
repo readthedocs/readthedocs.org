@@ -527,6 +527,17 @@ class TestProjectSettingsOverview(TestCase):
         assert context["setup_steps"] == {"repository": False, "build": False}
         assert context["show_setup_checklist"]
 
+    def test_dismiss_setup_checklist(self, render_to_response):
+        self.client.force_login(self.user)
+        resp = self.client.post(self.url)
+        assert resp.status_code == 302
+        assert resp["location"] == self.url
+        self.project.refresh_from_db()
+        assert self.project.setup_checklist_dismissed
+
+        context = self._get_context(render_to_response)
+        assert not context["show_setup_checklist"]
+
     def test_setup_steps_github_app_project(self, render_to_response):
         installation = get(GitHubAppInstallation, installation_id=1, target_id=1)
         self.project.remote_repository = get(

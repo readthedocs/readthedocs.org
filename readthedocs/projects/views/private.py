@@ -203,10 +203,21 @@ class ProjectSettingsOverview(ProjectMixin, DetailView):
         context = super().get_context_data(**kwargs)
         setup_steps = self._get_setup_steps()
         context["setup_steps"] = setup_steps
-        context["show_setup_checklist"] = not all(setup_steps.values())
+        context["show_setup_checklist"] = not self.object.setup_checklist_dismissed and not all(
+            setup_steps.values()
+        )
         context["allow_private_repos"] = settings.ALLOW_PRIVATE_REPOS
         context["custom_domains_enabled"] = bool(get_feature(self.object, TYPE_CNAME))
         return context
+
+    def post(self, request, *args, **kwargs):
+        """Dismiss the setup checklist."""
+        project = self.get_object()
+        project.setup_checklist_dismissed = True
+        project.save()
+        return HttpResponseRedirect(
+            reverse("projects_overview_settings", args=[project.slug]),
+        )
 
     def _get_setup_steps(self):
         """

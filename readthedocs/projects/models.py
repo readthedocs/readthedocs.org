@@ -449,6 +449,13 @@ class Project(models.Model):
         help_text=_("Read the Docs never builds this project, every version comes from an upload."),
     )
 
+    setup_checklist_dismissed = models.BooleanField(
+        _("Setup checklist dismissed"),
+        default=False,
+        db_default=False,
+        help_text=_("Hide the setup checklist on the settings overview."),
+    )
+
     # External versions
     external_builds_enabled = models.BooleanField(
         _("Build pull requests for this project"),
