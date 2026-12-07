@@ -235,7 +235,7 @@ def finish_unhealthy_builds():
     """
     Finish builds that will never complete on their own.
 
-    Two cases, both marked ``success=False`` and ``state=CANCELLED`` with an
+    Three cases, all marked ``success=False`` and ``state=CANCELLED`` with an
     ``error`` communicated to the user:
 
     - **Inactive:** a running build whose last healthcheck was more than
@@ -245,10 +245,15 @@ def finish_unhealthy_builds():
       than ``RTD_BUILD_DISPATCH_TIMEOUT`` seconds ago but no builder ever picked
       it up (still ``triggered``). ``dispatched_date`` is only set on the
       isolated path, so this never touches legacy builds.
+
+    - **Overdue:** an build-isolated build dispatched more than
+      ``RTD_BUILD_ISOLATED_MAX_DURATION`` seconds ago. Its builder is gone, but a
+      leftover container can keep sending healthchecks.
     """
     log.debug("Running task to finish unhealthy builds.")
     healthcheck_delta = datetime.timedelta(seconds=settings.RTD_BUILD_HEALTHCHECK_TIMEOUT)
     dispatch_delta = datetime.timedelta(seconds=settings.RTD_BUILD_DISPATCH_TIMEOUT)
+    max_duration_delta = datetime.timedelta(seconds=settings.RTD_BUILD_ISOLATED_MAX_DURATION)
     # Grab 3 days old at most to use a fast DB index
     recent = Q(date__gt=timezone.now() - datetime.timedelta(days=3))
     inactive = ~Q(state__in=BUILD_FINAL_STATES) & Q(
@@ -258,7 +263,10 @@ def finish_unhealthy_builds():
     # NOTE: Builds created using the upload API are omitted from this query since they don't have healthchecks.
     # They are terminated in a different task (finish_inactive_uploaded_builds).
     not_upload = ~Q(is_uploaded=True)
-    query = recent & not_upload & (inactive | lost)
+    overdue = ~Q(state__in=BUILD_FINAL_STATES) & Q(
+        dispatched_date__lt=timezone.now() - max_duration_delta
+    )
+    query = recent & not_upload & (inactive | lost | overdue)
 
     projects_finished = set()
     builds_finished = []

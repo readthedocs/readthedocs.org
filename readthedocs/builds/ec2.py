@@ -8,6 +8,9 @@ tier performs the Auto Scaling calls with the ``scalein`` IAM user.
 A periodic task raises desired capacity so a buffer of idle instances stays
 ahead of demand, and every finished build terminates its own instance
 with a decrement, so idle capacity never grows and nothing has to scale in.
+
+An instance that dies before it can ask for its release stays protected and
+running forever, so a second periodic task terminates those.
 """
 
 import datetime
@@ -164,6 +167,77 @@ def ensure_warm_buffer():
         log.info("Warm buffer lifted.", asg_name=asg_name, desired=desired, target=target)
     except Exception:
         log.exception("Failed to lift the warm buffer.", asg_name=asg_name)
+
+
+def _leaked_builders(asg_name: str, group: dict) -> list[tuple[str, int]]:
+    """
+    ``(builder, build_id)`` of every protected instance whose build is over.
+
+    An instance is protected from the moment it takes a build until it asks for
+    its release, which also terminates it. One that is still protected
+    ``RTD_BUILD_ISOLATED_LEAKED_INSTANCE_TIMEOUT`` seconds after its build
+    ended and stopped pinging is never going to ask.
+
+    A protected instance with no build pointing at it is left alone: it may be
+    between the build's reset and its claim.
+    """
+    protected = [
+        f"{asg_name}-{instance['InstanceId']}"
+        for instance in group.get("Instances", [])
+        if instance.get("ProtectedFromScaleIn")
+    ]
+    if not protected:
+        return []
+
+    timeout = datetime.timedelta(seconds=settings.RTD_BUILD_ISOLATED_LEAKED_INSTANCE_TIMEOUT)
+    last_seen_before = timezone.now() - timeout
+    builds = Build.objects.filter(
+        builder__in=protected,
+        date__gte=timezone.now() - datetime.timedelta(days=1),
+    ).values_list("id", "builder", "state", "healthcheck", "dispatched_date", "date")
+
+    still_needed = set()
+    finished = {}
+    for build_id, builder, state, healthcheck, dispatched_date, date in builds:
+        last_seen = healthcheck or dispatched_date or date
+        if state in BUILD_FINAL_STATES and last_seen < last_seen_before:
+            finished[builder] = build_id
+        else:
+            still_needed.add(builder)
+
+    return [
+        (builder, build_id) for builder, build_id in finished.items() if builder not in still_needed
+    ]
+
+
+def reap_leaked_instances():
+    """
+    Terminate instances that outlived their build without asking for a release.
+
+    A worker that was killed by the hard time limit, crashed, or could neither
+    reach the API nor power itself off leaves its instance protected, counted
+    in desired capacity and no longer consuming the queue. Nothing else removes
+    those. Called every minute from the ``autoscaling`` queue.
+    """
+    asg_name = settings.RTD_BUILD_ISOLATED_ASG_NAME
+    if settings.RTD_DOCKER_COMPOSE or not asg_name:
+        return
+
+    try:
+        group = _describe_group(_autoscaling_client(), asg_name)
+        if group is None:
+            return
+
+        for builder, build_id in _leaked_builders(asg_name, group):
+            state, _ = release_instance(builder)
+            log.warning(
+                "Leaked build instance reaped.",
+                builder=builder,
+                build_id=build_id,
+                state=state,
+            )
+    except Exception:
+        log.exception("Failed to reap leaked build instances.", asg_name=asg_name)
 
 
 def _error_message(exc: ClientError) -> str:
