@@ -337,7 +337,8 @@ Only the build has the git clone needed to know that:
 - After checkout, the build runs ``git merge-base --is-ancestor <base_commit> HEAD``,
   and reports the commit back as ``Build.base_commit`` when it is an ancestor.
   No extra fetch is needed, a commit that isn't in the pull request's history is not an ancestor.
-- When the build is indexed, the snapshot is rewritten from the base version's current manifest if ``Build.base_commit`` is set.
+- When the build is indexed, the snapshot is rewritten from the base version's current manifest if ``Build.base_commit`` is set,
+  and that manifest was built from the same commit.
 
 Every step is best effort.
 A build that isn't sent a commit, doesn't report one, or fails to check for it keeps the snapshot it has.
@@ -350,9 +351,10 @@ The snapshot is not refreshed when:
   since that is as much history as the build fetches.
   This happens when a pull request with more commits than that is rebased.
 
-In both cases the pull request catches up the next time it merges the base branch in.
-If the base version finishes a build while the pull request is building,
-the snapshot is one build newer than the commit that was checked.
+- The base version finishes a build while the pull request is building.
+  Its manifest no longer matches the commit that was checked.
+
+In all cases the pull request catches up the next time it merges the base branch in.
 Closing these gaps needs a manifest per build instead of one per version.
 
 Possible issues

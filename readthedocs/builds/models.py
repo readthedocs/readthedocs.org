@@ -1210,6 +1210,8 @@ class Build(models.Model):
         self.success = True
         self.builder = ""
         self.cold_storage = False
+        # A previous attempt's answer doesn't hold for this one.
+        self.base_commit = None
         self.commands.all().delete()
         self.notifications.all().delete()
         self.save()

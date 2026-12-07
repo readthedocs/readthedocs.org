@@ -158,6 +158,7 @@ class APIBuildTests(TestCase):
             success=False,
             builder="Builder",
             cold_storage=True,
+            base_commit="base123",
         )
         command = get(
             BuildCommandResult,
@@ -188,6 +189,7 @@ class APIBuildTests(TestCase):
         self.assertTrue(build.success)
         self.assertEqual(build.builder, "")
         self.assertFalse(build.cold_storage)
+        assert build.base_commit is None
         self.assertEqual(build.commands.count(), 0)
         self.assertEqual(build.notifications.count(), 0)
 

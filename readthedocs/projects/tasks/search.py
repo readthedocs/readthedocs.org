@@ -206,7 +206,7 @@ class FileManifestIndexer(Indexer):
                 snapshot_base_manifest(
                     self.version,
                     base_version,
-                    force_refresh=bool(self.build.base_commit),
+                    base_commit=self.build.base_commit,
                 )
 
         if (

@@ -208,14 +208,18 @@ def _get_base_manifest_snapshot(
 def snapshot_base_manifest(
     external_version: Version,
     base_version: Version,
-    force_refresh: bool = False,
+    base_commit: str | None = None,
 ):
     """
     Snapshot the base version's current manifest for a PR version.
 
     Only writes if no snapshot exists yet (first build of the PR),
-    unless ``force_refresh`` is set, which the indexer does when the build
-    reports that the PR has merged in the base branch (``Build.base_commit``).
+    unless ``base_commit`` is given: the commit of the base version that the
+    build verified the PR contains (``Build.base_commit``). The existing
+    snapshot is then replaced, but only if the base version's manifest was
+    built from that same commit. If the base version has been built again
+    since, its manifest holds changes the PR doesn't have, and the snapshot
+    is left alone.
 
     This stores a full copy of the base manifest per PR. If many PRs branch
     from the same base commit, the same content is duplicated. This is a
@@ -233,12 +237,20 @@ def snapshot_base_manifest(
         media_type=MEDIA_TYPE_DIFF,
         filename=BASE_MANIFEST_SNAPSHOT_FILE_NAME,
     )
-    if not force_refresh and build_media_storage.exists(snapshot_path):
+    snapshot_exists = build_media_storage.exists(snapshot_path)
+    if snapshot_exists and not base_commit:
         return
 
     base_manifest = get_manifest(base_version)
     if not base_manifest:
         return
+
+    if snapshot_exists:
+        manifest_commit = (
+            Build.objects.filter(id=base_manifest.build.id).values_list("commit", flat=True).first()
+        )
+        if manifest_commit != base_commit:
+            return
 
     with build_media_storage.open(snapshot_path, "w") as f:
         json.dump(base_manifest.as_dict(), f)
@@ -249,5 +261,5 @@ def snapshot_base_manifest(
         external_version_slug=external_version.slug,
         base_version_slug=base_version.slug,
         base_build_id=base_manifest.build.id,
-        force_refresh=force_refresh,
+        refreshed=snapshot_exists,
     )

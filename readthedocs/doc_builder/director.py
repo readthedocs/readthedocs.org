@@ -14,6 +14,7 @@ import tarfile
 
 import structlog
 import yaml
+from celery.exceptions import SoftTimeLimitExceeded
 from django.conf import settings
 
 from readthedocs.builds.constants import EXTERNAL
@@ -124,13 +125,16 @@ class BuildDirector:
         The file tree diff refreshes its base snapshot from it.
         Best effort: a failing check never fails the build.
         """
+        # Drop the answer of a previous attempt at this build.
+        self.data.build.pop("base_commit", None)
         base_commit = self.data.version.base_commit
         if not self.data.version.is_external or not base_commit:
             return
         try:
             if self.vcs_repository.contains_commit(base_commit):
                 self.data.build["base_commit"] = base_commit
-        except BuildCancelled:
+        except BuildCancelled, SoftTimeLimitExceeded:
+            # Cancellations and time limits still stop the build.
             raise
         except Exception:
             log.exception("Failed to check for the base commit.")
