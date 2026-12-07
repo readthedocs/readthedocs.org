@@ -94,7 +94,6 @@ from readthedocs.projects.views.mixins import ProjectRelationListMixin
 from readthedocs.search.models import SearchQuery
 from readthedocs.subscriptions.constants import TYPE_CNAME
 from readthedocs.subscriptions.constants import TYPE_PAGEVIEW_ANALYTICS
-from readthedocs.subscriptions.constants import TYPE_REDIRECTS_LIMIT
 from readthedocs.subscriptions.constants import TYPE_SEARCH_ANALYTICS
 from readthedocs.subscriptions.products import get_feature
 
@@ -202,13 +201,38 @@ class ProjectSettingsOverview(ProjectMixin, DetailView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
+        setup_steps = self._get_setup_steps()
+        context["setup_steps"] = setup_steps
+        context["show_setup_checklist"] = not all(setup_steps.values())
         context["allow_private_repos"] = settings.ALLOW_PRIVATE_REPOS
         context["custom_domains_enabled"] = bool(get_feature(self.object, TYPE_CNAME))
-        context["redirects_limit"] = get_feature(self.object, TYPE_REDIRECTS_LIMIT)
-        context["active_versions_count"] = (
-            self.object.versions(manager=INTERNAL).filter(active=True).count()
-        )
         return context
+
+    def _get_setup_steps(self):
+        """
+        Return the setup steps that apply to the project, and whether each one is done.
+
+        Steps the project can't do are left out,
+        so the checklist is complete once all the values are true.
+        """
+        project = self.object
+        steps = {}
+        if project.is_direct_upload:
+            steps["token"] = project.tokens.exists()
+            steps["upload"] = project.versions(manager=INTERNAL).filter(active=True).exists()
+        else:
+            steps["repository"] = project.is_github_app_project or project.integrations.exists()
+            steps["build"] = project.has_good_build
+            if project.is_github_project or project.is_gitlab_project:
+                steps["pull_request_builds"] = project.external_builds_enabled
+        # Only the GitHub App can comment on pull requests.
+        if project.is_github_project:
+            steps["pull_request_comments"] = bool(
+                project.is_github_app_project
+                and project.show_build_overview_in_comment
+                and (project.is_direct_upload or project.external_builds_enabled)
+            )
+        return steps
 
 
 class ProjectUpdate(ProjectMixin, UpdateView):
