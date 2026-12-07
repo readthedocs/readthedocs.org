@@ -55,6 +55,7 @@ def build_versions_from_names(project, versions_info: list[VersionInfo]):
 
             if version.active:
                 _, build = trigger_build(project=project, version=version, from_webhook=True)
+                # No build is returned when it's skipped, e.g. the project is marked as skipped.
                 if build:
                     to_build.add(version.slug)
                 else:

@@ -891,6 +891,8 @@ class GitHubAppWebhookHandler:
         log.info("Recorded GitHub App event.", event_detail=detail)
         integration = project.integrations.filter(integration_type=Integration.GITHUBAPP).first()
         if integration:
+            # Only these two headers reach the task,
+            # and the signature must not be saved, so the payload can't be replayed.
             HttpExchange.objects.create(
                 related_object=integration,
                 request_headers={"X-GitHub-Event": self.event, "X-GitHub-Delivery": self.event_id},
