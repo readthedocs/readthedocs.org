@@ -688,15 +688,16 @@ class UpdateDocsTask(SyncRepositoryMixin, Task):
                         },
                     )
 
-                # Rename file as "<project_slug>-<version_slug>.<artifact_type>",
+                # Rename file as "<project_slug>.<extension>" (or "<project_slug>" if no extension),
                 # which is the filename that Proxito serves for offline formats.
                 filename = list_dir[0]
-                _, extension = filename.rsplit(".")
+                suffix = Path(filename).suffix
                 path = Path(artifact_directory) / filename
-                destination = Path(artifact_directory) / f"{self.data.project.slug}.{extension}"
-                assert_path_is_inside_docroot(path)
-                assert_path_is_inside_docroot(destination)
-                shutil.move(path, destination)
+                destination = Path(artifact_directory) / f"{self.data.project.slug}{suffix}"
+                if path != destination:
+                    assert_path_is_inside_docroot(path)
+                    assert_path_is_inside_docroot(destination)
+                    shutil.move(path, destination)
 
             # If all the conditions were met, the artifact is valid
             valid_artifacts.append(artifact_type)
