@@ -659,14 +659,16 @@ class GitHubAppWebhookHandler:
                         "Build triggered for {versions} after {event}.",
                         versions=", ".join(sorted(to_build)),
                     )
-                elif not_building:
+                    continue
+                # Pushes to inactive or unknown versions are not recorded,
+                # they would push the useful events out of the list.
+                skipped = project.versions.filter(slug__in=not_building, active=True)
+                if skipped:
                     self._record_event(
                         project,
-                        "Build skipped after {event}, inactive or skipped versions: {versions}.",
-                        versions=", ".join(sorted(not_building)),
+                        "Build skipped for {versions} after {event}.",
+                        versions=", ".join(sorted(version.slug for version in skipped)),
                     )
-                else:
-                    self._record_event(project, "Build skipped after {event}, no version matches.")
 
     def _handle_pull_request_event(self):
         """

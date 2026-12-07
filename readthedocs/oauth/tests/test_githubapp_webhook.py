@@ -508,8 +508,32 @@ class TestGitHubAppWebhook(TestCase):
         version_slugs = ", ".join(sorted([self.version_main.slug, self.version_latest.slug]))
         assert (
             integration.exchanges.get().response_detail
-            == f"Build skipped after push to main, inactive or skipped versions: {version_slugs}."
+            == f"Build skipped for {version_slugs} after push to main."
         )
+
+    @mock.patch("readthedocs.core.views.hooks.trigger_build")
+    def test_push_inactive_branch_is_not_recorded(self, trigger_build):
+        self.project.versions.update(active=False)
+        payload = {
+            "installation": {
+                "id": self.installation.installation_id,
+                "target_id": self.installation.target_id,
+                "target_type": self.installation.target_type,
+            },
+            "created": False,
+            "deleted": False,
+            "ref": "refs/heads/main",
+            "repository": {
+                "id": self.remote_repository.remote_id,
+                "full_name": self.remote_repository.full_name,
+            },
+        }
+        r = self.post_webhook("push", payload)
+        assert r.status_code == 200
+
+        trigger_build.assert_not_called()
+        integration = self.project.integrations.get(integration_type=Integration.GITHUBAPP)
+        assert not integration.exchanges.exists()
 
     @mock.patch("readthedocs.core.views.hooks.trigger_build", side_effect=Exception)
     def test_push_branch_failed(self, trigger_build):
