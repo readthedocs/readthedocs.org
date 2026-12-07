@@ -207,6 +207,7 @@ class ProjectSettingsOverview(ProjectMixin, DetailView):
             setup_steps.values()
         )
         context["allow_private_repos"] = settings.ALLOW_PRIVATE_REPOS
+        context["max_concurrent_builds"] = Project.objects.max_concurrent_builds(self.object)
         context["custom_domains_enabled"] = bool(get_feature(self.object, TYPE_CNAME))
         return context
 

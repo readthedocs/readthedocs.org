@@ -521,6 +521,7 @@ class TestProjectSettingsOverview(TestCase):
         assert context["project"] == self.project
         assert context["allow_private_repos"] is False
         assert context["custom_domains_enabled"]
+        assert context["max_concurrent_builds"] == Project.objects.max_concurrent_builds(self.project)
 
     def test_setup_steps_new_project(self, render_to_response):
         context = self._get_context(render_to_response)
