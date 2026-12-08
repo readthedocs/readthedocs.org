@@ -9,11 +9,17 @@ from shutil import copytree
 from tempfile import mkdtemp
 
 import structlog
+from django.conf import settings
 from django.contrib.auth.models import User
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
+from django_dynamic_fixture import get
 from django_dynamic_fixture import new
 from djstripe.models import APIKey
 
 from readthedocs.doc_builder.base import restoring_chdir
+from readthedocs.organizations.models import Organization
+from readthedocs.projects.models import Project
 
 log = structlog.get_logger(__name__)
 
@@ -245,3 +251,42 @@ def create_user(username, password, **kwargs):
     user.set_password(password)
     user.save()
     return user
+
+
+def get_project_for(user, **kwargs):
+    """
+    Create a project that ``user`` can administer.
+
+    Access comes from the project's users on Read the Docs Community,
+    and from the organization that owns the project on Read the Docs for Business.
+    Use this instead of ``get(Project, users=[user])``, so the test passes on both.
+    """
+    project = get(Project, users=[user], **kwargs)
+    if settings.RTD_ALLOW_ORGANIZATIONS:
+        organization = Organization.objects.filter(owners=user).first()
+        if not organization:
+            organization = get(Organization, owners=[user], projects=[])
+        organization.projects.add(project)
+    return project
+
+
+def assert_queries_do_not_grow(action, add_data):
+    """
+    Check that ``action`` runs the same number of queries after ``add_data`` adds more rows.
+
+    This catches a query per row (N+1) without pinning the exact number of queries,
+    which changes with unrelated work and differs between Community and Business.
+    """
+    # Run it once first, so one-time lookups like content types are already cached.
+    action()
+
+    with CaptureQueriesContext(connection) as before:
+        action()
+    add_data()
+    with CaptureQueriesContext(connection) as after:
+        action()
+
+    assert len(after) <= len(before), (
+        f"Queries grew from {len(before)} to {len(after)} after adding data:\n"
+        + "\n".join(query["sql"] for query in after.captured_queries)
+    )
