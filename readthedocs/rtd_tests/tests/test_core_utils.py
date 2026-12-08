@@ -325,7 +325,20 @@ class BuildIsolatedConcurrencyTests(TestCase):
         assert build.task_id == "task-id"
         assert build.dispatched_date is not None
         assert send_task.call_count == 1
+        assert send_task.call_args.kwargs["queue"] == "build:isolated"
         assert build.notifications.count() == 0
+
+    @mock.patch("readthedocs.core.utils.app.send_task")
+    def test_trigger_build_isolated_path_dispatches_large_projects_to_the_large_fleet(
+        self, send_task
+    ):
+        send_task.return_value.id = "task-id"
+        self.project.build_queue = "build:large"
+        self.project.save()
+
+        trigger_build(project=self.project, version=self.version)
+
+        assert send_task.call_args.kwargs["queue"] == "build:isolated-large"
 
     @mock.patch("readthedocs.core.utils.app.send_task")
     def test_trigger_build_isolated_path_queues_when_limit_reached(self, send_task):
