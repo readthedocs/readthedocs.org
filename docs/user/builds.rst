@@ -104,9 +104,9 @@ Cancelling builds
 A *cancelled* build is a build that was triggered as usual,
 but was stopped before it finished.
 Cancelled builds appear in your build history with the *Cancelled* state.
-Cancelling builds allows your team to speed up review times and also help us reduce server costs and our environmental footprint.
+Cancelling builds allows your team to speed up review times and also helps us reduce server costs and our environmental footprint.
 
-A couple common reasons you might want to cancel builds are:
+A couple of common reasons you might want to cancel builds are:
 
 * the build has an external dependency that hasn't been updated
 * your Git provider doesn't support webhook filters,
@@ -153,7 +153,7 @@ This helps ensure that projects with persistent build issues don't consume resou
    This only applies to the default version of a project.
    Builds on other versions (branches, tags, pull requests) are not counted towards this limit.
 
-If your project has been disabled due to consecutive build failures, you'll need to re-enable from your project settings.
+If your project has been disabled due to consecutive build failures, you'll need to re-enable builds from your project settings.
 Make sure to fix the underlying issue to avoid being disabled again.
 
 Build resources

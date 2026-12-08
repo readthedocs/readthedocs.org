@@ -211,7 +211,7 @@ def trigger_build(project, version=None, commit=None, from_webhook=False):
     task to be executed by a worker.
 
     When the project has ``Feature.USE_BUILD_ISOLATED`` enabled,
-    the build is sent directly to the ``build:isolated`` Celery queue
+    the build is sent directly to a ``build:isolated*`` Celery queue
     (via :func:`submit_to_build_isolated` below). A worker on a
     dedicated EC2 instance picks it up and fetches build/project data from
     the API. Like the legacy builder, it runs the build code on the host and
@@ -296,12 +296,13 @@ def build_isolated_environment():
 
 def submit_to_build_isolated(*, project, build):
     """
-    Dispatch a build directly to the ``build:isolated`` Celery queue.
+    Dispatch a build directly to its ``build:isolated*`` Celery queue.
 
     Called from :func:`trigger_build` when the project has
     ``USE_BUILD_ISOLATED`` set. The dispatched task runs on the
-    build-isolated EC2 fleet (worker code lives in the
-    ``readthedocs-builder`` repository under ``worker/``).
+    build-isolated EC2 fleet for the project's ``build_queue``
+    (``build:large`` -> ``build:isolated-large``). Worker code lives in the
+    ``readthedocs-builder`` repository under ``worker/``.
 
     What this function does *not* do — deliberately — is any Git
     operation, YAML parsing, or resource resolution against
@@ -311,6 +312,7 @@ def submit_to_build_isolated(*, project, build):
     """
     # Avoid circular import
     from readthedocs.api.v2.models import BuildAPIKey
+    from readthedocs.builds.ec2 import get_build_isolated_queue
     from readthedocs.projects.models import Feature
 
     # TODO: create a build API key that's scoped to the build itself,
@@ -324,7 +326,8 @@ def submit_to_build_isolated(*, project, build):
     # stays alive for inspection. Ignored in dev (no instance to keep).
     no_self_terminate = project.has_feature(Feature.KEEP_BUILD_ISOLATED_INSTANCE)
 
-    log.info("Dispatching build to build-isolated queue.")
+    queue = get_build_isolated_queue(project.build_queue)
+    log.info("Dispatching build to build-isolated queue.", queue=queue)
     result = app.send_task(
         settings.RTD_BUILD_ISOLATED_TASK_NAME,
         kwargs={
@@ -333,7 +336,7 @@ def submit_to_build_isolated(*, project, build):
             "environment": environment,
             "no_self_terminate": no_self_terminate,
         },
-        queue=settings.RTD_BUILD_ISOLATED_QUEUE,
+        queue=queue,
     )
 
     # Save the worker task id so ``cancel_build`` can revoke it, and record the
