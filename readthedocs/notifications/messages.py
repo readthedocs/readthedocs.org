@@ -1,5 +1,6 @@
 import copy
 import textwrap
+from typing import NamedTuple
 
 import structlog
 from django.template import Context
@@ -24,13 +25,33 @@ from .constants import WARNING
 log = structlog.get_logger(__name__)
 
 
+class EmailAction(NamedTuple):
+    """Button shown in the email of a notification."""
+
+    label: str
+    url: str
+
+
 class Message:
-    def __init__(self, id, header, body, type, icon_classes=None):
+    def __init__(
+        self,
+        id,
+        header,
+        body,
+        type,
+        icon_classes=None,
+        email_action_label=None,
+        email_action_url=None,
+    ):
         self.id = id
         self.header = header
         self.body = body
         self.type = type  # (ERROR, WARNING, INFO, NOTE, TIP)
         self.icon_classes = icon_classes
+        # Button shown in the email when the notification is sent with ``send_email=True``.
+        # Both are Django templates rendered with the same values as ``body``.
+        self.email_action_label = email_action_label
+        self.email_action_url = email_action_url
         self.format_values = {}
 
     def __repr__(self):
@@ -80,6 +101,16 @@ class Message:
     def get_rendered_body(self):
         template = Template(self._prepend_template_prefix(self.body))
         return template.render(context=Context(self.format_values))
+
+    def get_rendered_email_action(self):
+        """Return the button to show in the email, or ``None`` if not defined."""
+        if not self.email_action_label or not self.email_action_url:
+            return None
+
+        context = Context(self.format_values)
+        label = Template(self._prepend_template_prefix(self.email_action_label)).render(context)
+        url = Template(self._prepend_template_prefix(self.email_action_url)).render(context)
+        return EmailAction(label=label.strip(), url=url.strip())
 
 
 BUILD_MESSAGES = [

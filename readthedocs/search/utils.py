@@ -137,4 +137,5 @@ def disable_search_indexing(project):
         message_id=MESSAGE_PROJECT_SEARCH_INDEXING_DISABLED,
         attached_to=project,
         dismissable=True,
+        send_email=True,
     )

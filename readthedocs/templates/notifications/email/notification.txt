@@ -1,0 +1,11 @@
+{% extends "core/email/common.txt" %}
+{% block salutation %}{{ header|striptags|safe }}{% endblock %}
+{% block content %}{% autoescape off %}
+{% if attached_to_name %}{{ attached_to_type|capfirst }}: {{ attached_to_name }}
+
+{% endif %}{{ body_text }}
+{% if action_url %}
+{{ action_label }}: {{ action_url }}
+{% endif %}{% if attached_to_name %}
+You are receiving this email because you are a maintainer of the {{ attached_to_type }} "{{ attached_to_name }}".
+{% endif %}{% endautoescape %}{% endblock %}

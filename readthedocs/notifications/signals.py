@@ -27,6 +27,7 @@ def project_skip_builds(instance, *args, **kwargs):
             message_id=MESSAGE_PROJECT_SKIP_BUILDS,
             attached_to=instance,
             dismissable=False,
+            send_email=True,
         )
     else:
         Notification.objects.cancel(
@@ -53,6 +54,7 @@ def organization_disabled(instance, *args, **kwargs):
             message_id=MESSAGE_ORGANIZATION_DISABLED,
             attached_to=instance,
             dismissable=False,
+            send_email=True,
         )
     else:
         Notification.objects.cancel(
