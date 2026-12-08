@@ -13,8 +13,6 @@ from readthedocs.builds.constants import BUILD_FINAL_STATES
 from readthedocs.builds.models import Build
 from readthedocs.builds.models import Version
 from readthedocs.notifications.models import Notification
-from readthedocs.oauth.constants import GITHUB
-from readthedocs.oauth.constants import GITHUB_APP
 from readthedocs.oauth.models import RemoteOrganization
 from readthedocs.oauth.models import RemoteRepository
 from readthedocs.projects.models import Project
@@ -86,15 +84,6 @@ class RemoteRepositoryOrderingFilter(filters.OrderingFilter):
     def filter(self, qs, value):
         if not value or "import" not in value:
             return super().filter(qs, value)
-
-        # Hide the old GitHub OAuth copy of repositories the user also has through
-        # the GitHub App, so new projects are connected through the GitHub App.
-        github_app_copy = RemoteRepository.objects.filter(
-            vcs_provider=GITHUB_APP,
-            remote_id=OuterRef("remote_id"),
-            remote_repository_relations__user=self.parent.request.user,
-        )
-        qs = qs.exclude(Q(vcs_provider=GITHUB) & Exists(github_app_copy))
 
         # The ``full_name`` search matches the owner too, so rank repositories
         # the query matched on the name (prefix, then anywhere) above the rest.
