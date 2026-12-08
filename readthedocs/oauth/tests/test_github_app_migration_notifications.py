@@ -15,6 +15,8 @@ from readthedocs.notifications.constants import UNREAD
 from readthedocs.notifications.models import Notification
 from readthedocs.oauth.constants import GITHUB
 from readthedocs.oauth.constants import GITHUB_APP
+from readthedocs.oauth.models import GitHubAccountType
+from readthedocs.oauth.models import GitHubAppInstallation
 from readthedocs.oauth.models import RemoteRepository
 from readthedocs.oauth.notifications import MESSAGE_PROJECT_TO_MIGRATE_TO_GITHUB_APP
 from readthedocs.oauth.notifications import MESSAGE_PROJECT_TO_MIGRATE_TO_GITHUB_APP_PULL_REQUESTS
@@ -48,6 +50,12 @@ class GitHubAppMigrationNotificationsTests(TestCase):
             RemoteRepository,
             vcs_provider=GITHUB_APP,
             remote_id=project.remote_repository.remote_id,
+            github_app_installation=get(
+                GitHubAppInstallation,
+                installation_id=1111,
+                target_id=1111,
+                target_type=GitHubAccountType.USER,
+            ),
         )
         project.save()
 
