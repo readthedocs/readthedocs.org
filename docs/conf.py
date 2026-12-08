@@ -97,7 +97,7 @@ if os.environ.get("READTHEDOCS") == "True":
 
 master_doc = "index"
 copyright = "Read the Docs, Inc & contributors"
-version = "2026.12.01"
+version = "2026.12.08"
 release = version
 exclude_patterns = ["_build", "shared", "_includes"]
 # Exclude design docs from dev documentation

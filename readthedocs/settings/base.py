@@ -629,12 +629,13 @@ class CommunityBaseSettings(Settings):
     # need the ``worker`` package installed.
     RTD_BUILD_ISOLATED_TASK_NAME = "worker.tasks.run_build"
     RTD_SYNC_REPOSITORY_ISOLATED_TASK_NAME = "worker.tasks.sync_repository"
+    # Default queue; ``build:<name>`` projects go to ``build:isolated-<name>``.
     RTD_BUILD_ISOLATED_QUEUE = "build:isolated"
 
-    # Auto Scaling group of the build-isolated fleet. A periodic task raises its
-    # desired capacity to dispatched builds + BUFFER.
-    RTD_BUILD_ISOLATED_ASG_NAME = "build-isolated"
-    RTD_BUILD_ISOLATED_BUFFER = 30
+    # Idle instances kept ahead of demand, per build-isolated queue. Each queue
+    # is consumed by the ASG named after it (``build:isolated`` -> ``build-isolated``).
+    # A periodic task raises its desired capacity to dispatched builds + buffer.
+    RTD_BUILD_ISOLATED_BUFFERS = {"build:isolated": 30}
 
     # ``scalein`` IAM user used for Auto Scaling calls on behalf of builders.
     RTD_AWS_SCALE_IN_ACCESS_KEY = None
