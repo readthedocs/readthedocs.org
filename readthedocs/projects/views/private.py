@@ -49,6 +49,8 @@ from readthedocs.integrations.models import Integration
 from readthedocs.invitations.models import Invitation
 from readthedocs.notifications.models import Notification
 from readthedocs.oauth.constants import GITHUB
+from readthedocs.oauth.constants import GITHUB_APP
+from readthedocs.oauth.services import GitHubAppService
 from readthedocs.oauth.services import GitHubService
 from readthedocs.oauth.tasks import attach_webhook
 from readthedocs.projects.filters import ProjectListFilterSet
@@ -314,58 +316,94 @@ def show_config_step(wizard):
     remote_repository = cleaned_data.get("remote_repository")
     default_branch = remote_repository.default_branch if remote_repository else None
 
-    if repo and default_branch and remote_repository.vcs_provider == GITHUB:
-        # I don't know why `show_config_step` is called multiple times (at least 4).
-        # This is a problem for us because we perform external calls here and add messages to the request.
-        # Due to that, we are adding this instance variable to prevent this function to run multiple times.
-        # Maybe related to https://github.com/jazzband/django-formtools/issues/134
-        if hasattr(wizard, "_show_config_step_executed"):
-            return False
+    if not repo or not default_branch or remote_repository.vcs_provider not in (GITHUB, GITHUB_APP):
+        return True
 
-        remote_repository_relations = (
-            remote_repository.remote_repository_relations.filter(
-                user=wizard.request.user,
-                account__isnull=False,
-            )
-            .select_related("account", "user")
-            .only("user", "account")
+    # I don't know why `show_config_step` is called multiple times (at least 4).
+    # This is a problem for us because we perform external calls here and add messages to the request.
+    # Due to that, we are adding this instance variable to prevent this function to run multiple times.
+    # Maybe related to https://github.com/jazzband/django-formtools/issues/134
+    if hasattr(wizard, "_show_config_step_executed"):
+        return False
+
+    if remote_repository.vcs_provider == GITHUB_APP:
+        has_config_file = _has_config_file_github_app(remote_repository, default_branch)
+    else:
+        has_config_file = _has_config_file_github(
+            wizard.request.user, remote_repository, default_branch
         )
-        for relation in remote_repository_relations:
-            service = GitHubService(relation.user, relation.account)
-            session = service.session
 
-            for yaml in [
-                ".readthedocs.yaml",
-                ".readthedocs.yml",
-                "readthedocs.yaml",
-                "readthedocs.yml",
-            ]:
-                try:
-                    querystrings = f"?ref={default_branch}"
-                    response = session.head(
-                        f"https://api.github.com/repos/{remote_repository.full_name}/contents/{yaml}{querystrings}",
-                        timeout=1,
-                    )
-                    if response.ok:
-                        log.info(
-                            "Read the Docs YAML file found for this repository.",
-                            filename=yaml,
-                        )
-                        messages.success(
-                            wizard.request,
-                            _(
-                                "We detected a configuration file in your repository and started your project's first build."
-                            ),
-                        )
-                        wizard._show_config_step_executed = True
-                        return False
-                except Exception:
-                    log.warning(
-                        "Failed when hitting GitHub API to check for .readthedocs.yaml file.",
-                        filename=yaml,
-                    )
-                    continue
-    return True
+    if not has_config_file:
+        return True
+
+    messages.success(
+        wizard.request,
+        _(
+            "We detected a configuration file in your repository and started your project's first build."
+        ),
+    )
+    wizard._show_config_step_executed = True
+    return False
+
+
+CONFIG_FILE_NAMES = (
+    ".readthedocs.yaml",
+    ".readthedocs.yml",
+    "readthedocs.yaml",
+    "readthedocs.yml",
+)
+
+
+def _has_config_file_github(user, remote_repository, default_branch):
+    """Check for a config file using the user's accounts from the old GitHub OAuth integration."""
+    remote_repository_relations = (
+        remote_repository.remote_repository_relations.filter(
+            user=user,
+            account__isnull=False,
+        )
+        .select_related("account", "user")
+        .only("user", "account")
+    )
+    for relation in remote_repository_relations:
+        session = GitHubService(relation.user, relation.account).session
+        for filename in CONFIG_FILE_NAMES:
+            try:
+                response = session.head(
+                    f"https://api.github.com/repos/{remote_repository.full_name}/contents/{filename}?ref={default_branch}",
+                    timeout=1,
+                )
+            except Exception:
+                log.warning(
+                    "Failed when hitting GitHub API to check for .readthedocs.yaml file.",
+                    filename=filename,
+                )
+                continue
+            if response.ok:
+                log.info("Read the Docs YAML file found for this repository.", filename=filename)
+                return True
+    return False
+
+
+def _has_config_file_github_app(remote_repository, default_branch):
+    """Check for a config file using the GitHub App installation of the repository."""
+    installation = remote_repository.github_app_installation
+    if not installation:
+        return False
+
+    # A single request listing the files at the root of the default branch.
+    try:
+        gh_repo = GitHubAppService(installation).installation_client.get_repo(
+            int(remote_repository.remote_id), lazy=True
+        )
+        filenames = {content.name for content in gh_repo.get_contents("", ref=default_branch)}
+    except Exception:
+        log.warning("Failed when hitting GitHub API to check for .readthedocs.yaml file.")
+        return False
+
+    found = filenames.intersection(CONFIG_FILE_NAMES)
+    if found:
+        log.info("Read the Docs YAML file found for this repository.", filename=sorted(found)[0])
+    return bool(found)
 
 
 class ImportWizardView(PrivateViewMixin, ProjectImportMixin, SessionWizardView):
