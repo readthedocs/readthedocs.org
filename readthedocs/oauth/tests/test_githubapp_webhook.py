@@ -35,6 +35,9 @@ from readthedocs.oauth.models import (
     RemoteOrganization,
     RemoteRepository,
 )
+from readthedocs.notifications.models import Notification
+from readthedocs.oauth.constants import GITHUB_APP
+from readthedocs.oauth.notifications import MESSAGE_OAUTH_GITHUB_APP_REPOSITORY_ACCESS_LOST
 from readthedocs.oauth.services import GitHubAppService
 from readthedocs.projects.models import Project
 
@@ -344,6 +347,22 @@ class TestGitHubAppWebhook(TestCase):
         r = self.post_webhook("installation_repositories", payload)
         assert r.status_code == 200
         assert self.installation.repositories.count() == 0
+
+        # The project lost its repository, and its users are told about it.
+        self.project.refresh_from_db()
+        assert not self.project.remote_repository
+        notification = Notification.objects.for_user(self.user, resource=self.project).get()
+        assert notification.message_id == MESSAGE_OAUTH_GITHUB_APP_REPOSITORY_ACCESS_LOST
+        assert "no longer has access" in notification.get_message().get_rendered_body()
+
+        # Connecting a repository again cancels the notification.
+        self.project.remote_repository = get(
+            RemoteRepository,
+            vcs_provider=GITHUB_APP,
+            github_app_installation=self.installation,
+        )
+        self.project.save()
+        assert not Notification.objects.for_user(self.user, resource=self.project).exists()
 
     @mock.patch.object(GitHubAppService, "sync")
     def test_installation_target(self, sync):

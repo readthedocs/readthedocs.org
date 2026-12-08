@@ -11,6 +11,8 @@ from django.urls import reverse
 from django.utils.translation import gettext_lazy as _
 from django_extensions.db.models import TimeStampedModel
 
+from readthedocs.notifications.models import Notification
+from readthedocs.oauth.notifications import MESSAGE_OAUTH_GITHUB_APP_REPOSITORY_ACCESS_LOST
 from readthedocs.oauth.validators import CloneURLValidator
 from readthedocs.oauth.validators import SshURLValidator
 from readthedocs.projects.constants import REPO_CHOICES
@@ -135,7 +137,16 @@ class GitHubAppInstallation(TimeStampedModel):
         # Fetch all IDs before deleting the repositories, so we can filter the organizations later.
         remote_organizations_ids = list(remote_organizations.values_list("id", flat=True))
 
+        # Projects lose their connected repository when it's deleted, let their users know.
+        projects = list(Project.objects.filter(remote_repository__in=remote_repositories))
+
         count, deleted = remote_repositories.delete()
+        for project in projects:
+            Notification.objects.add(
+                message_id=MESSAGE_OAUTH_GITHUB_APP_REPOSITORY_ACCESS_LOST,
+                attached_to=project,
+                dismissable=False,
+            )
         log.info(
             "Deleted remote repositories that our app no longer has access to",
             count=count,
