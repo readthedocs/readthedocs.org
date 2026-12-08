@@ -10,6 +10,8 @@ from tempfile import mkdtemp
 
 import structlog
 from django.contrib.auth.models import User
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django_dynamic_fixture import new
 from djstripe.models import APIKey
 
@@ -245,3 +247,33 @@ def create_user(username, password, **kwargs):
     user.set_password(password)
     user.save()
     return user
+
+
+def count_queries(action):
+    """Return the number of database queries that calling ``action`` runs."""
+    with CaptureQueriesContext(connection) as queries:
+        action()
+    return len(queries)
+
+
+def assert_queries_do_not_grow(action, *, after):
+    """
+    Check that ``action`` doesn't run more queries once ``after`` has added more rows.
+
+    Use this instead of ``assertNumQueries`` to catch a query per row (N+1).
+    The exact number of queries changes with unrelated work,
+    and is different on Read the Docs for Business.
+
+    :param action: callable that runs the code being checked, like loading a page.
+    :param after: callable that creates the extra rows.
+    """
+    # Run it once first, so one-time lookups like content types are already cached.
+    action()
+
+    queries_before = count_queries(action)
+    after()
+    queries_after = count_queries(action)
+
+    assert queries_after <= queries_before, (
+        f"Queries grew from {queries_before} to {queries_after} after adding rows."
+    )

@@ -32,6 +32,7 @@ from readthedocs.projects.views.private import ImportWizardView
 from readthedocs.projects.views.public import ProjectBadgeView
 from readthedocs.rtd_tests.base import RequestFactoryTestMixin
 from readthedocs.rtd_tests.base import WizardTestCase
+from readthedocs.rtd_tests.utils import assert_queries_do_not_grow
 
 
 @mock.patch("readthedocs.projects.views.mixins.chain")
@@ -465,33 +466,31 @@ class TestPrivateViews(TestCase):
         self.client.login(username="eric", password="test")
         self.project = get(Project, slug="pip", users=[self.user])
 
-    def test_dashboard_number_of_queries(self):
-        # NOTE: create more than 15 projects, as we paginate by 15.
-        for i in range(30):
-            project = get(
-                Project,
-                slug=f"project-{i}",
-                users=[self.user],
-            )
-            version = project.versions.first()
-            version.active = True
-            version.built = True
-            version.save()
-            for _ in range(3):
-                get(
-                    Build,
-                    project=project,
-                    version=version,
-                    success=True,
-                    state=BUILD_STATE_FINISHED,
-                )
+    def test_dashboard_queries_do_not_grow_with_projects(self):
+        def add_projects():
+            for _ in range(20):
+                project = get(Project, users=[self.user])
+                version = project.versions.first()
+                version.active = True
+                version.built = True
+                version.save()
+                for _ in range(3):
+                    get(
+                        Build,
+                        project=project,
+                        version=version,
+                        success=True,
+                        state=BUILD_STATE_FINISHED,
+                    )
 
-        # This number is bit higher, but for projects with lots of builds
-        # is better to have more queries than optimizing with a prefetch,
-        # see comment in annotate_has_successful_build.
-        with self.assertNumQueries(27):
-            r = self.client.get(reverse(("projects_dashboard")))
-        assert r.status_code == 200
+        def load_dashboard():
+            response = self.client.get(reverse("projects_dashboard"))
+            assert response.status_code == 200
+
+        # The dashboard runs one query per listed project (see annotate_has_successful_build),
+        # so fill the first page (15 projects) before checking that more projects don't add queries.
+        add_projects()
+        assert_queries_do_not_grow(load_dashboard, after=add_projects)
 
     def test_dashboard_pull_request_previews_announcement(self):
         announcement = "projects/partials/announcements/pull-request-previews.html"

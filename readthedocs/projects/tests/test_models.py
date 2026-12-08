@@ -8,6 +8,7 @@ from readthedocs.analytics.models import PageView
 from readthedocs.builds.models import Build, Version
 from readthedocs.oauth.models import RemoteRepository
 from readthedocs.projects.models import Feature, ImportedFile, Project, ProjectRelationship
+from readthedocs.rtd_tests.utils import count_queries
 from readthedocs.search.models import SearchQuery
 
 
@@ -273,16 +274,22 @@ class TestURLPatternsUtils(TestCase):
         self.assertEqual(self.project.proxied_api_host, "/prefix/_")
         self.assertEqual(self.project.proxied_api_prefix, "/prefix/")
 
-    def test_number_of_queries_on_project_deletion(self):
-        for i in range(5):
-            version = get(Version, project=self.project, slug=f"subproject-{i}", active=True, built=True)
-            for _ in range(50):
-                get(PageView, project=self.project, version=version)
-                get(ImportedFile, project=self.project, version=version)
-                get(SearchQuery, project=self.project, version=version)
-                get(Build, project=self.project, version=version)
+    def test_project_deletion_queries_do_not_grow_with_rows(self):
+        def create_project_with_rows(rows):
+            project = get(Project)
+            version = get(Version, project=project, active=True, built=True)
+            for _ in range(rows):
+                get(PageView, project=project, version=version)
+                get(ImportedFile, project=project, version=version)
+                get(SearchQuery, project=project, version=version)
+                get(Build, project=project, version=version)
+            return project
+
+        small_project = create_project_with_rows(1)
+        large_project = create_project_with_rows(50)
 
         # Warm the content type cache, so the count doesn't depend on which tests ran before.
         ContentType.objects.get_for_model(Build)
-        with self.assertNumQueries(50):
-            self.project.delete()
+        queries_small = count_queries(small_project.delete)
+        queries_large = count_queries(large_project.delete)
+        assert queries_large <= queries_small
