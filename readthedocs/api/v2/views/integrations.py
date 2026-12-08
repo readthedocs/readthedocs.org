@@ -14,6 +14,8 @@ from rest_framework import permissions
 from rest_framework import status
 from rest_framework.exceptions import NotFound
 from rest_framework.exceptions import ParseError
+from rest_framework.parsers import FormParser
+from rest_framework.parsers import JSONParser
 from rest_framework.renderers import JSONRenderer
 from rest_framework.response import Response
 from rest_framework.status import HTTP_400_BAD_REQUEST
@@ -79,6 +81,10 @@ class WebhookMixin:
 
     permission_classes = (permissions.AllowAny,)
     renderer_classes = (JSONRenderer,)
+    # Incoming webhooks are JSON or form-urlencoded. Rejecting other content types
+    # (e.g. multipart/form-data) makes ``request.data`` raise 415 before a project
+    # is resolved, so no HttpExchange is stored for the refused request.
+    parser_classes = (JSONParser, FormParser)
     integration = None
     integration_type = None
     invalid_payload_msg = "Payload not valid"

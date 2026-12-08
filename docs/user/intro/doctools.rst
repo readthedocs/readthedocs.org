@@ -15,7 +15,8 @@ Below is a list of popular documentation tools that you can use to write your do
 .. grid:: 2
 
     .. grid-item-card::  MkDocs
-        :link: mkdocs.html
+        :link: /intro/mkdocs
+        :link-type: doc
 
         MkDocs is a powerful documentation tool for markdown.
 
@@ -25,7 +26,8 @@ Below is a list of popular documentation tools that you can use to write your do
              :bdg-info:`python`
 
     .. grid-item-card::  Zensical
-        :link: zensical.html
+        :link: /intro/zensical
+        :link-type: doc
 
         Zensical is a static-site generator built by the creators of Material for MkDocs.
 
@@ -35,7 +37,8 @@ Below is a list of popular documentation tools that you can use to write your do
              :bdg-info:`rust` :bdg-info:`python`
 
     .. grid-item-card::  Starlight
-        :link: starlight.html
+        :link: /intro/starlight
+        :link-type: doc
 
         Starlight is a documentation framework built on top of the Astro web framework.
 
@@ -46,7 +49,8 @@ Below is a list of popular documentation tools that you can use to write your do
              :bdg-info:`typescript`
 
     .. grid-item-card::  Sphinx
-        :link: sphinx.html
+        :link: /intro/sphinx
+        :link-type: doc
 
         Sphinx is a powerful documentation generator that has many features for writing technical documentation.
 
@@ -56,7 +60,8 @@ Below is a list of popular documentation tools that you can use to write your do
              :bdg-info:`python`
 
     .. grid-item-card::  Docusaurus
-        :link: docusaurus.html
+        :link: /intro/docusaurus
+        :link-type: doc
 
         Docusaurus is a static-site generator that builds a single-page application with fast client-side navigation and out-of-the-box documentation features.
 
@@ -66,7 +71,8 @@ Below is a list of popular documentation tools that you can use to write your do
              :bdg-info:`React`
 
     .. grid-item-card::  Markdoc
-        :link: markdoc.html
+        :link: /intro/markdoc
+        :link-type: doc
 
         Markdoc is a documentation tool developed by Stripe that allows you to write documentation in a custom Markdown flavor.
 
@@ -76,7 +82,8 @@ Below is a list of popular documentation tools that you can use to write your do
              :bdg-info:`javascript`
 
     .. grid-item-card::  mdBook
-        :link: mdbook.html
+        :link: /intro/mdbook
+        :link-type: doc
 
         mdBook is a command line tool to create books with Markdown built in Rust.
 
@@ -86,7 +93,8 @@ Below is a list of popular documentation tools that you can use to write your do
              :bdg-info:`rust`
 
     .. grid-item-card::  VitePress
-        :link: vitepress.html
+        :link: /intro/vitepress
+        :link-type: doc
 
         VitePress is a static site generator with a focus on performance and simplicity.
 
@@ -97,7 +105,8 @@ Below is a list of popular documentation tools that you can use to write your do
              :bdg-info:`typescript`
 
     .. grid-item-card::  Antora
-        :link: antora.html
+        :link: /intro/antora
+        :link-type: doc
 
         Antora is a static site generator for creating documentation sites from AsciiDoc content.
 
@@ -108,7 +117,8 @@ Below is a list of popular documentation tools that you can use to write your do
              :bdg-info:`javascript`
 
     .. grid-item-card::  MyST Markdown
-        :link: mystmd.html
+        :link: /intro/mystmd
+        :link-type: doc
 
         MyST Markdown is a powerful authoring framework for scientific communication including blogs, books, papers, and articles.
 

@@ -211,14 +211,12 @@ class MkDocsBuilderTest(TestCase):
         }
         self.build_env.api_client = mock.MagicMock()
 
-    @patch("readthedocs.doc_builder.backends.mkdocs.BaseMkdocs.run")
     @patch("readthedocs.projects.models.Project.checkout_path")
     @patch("readthedocs.doc_builder.python_environments.load_yaml_config")
     def test_project_without_mkdocs_yml(
         self,
         load_yaml_config,
         checkout_path,
-        _,
     ):
         """
         Test for a project with a missing ``mkdocs.yml`` file.
@@ -241,6 +239,9 @@ class MkDocsBuilderTest(TestCase):
             build_env=self.build_env,
             python_env=python_env,
         )
+        # The existence check now runs inside the container (``test -e``); a
+        # non-zero exit means the configured file is missing.
+        self.build_env.run.return_value = mock.MagicMock(successful=False)
         with self.assertRaises(UserFileNotFound) as e:
             base_mkdocs.show_conf()
 
@@ -251,6 +252,9 @@ class MkDocsBuilderTest(TestCase):
         self.assertEqual(
             e.exception.format_values.get("filename"),
             "mkdocs.yml",
+        )
+        self.build_env.run.assert_called_once_with(
+            "test", "-e", "mkdocs.yml", cwd=mock.ANY, record=False
         )
 
     @patch("readthedocs.doc_builder.backends.mkdocs.BaseMkdocs.run")
