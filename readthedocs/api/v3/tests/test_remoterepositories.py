@@ -209,11 +209,14 @@ class RemoteRepositoryEndpointTests(APIEndpointMixin):
         ]
 
     def test_remote_repository_list_import_ordering_hides_old_github_copy(self):
+        # Set the IDs, so the test doesn't depend on the generated ones.
+        self.remote_repository.remote_id = "1111"
+        self.remote_repository.save()
         github_app_copy = fixture.get(
             RemoteRepository,
             full_name="rtd/project",
             name="project",
-            remote_id=self.remote_repository.remote_id,
+            remote_id="1111",
             vcs=REPO_TYPE_GIT,
             vcs_provider=GITHUB_APP,
             private=False,
@@ -226,6 +229,8 @@ class RemoteRepositoryEndpointTests(APIEndpointMixin):
             admin=True,
         )
         old_only = self._make_remote_repository("rtd/old-only", admin=True)
+        old_only.remote_id = "2222"
+        old_only.save()
 
         self.client.credentials(HTTP_AUTHORIZATION=f"Token {self.token.key}")
         response = self.client.get(
