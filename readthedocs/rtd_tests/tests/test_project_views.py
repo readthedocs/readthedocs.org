@@ -32,6 +32,7 @@ from readthedocs.projects.views.private import ImportWizardView
 from readthedocs.projects.views.public import ProjectBadgeView
 from readthedocs.rtd_tests.base import RequestFactoryTestMixin
 from readthedocs.rtd_tests.base import WizardTestCase
+from readthedocs.rtd_tests.utils import create_project
 
 
 @mock.patch("readthedocs.projects.views.mixins.chain")
@@ -463,7 +464,7 @@ class TestPrivateViews(TestCase):
         self.user.set_password("test")
         self.user.save()
         self.client.login(username="eric", password="test")
-        self.project = get(Project, slug="pip", users=[self.user])
+        self.project = create_project(admin=self.user, slug="pip")
 
     def test_dashboard_number_of_queries(self):
         # NOTE: create more than 15 projects, as we paginate by 15.

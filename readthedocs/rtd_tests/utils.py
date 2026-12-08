@@ -9,11 +9,15 @@ from shutil import copytree
 from tempfile import mkdtemp
 
 import structlog
+from django.conf import settings
 from django.contrib.auth.models import User
+from django_dynamic_fixture import get
 from django_dynamic_fixture import new
 from djstripe.models import APIKey
 
 from readthedocs.doc_builder.base import restoring_chdir
+from readthedocs.organizations.models import Organization
+from readthedocs.projects.models import Project
 
 log = structlog.get_logger(__name__)
 
@@ -245,3 +249,26 @@ def create_user(username, password, **kwargs):
     user.set_password(password)
     user.save()
     return user
+
+
+def create_project(*, admin, **project_fields):
+    """
+    Create a project that the ``admin`` user can manage.
+
+    Use this instead of ``get(Project, users=[user])``,
+    which only gives access on Read the Docs Community.
+
+    - Community: ``admin`` is added to the project's users.
+    - Business (``RTD_ALLOW_ORGANIZATIONS``): the project is also added to
+      an organization owned by ``admin``. All projects created for the same
+      user share that organization.
+
+    ``project_fields`` are passed to the project, like ``slug="pip"``.
+    """
+    project = get(Project, users=[admin], **project_fields)
+    if settings.RTD_ALLOW_ORGANIZATIONS:
+        organization = Organization.objects.filter(owners=admin).first()
+        if organization is None:
+            organization = get(Organization, owners=[admin], projects=[])
+        organization.projects.add(project)
+    return project

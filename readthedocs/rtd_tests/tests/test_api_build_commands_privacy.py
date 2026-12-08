@@ -13,7 +13,7 @@ from readthedocs.builds.models import BuildCommandResult
 from readthedocs.builds.models import Version
 from readthedocs.projects.constants import PRIVATE
 from readthedocs.projects.constants import PUBLIC
-from readthedocs.projects.models import Project
+from readthedocs.rtd_tests.utils import create_project
 
 
 PRIVACY_LEVELS = (PUBLIC, PRIVATE)
@@ -40,11 +40,10 @@ class TestBuildCommandsPrivacy:
         for project_privacy, external_builds_privacy in itertools.product(
             PRIVACY_LEVELS, PRIVACY_LEVELS
         ):
-            project = fixture.get(
-                Project,
+            project = create_project(
+                admin=self.member,
                 privacy_level=project_privacy,
                 external_builds_privacy_level=external_builds_privacy,
-                users=[self.member],
             )
             for version_type, version_privacy in itertools.product(
                 (BRANCH, EXTERNAL), PRIVACY_LEVELS
