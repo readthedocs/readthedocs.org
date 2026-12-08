@@ -16,6 +16,8 @@ from readthedocs.builds.models import Version
 from readthedocs.integrations.models import GenericAPIWebhook
 from readthedocs.integrations.models import GitHubWebhook
 from readthedocs.integrations.models import Integration
+from readthedocs.oauth.constants import GITHUB
+from readthedocs.oauth.constants import GITHUB_APP
 from readthedocs.oauth.models import RemoteRepository
 from readthedocs.oauth.models import RemoteRepositoryRelation
 from readthedocs.organizations.models import Organization
@@ -424,6 +426,34 @@ class TestDirectUploadImport(TestCase):
         self.assertFalse(project.is_direct_upload)
         self.assertFalse(project.has_feature(Feature.ALLOW_DIRECT_ARTIFACTS_UPLOAD))
         self.assertIsNotNone(project.get_latest_version())
+
+
+class TestImportViewOldGitHubIntegration(TestCase):
+    """The add project page knows when the repository search lists the old GitHub integration."""
+
+    def setUp(self):
+        self.user = get(User)
+        self.client.force_login(self.user)
+        self._add_repository(GITHUB)
+
+    def _add_repository(self, vcs_provider):
+        get(
+            RemoteRepositoryRelation,
+            remote_repository=get(RemoteRepository, vcs_provider=vcs_provider),
+            user=self.user,
+            account=get(SocialAccount, user=self.user, provider=vcs_provider),
+        )
+
+    def _lists_old_github_repositories(self):
+        response = self.client.get(reverse("projects_import"))
+        return response.context["lists_old_github_repositories"]
+
+    def test_old_github_integration_repositories(self):
+        assert self._lists_old_github_repositories() is True
+
+    def test_github_app_repositories(self):
+        self._add_repository(GITHUB_APP)
+        assert self._lists_old_github_repositories() is False
 
 
 @mock.patch("readthedocs.core.utils.trigger_build", mock.MagicMock())
