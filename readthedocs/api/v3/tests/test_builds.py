@@ -289,7 +289,7 @@ class BuildsEndpointTests(APIEndpointMixin):
                 "parent_lookup_project__slug": self.project.slug,
             },
         )
-        response = self.client.get(url)
+        response = self.client.get(url, {"expand": "commands"})
         self.assertEqual(response.status_code, 200)
         build = response.json()["results"][0]
         self.assertNotIn("commands", build)
@@ -335,7 +335,7 @@ class BuildsEndpointTests(APIEndpointMixin):
                 "build_pk": self.build.pk,
             },
         )
-        response = self.client.get(url)
+        response = self.client.get(url, {"expand": "commands"})
         self.assertEqual(response.status_code, 200)
         data = response.json()
         self.assertEqual(
@@ -387,7 +387,7 @@ class BuildsEndpointTests(APIEndpointMixin):
                 "build_pk": self.build.pk,
             },
         )
-        response = self.client.get(url)
+        response = self.client.get(url, {"expand": "commands"})
         self.assertEqual(response.status_code, 200)
         commands = response.json()["commands"]
         self.assertEqual(len(commands), 1)
@@ -396,6 +396,26 @@ class BuildsEndpointTests(APIEndpointMixin):
         self.assertNotIn("build", commands[0])
         self.assertNotIn("description", commands[0])
         build_commands_storage.exists.assert_called_once_with(self.build.storage_path)
+
+    @override_settings(RTD_SAVE_BUILD_COMMANDS_TO_STORAGE=True)
+    @mock.patch("readthedocs.builds.utils.build_commands_storage")
+    def test_projects_builds_detail_does_not_include_commands_by_default(
+        self,
+        build_commands_storage,
+    ):
+        self.build.cold_storage = True
+        self.build.save()
+        url = reverse(
+            "projects-builds-detail",
+            kwargs={
+                "parent_lookup_project__slug": self.project.slug,
+                "build_pk": self.build.pk,
+            },
+        )
+        response = self.client.get(url)
+        assert response.status_code == 200
+        assert "commands" not in response.json()
+        build_commands_storage.exists.assert_not_called()
 
     def test_projects_builds_detail_other_user(self):
         url = reverse(

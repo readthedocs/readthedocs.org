@@ -25,7 +25,6 @@
             "code": "triggered",
             "name": "Triggered"
         },
-        "state_display": "Triggered",
         "success": null,
         "version": "v1.0"
     },

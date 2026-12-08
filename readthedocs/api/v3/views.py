@@ -68,7 +68,6 @@ from .permissions import IsProjectAdmin
 from .renderers import AlphabeticalSortedJSONRenderer
 from .serializers import BuildCommandSerializer
 from .serializers import BuildCreateSerializer
-from .serializers import BuildDetailSerializer
 from .serializers import BuildSerializer
 from .serializers import EnvironmentVariableSerializer
 from .serializers import NotificationSerializer
@@ -432,13 +431,9 @@ class BuildsViewSet(
     filterset_class = BuildFilter
     permission_classes = [ReadOnlyPermission | (IsAuthenticated & IsProjectAdmin)]
     throttle_classes = (PollingUserRateThrottle, PollingAnonRateThrottle)
-
-    def get_serializer_class(self):
-        # Commands are only returned on the detail endpoint,
-        # they are too expensive to include on listings.
-        if self.action == "retrieve":
-            return BuildDetailSerializer
-        return super().get_serializer_class()
+    # ``commands`` can only be expanded on the detail endpoint,
+    # they are too expensive to include on listings.
+    permit_list_expands = []
 
     def get_queryset(self):
         # The serializer reads ``build.version``, ``build.project``
@@ -449,10 +444,12 @@ class BuildsViewSet(
 
     def retrieve(self, request, *args, **kwargs):
         # Keep API behavior parity with v2: hydrate commands from cold storage
-        # on detail responses only (list returns serializer output as-is).
+        # when they are expanded.
         instance = self.get_object()
         serializer = self.get_serializer(instance)
         data = serializer.data
+        if "commands" not in data:
+            return Response(data)
 
         commands = get_build_commands_from_storage(instance)
         if commands is not None:

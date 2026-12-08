@@ -207,7 +207,6 @@ class BuildSerializer(FlexFieldsModelSerializer):
     success = serializers.SerializerMethodField()
     duration = serializers.IntegerField(source="length")
     state = BuildStateSerializer(source="*")
-    state_display = serializers.CharField(source="get_state_display", read_only=True)
     # ``Build.config`` only reads the ``readthedocs_yaml_config`` FK
     # (``select_related`` on the view), so it's cheap to always include it.
     # It used to be an expandable field, ``?expand=config`` is still accepted.
@@ -228,7 +227,6 @@ class BuildSerializer(FlexFieldsModelSerializer):
             "finished",
             "duration",
             "state",
-            "state_display",
             "success",
             "error",
             "commit",
@@ -237,6 +235,9 @@ class BuildSerializer(FlexFieldsModelSerializer):
             "urls",
         ]
 
+        # Commands include their full output, so they are opt-in.
+        expandable_fields = {"commands": (BuildCommandSerializer, {"many": True})}
+
     def __init__(self, *args, resolver=None, **kwargs):
         # Use a shared resolver to reduce DB queries when building URLs that
         # need a domain lookup (e.g. ``urls.documentation``).
@@ -244,6 +245,21 @@ class BuildSerializer(FlexFieldsModelSerializer):
         # so one instance is shared by all the builds of a listing.
         self.resolver = resolver or Resolver()
         super().__init__(*args, **kwargs)
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        # Normalize commands at the build level so we don't trigger an FK
+        # lookup back to project/version per command in the nested serializer.
+        if data.get("commands"):
+            project_slug = instance.project.slug
+            version_slug = instance.get_version_slug()
+            for cmd in data["commands"]:
+                cmd["command"] = normalize_build_command(
+                    cmd["command"],
+                    project_slug,
+                    version_slug,
+                )
+        return data
 
     def get_error(self, obj):
         return ""
@@ -262,36 +278,6 @@ class BuildSerializer(FlexFieldsModelSerializer):
             return obj.success
 
         return None
-
-
-class BuildDetailSerializer(BuildSerializer):
-    """
-    Build serializer used on the detail endpoint only.
-
-    It includes the build ``commands`` (with their full output),
-    which are too expensive to return for every build on a listing.
-    """
-
-    commands = BuildCommandSerializer(many=True, read_only=True)
-
-    class Meta(BuildSerializer.Meta):
-        fields = BuildSerializer.Meta.fields + ["commands"]
-
-    def to_representation(self, instance):
-        data = super().to_representation(instance)
-        # Normalize commands at the build level so we don't trigger an FK
-        # lookup back to project/version per command in the nested serializer.
-        commands = data.get("commands")
-        if commands:
-            project_slug = instance.project.slug
-            version_slug = instance.get_version_slug()
-            for cmd in commands:
-                cmd["command"] = normalize_build_command(
-                    cmd["command"],
-                    project_slug,
-                    version_slug,
-                )
-        return data
 
 
 class NotificationMessageSerializer(serializers.Serializer):
