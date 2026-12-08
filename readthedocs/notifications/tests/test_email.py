@@ -3,7 +3,6 @@ from unittest import mock
 import pytest
 from django.contrib.auth.models import User
 from django.template.loader import render_to_string
-from django.test import override_settings
 from django_dynamic_fixture import get
 
 from readthedocs.notifications.email import NOTIFICATION_EMAIL_TEMPLATE
@@ -17,10 +16,10 @@ from readthedocs.projects.notifications import MESSAGE_PROJECT_DEPRECATED_WEBHOO
 
 
 @pytest.mark.django_db
-@override_settings(PRODUCTION_DOMAIN="readthedocs.org")
 class TestNotificationEmail:
     @pytest.fixture(autouse=True)
-    def setup(self):
+    def setup(self, settings):
+        settings.PRODUCTION_DOMAIN = "readthedocs.org"
         self.user = get(User, email="user@example.com")
         self.project = get(Project, slug="project", name="Project", users=[self.user])
 
@@ -62,6 +61,11 @@ class TestNotificationEmail:
         self._add(send_email=True)
         self._add(send_email=True)
         send_email.assert_called_once()
+
+    @mock.patch("readthedocs.notifications.email.send_email", side_effect=Exception)
+    def test_email_failure_does_not_break_notification(self, send_email):
+        notification = self._add(send_email=True)
+        assert notification.pk
 
     def test_email_reuses_message_copy(self):
         notification = self._add()

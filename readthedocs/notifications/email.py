@@ -128,21 +128,46 @@ def get_notification_email_context(notification):
 
 
 def send_notification_email(notification):
-    """Email a dashboard notification to the maintainers of the object it's attached to."""
-    context = get_notification_email_context(notification)
+    """
+    Email a dashboard notification to the maintainers of the object it's attached to.
+
+    A failure here must not break the action that created the notification,
+    since it's often called from a ``post_save`` signal.
+    """
+    bound_log = log.bind(
+        notification_id=notification.pk,
+        message_id=notification.message_id,
+        attached_to_type=notification.attached_to_content_type.model,
+        attached_to_id=notification.attached_to_id,
+    )
+
+    try:
+        context = get_notification_email_context(notification)
+        recipients = list(_get_email_recipients(notification.attached_to))
+    except Exception:
+        bound_log.exception("Notification email could not be rendered.")
+        return
+
     if context is None:
         return
 
-    for user in _get_email_recipients(notification.attached_to):
+    for user in recipients:
         if not user.email:
             continue
-        send_email(
-            recipient=user.email,
-            subject=context["subject"],
-            template=NOTIFICATION_EMAIL_TEMPLATE.format(source_format=constants.TEXT),
-            template_html=NOTIFICATION_EMAIL_TEMPLATE.format(source_format=constants.HTML),
-            context=context,
-        )
+        try:
+            send_email(
+                recipient=user.email,
+                subject=context["subject"],
+                template=NOTIFICATION_EMAIL_TEMPLATE.format(source_format=constants.TEXT),
+                template_html=NOTIFICATION_EMAIL_TEMPLATE.format(source_format=constants.HTML),
+                context=context,
+            )
+            bound_log.info("Notification email sent.", user_username=user.username)
+        except Exception:
+            bound_log.exception(
+                "Notification email could not be sent.",
+                user_username=user.username,
+            )
 
 
 class EmailNotification:
