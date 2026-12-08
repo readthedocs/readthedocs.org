@@ -31,7 +31,6 @@ from readthedocs.api.v2.permissions import ReadOnlyPermission
 from readthedocs.builds.constants import EXTERNAL
 from readthedocs.builds.models import Build
 from readthedocs.builds.models import Version
-from readthedocs.builds.utils import get_build_commands_from_storage
 from readthedocs.core.utils import trigger_build
 from readthedocs.core.utils.extend import SettingsOverrideObject
 from readthedocs.core.views.hooks import trigger_sync_versions
@@ -66,7 +65,6 @@ from .permissions import IsOrganizationAdmin
 from .permissions import IsOrganizationAdminMember
 from .permissions import IsProjectAdmin
 from .renderers import AlphabeticalSortedJSONRenderer
-from .serializers import BuildCommandSerializer
 from .serializers import BuildCreateSerializer
 from .serializers import BuildSerializer
 from .serializers import EnvironmentVariableSerializer
@@ -441,23 +439,6 @@ class BuildsViewSet(
         return (
             super().get_queryset().select_related("version", "project", "readthedocs_yaml_config")
         )
-
-    def retrieve(self, request, *args, **kwargs):
-        # Keep API behavior parity with v2: hydrate commands from cold storage
-        # when they are expanded.
-        instance = self.get_object()
-        serializer = self.get_serializer(instance)
-        data = serializer.data
-        if "commands" not in data:
-            return Response(data)
-
-        commands = get_build_commands_from_storage(instance)
-        if commands is not None:
-            # Storage holds the API v2 command fields, return only the v3 ones.
-            fields = BuildCommandSerializer.Meta.fields
-            data["commands"] = [{field: cmd.get(field) for field in fields} for cmd in commands]
-
-        return Response(data)
 
 
 class BuildsCreateViewSet(BuildsViewSet, CreateModelMixin):

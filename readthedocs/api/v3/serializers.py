@@ -17,6 +17,7 @@ from readthedocs.builds.constants import STABLE
 from readthedocs.builds.models import Build
 from readthedocs.builds.models import BuildCommandResult
 from readthedocs.builds.models import Version
+from readthedocs.builds.utils import get_build_commands_from_storage
 from readthedocs.builds.utils import normalize_build_command
 from readthedocs.builds.version_slug import validate_version_slug
 from readthedocs.core.permissions import AdminPermission
@@ -248,18 +249,26 @@ class BuildSerializer(FlexFieldsModelSerializer):
 
     def to_representation(self, instance):
         data = super().to_representation(instance)
-        # Normalize commands at the build level so we don't trigger an FK
-        # lookup back to project/version per command in the nested serializer.
-        if data.get("commands"):
-            project_slug = instance.project.slug
-            version_slug = instance.get_version_slug()
-            for cmd in data["commands"]:
-                cmd["command"] = normalize_build_command(
-                    cmd["command"],
-                    project_slug,
-                    version_slug,
-                )
+        # ``commands`` is only present when requested with ``?expand=commands``.
+        if "commands" in data:
+            data["commands"] = self._get_commands(instance, data["commands"])
         return data
+
+    def _get_commands(self, build, commands):
+        """Return the build commands from cold storage, or the normalized ones from the DB."""
+        stored_commands = get_build_commands_from_storage(build)
+        if stored_commands is not None:
+            # Storage holds the API v2 command fields, return only the v3 ones.
+            fields = BuildCommandSerializer.Meta.fields
+            return [{field: cmd.get(field) for field in fields} for cmd in stored_commands]
+
+        # Normalize here instead of in ``BuildCommandSerializer``,
+        # to avoid a lookup back to the project and version per command.
+        project_slug = build.project.slug
+        version_slug = build.get_version_slug()
+        for cmd in commands:
+            cmd["command"] = normalize_build_command(cmd["command"], project_slug, version_slug)
+        return commands
 
     def get_error(self, obj):
         return ""
