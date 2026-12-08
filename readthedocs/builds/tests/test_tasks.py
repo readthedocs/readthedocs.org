@@ -45,6 +45,7 @@ from readthedocs.projects.models import Project
 from readthedocs.projects.notifications import (
     MESSAGE_PROJECT_BUILDS_DISABLED_DUE_TO_CONSECUTIVE_FAILURES,
 )
+from readthedocs.rtd_tests.utils import create_project
 
 
 class TestTasks(TestCase):
@@ -477,11 +478,10 @@ class TestPostBuildOverview(TestCase):
             github_app_installation=self.github_app_installation,
         )
 
-        self.project = get(
-            Project,
+        self.project = create_project(
+            admin=self.user,
             name="My project",
             slug="my-project",
-            users=[self.user],
             remote_repository=self.remote_repository,
         )
         self.base_version = self.project.versions.get(slug=LATEST)

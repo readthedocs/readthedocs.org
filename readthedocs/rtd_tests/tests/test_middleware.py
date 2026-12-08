@@ -13,6 +13,7 @@ from readthedocs.projects.models import Domain, Project, ProjectRelationship
 from readthedocs.rtd_tests.utils import create_user
 from readthedocs.subscriptions.constants import TYPE_EMBED_API
 from readthedocs.subscriptions.products import RTDProductFeature
+from readthedocs.rtd_tests.utils import create_project
 
 
 @override_settings(
@@ -23,18 +24,16 @@ class TestCORSMiddleware(TestCase):
     def setUp(self):
         self.url = "/api/v2/search"
         self.owner = create_user(username="owner", password="test")
-        self.project = get(
-            Project,
+        self.project = create_project(
+            admin=self.owner,
             slug="pip",
-            users=[self.owner],
             privacy_level=PUBLIC,
             main_language_project=None,
         )
         self.project.versions.update(privacy_level=PUBLIC)
         self.version = self.project.versions.get(slug=LATEST)
-        self.subproject = get(
-            Project,
-            users=[self.owner],
+        self.subproject = create_project(
+            admin=self.owner,
             privacy_level=PUBLIC,
             main_language_project=None,
         )

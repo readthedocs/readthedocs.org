@@ -20,6 +20,7 @@ from readthedocs.oauth.models import RemoteOrganization, RemoteRepository
 from readthedocs.projects.models import Domain, EnvironmentVariable, Feature, Project, WebHook, AutomationRule
 from readthedocs.redirects.models import Redirect
 from readthedocs.rtd_tests.utils import create_user
+from readthedocs.rtd_tests.utils import create_project
 
 
 class URLAccessMixin:
@@ -163,10 +164,9 @@ class URLAccessMixin:
         # Previous Fixtures
         self.owner = create_user(username="owner", password="test")
         self.tester = create_user(username="tester", password="test")
-        self.pip = get(
-            Project,
+        self.pip = create_project(
+            admin=self.owner,
             slug="pip",
-            users=[self.owner],
             privacy_level="public",
             main_language_project=None,
         )
@@ -183,11 +183,10 @@ class ProjectMixin(URLAccessMixin):
         super().setUp()
         self.build = get(Build, project=self.pip, version=self.pip.versions.first())
         self.tag = get(Tag, slug="coolness")
-        self.subproject = get(
-            Project,
+        self.subproject = create_project(
+            admin=self.owner,
             slug="sub",
             language="ja",
-            users=[self.owner],
             main_language_project=None,
         )
         self.pip.add_subproject(self.subproject)

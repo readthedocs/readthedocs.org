@@ -8,8 +8,9 @@ from django.test import TestCase
 
 from readthedocs.builds.constants import LATEST
 from readthedocs.projects.constants import PUBLIC, SSL_STATUS_VALID
-from readthedocs.projects.models import Domain, Project
+from readthedocs.projects.models import Domain
 from readthedocs.proxito.views import serve
+from readthedocs.rtd_tests.utils import create_project
 
 
 @pytest.mark.proxito
@@ -23,54 +24,49 @@ class BaseDocServing(TestCase):
         self.eric = fixture.get(User, username="eric")
         self.eric.set_password("eric")
         self.eric.save()
-        self.project = fixture.get(
-            Project,
+        self.project = create_project(
+            admin=self.eric,
             slug="project",
             privacy_level=PUBLIC,
             external_builds_privacy_level=PUBLIC,
-            users=[self.eric],
             main_language_project=None,
         )
         self.project.versions.update(privacy_level=PUBLIC, built=True, active=True)
         self.version = self.project.versions.get(slug=LATEST)
 
-        self.subproject = fixture.get(
-            Project,
+        self.subproject = create_project(
+            admin=self.eric,
             slug="subproject",
-            users=[self.eric],
             main_language_project=None,
             privacy_level=PUBLIC,
             external_builds_privacy_level=PUBLIC,
         )
         self.subproject.versions.update(privacy_level=PUBLIC)
         self.project.add_subproject(self.subproject)
-        self.translation = fixture.get(
-            Project,
+        self.translation = create_project(
+            admin=self.eric,
             language="es",
             slug="translation",
-            users=[self.eric],
             privacy_level=PUBLIC,
             external_builds_privacy_level=PUBLIC,
             main_language_project=self.project,
         )
         self.translation.versions.update(privacy_level=PUBLIC)
 
-        self.subproject_translation = fixture.get(
-            Project,
+        self.subproject_translation = create_project(
+            admin=self.eric,
             language="es",
             slug="subproject-translation",
-            users=[self.eric],
             main_language_project=self.subproject,
             privacy_level=PUBLIC,
             external_builds_privacy_level=PUBLIC,
         )
         self.subproject_translation.versions.update(privacy_level=PUBLIC)
 
-        self.subproject_alias = fixture.get(
-            Project,
+        self.subproject_alias = create_project(
+            admin=self.eric,
             language="en",
             slug="subproject-alias",
-            users=[self.eric],
             privacy_level=PUBLIC,
             external_builds_privacy_level=PUBLIC,
         )

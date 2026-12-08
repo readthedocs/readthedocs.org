@@ -29,6 +29,7 @@ from readthedocs.oauth.notifications import (
 from readthedocs.oauth.services.github import GitHubService
 from readthedocs.organizations.models import Organization
 from readthedocs.projects.models import Project
+from readthedocs.rtd_tests.utils import create_project
 
 
 @override_settings(GITHUB_APP_NAME="readthedocs")
@@ -76,10 +77,9 @@ class TestMigrateToGitHubAppView(TestCase):
             remote_repository=self.remote_repository_a,
             admin=True,
         )
-        self.project_with_remote_repository = get(
-            Project,
+        self.project_with_remote_repository = create_project(
+            admin=self.user,
             slug="project-a",
-            users=[self.user],
             remote_repository=self.remote_repository_a,
         )
 
@@ -99,10 +99,9 @@ class TestMigrateToGitHubAppView(TestCase):
             remote_repository=self.remote_repository_b,
             admin=False,
         )
-        self.project_with_remote_repository_no_admin = get(
-            Project,
+        self.project_with_remote_repository_no_admin = create_project(
+            admin=self.user,
             slug="project-b",
-            users=[self.user],
             remote_repository=self.remote_repository_b,
         )
 
@@ -122,10 +121,9 @@ class TestMigrateToGitHubAppView(TestCase):
             remote_repository=self.remote_repository_c,
             admin=False,
         )
-        self.project_with_remote_repository_no_member = get(
-            Project,
+        self.project_with_remote_repository_no_member = create_project(
+            admin=self.user,
             slug="project-c",
-            users=[self.user],
             remote_repository=self.remote_repository_c,
         )
 
@@ -157,10 +155,9 @@ class TestMigrateToGitHubAppView(TestCase):
             remote_repository=self.remote_repository_d,
             admin=True,
         )
-        self.project_with_remote_organization = get(
-            Project,
+        self.project_with_remote_organization = create_project(
+            admin=self.user,
             slug="project-d",
-            users=[self.user],
             remote_repository=self.remote_repository_d,
         )
         self.github_app_organization_installation = get(
@@ -171,16 +168,14 @@ class TestMigrateToGitHubAppView(TestCase):
         )
 
         # Project without a remote repository.
-        self.project_without_remote_repository = get(
-            Project,
+        self.project_without_remote_repository = create_project(
+            admin=self.user,
             slug="project-e",
-            users=[self.user],
             repo="https://github.com/user/repo-e",
         )
-        self.project_without_remote_repository_bitbucket = get(
-            Project,
+        self.project_without_remote_repository_bitbucket = create_project(
+            admin=self.user,
             slug="project-f",
-            users=[self.user],
             repo="https://bitbucket.org/user/repo-f",
         )
 

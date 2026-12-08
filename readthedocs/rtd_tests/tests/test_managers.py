@@ -6,6 +6,7 @@ from readthedocs.builds.constants import EXTERNAL
 from readthedocs.builds.models import Build, Version
 from readthedocs.projects.constants import PRIVATE, PUBLIC
 from readthedocs.projects.models import Project
+from readthedocs.rtd_tests.utils import create_project
 
 User = get_user_model()
 
@@ -15,11 +16,10 @@ class TestBuildManagerBase(TestCase):
         self.user = get(User)
         self.another_user = get(User)
 
-        self.project = get(
-            Project,
+        self.project = create_project(
+            admin=self.user,
             privacy_level=PUBLIC,
             external_builds_privacy_level=PUBLIC,
-            users=[self.user],
             main_language_project=None,
             versions=[],
         )
@@ -74,11 +74,10 @@ class TestBuildManagerBase(TestCase):
             project=self.project,
         )
 
-        self.another_project = get(
-            Project,
+        self.another_project = create_project(
+            admin=self.another_user,
             privacy_level=PUBLIC,
             external_builds_privacy_level=PUBLIC,
-            users=[self.another_user],
             main_language_project=None,
             versions=[],
         )

@@ -4,13 +4,13 @@ from django_dynamic_fixture import get
 from readthedocs.integrations.models import Integration
 from readthedocs.oauth.constants import GITHUB, GITHUB_APP
 from readthedocs.oauth.models import GitHubAppInstallation, RemoteRepository
-from readthedocs.projects.models import Project
+from readthedocs.rtd_tests.utils import create_project
 
 
 class TestProjectSignals(TestCase):
     def setUp(self):
         self.user = get(User)
-        self.project = get(Project, users=[self.user])
+        self.project = create_project(admin=self.user)
 
     def test_create_github_app_integration(self):
         github_repo = get(

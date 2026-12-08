@@ -19,7 +19,7 @@ from readthedocs.oauth.notifications import MESSAGE_OAUTH_WEBHOOK_NO_ACCOUNT
 from readthedocs.oauth.notifications import MESSAGE_OAUTH_WEBHOOK_NO_PERMISSIONS
 from readthedocs.oauth.services import GitHubService
 from readthedocs.oauth.tasks import attach_webhook
-from readthedocs.projects.models import Project
+from readthedocs.rtd_tests.utils import create_project
 
 
 class AttachWebhookTests(TestCase):
@@ -32,11 +32,10 @@ class AttachWebhookTests(TestCase):
 
     def setUp(self):
         self.user = get(User)
-        self.project = get(
-            Project,
+        self.project = create_project(
+            admin=self.user,
             slug="project",
             repo="https://github.com/readthedocs/readthedocs.org",
-            users=[self.user],
         )
         self.social_account = get(
             SocialAccount,

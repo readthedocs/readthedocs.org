@@ -26,12 +26,13 @@ from readthedocs.oauth.tasks import (
 from readthedocs.organizations.models import Organization, OrganizationOwner
 from readthedocs.projects.models import Project
 from readthedocs.sso.models import SSOIntegration
+from readthedocs.rtd_tests.utils import create_project
 
 
 class SyncRemoteRepositoriesTests(TestCase):
     def setUp(self):
         self.user = get(User)
-        self.project = get(Project, users=[self.user])
+        self.project = create_project(admin=self.user)
         self.version = get(Version, project=self.project)
         self.socialaccount_gh = get(
             SocialAccount,

@@ -12,6 +12,7 @@ from readthedocs.notifications.models import Notification
 from readthedocs.projects.constants import PRIVATE
 from readthedocs.projects.models import HTMLFile, Project
 from readthedocs.projects.notifications import MESSAGE_PROJECT_VERSION_SLUG_CHANGED
+from readthedocs.rtd_tests.utils import create_project
 
 from .mixins import APIEndpointMixin
 
@@ -214,13 +215,12 @@ class VersionsEndpointTests(APIEndpointMixin):
         self.assertEqual(response.status_code, 404)
 
     def test_projects_versions_detail_unique(self):
-        second_project = fixture.get(
-            Project,
+        second_project = create_project(
+            admin=self.me,
             name="second project",
             slug="second-project",
             related_projects=[],
             main_language_project=None,
-            users=[self.me],
             versions=[],
         )
         second_version = fixture.get(

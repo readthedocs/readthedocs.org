@@ -18,6 +18,7 @@ from readthedocs.projects.models import Project
 from readthedocs.search.api.v3.executor import SearchExecutor
 from readthedocs.search.documents import PageDocument
 from readthedocs.search.tests.utils import SearchIndexTestMixin
+from readthedocs.rtd_tests.utils import create_project
 
 
 @pytest.mark.search
@@ -79,13 +80,12 @@ class SearchAPITest(SearchTestBase):
         super().setUp()
         self.user = get(User)
         self.another_user = get(User)
-        self.project = get(
-            Project, slug="project", users=[self.user], privacy_level=PUBLIC
+        self.project = create_project(
+            admin=self.user, slug="project", privacy_level=PUBLIC
         )
-        self.another_project = get(
-            Project,
+        self.another_project = create_project(
+            admin=self.another_user,
             slug="another-project",
-            users=[self.another_user],
             privacy_level=PUBLIC,
         )
 
@@ -284,8 +284,8 @@ class SearchAPITest(SearchTestBase):
         self.assertEqual(resp.data["query"], "test")
 
     def test_search_subprojects(self):
-        subproject = get(
-            Project, slug="subproject", users=[self.user], privacy_level=PUBLIC
+        subproject = create_project(
+            admin=self.user, slug="subproject", privacy_level=PUBLIC
         )
         self.project.add_subproject(subproject)
         get(Version, slug="v2", project=self.project, active=True, built=True)
@@ -504,10 +504,9 @@ class ProxiedSearchAPITest(SearchAPITest):
 
     @mock.patch("readthedocs.subscriptions.signals.get_stripe_client", new=mock.MagicMock())
     def test_search_subprojects_number_of_queries(self):
-        subproject = get(
-            Project,
+        subproject = create_project(
+            admin=self.user,
             slug="subproject",
-            users=[self.user],
             privacy_level=PUBLIC,
         )
         subproject.versions.update(built=True, active=True, privacy_level=PUBLIC)
@@ -528,10 +527,9 @@ class ProxiedSearchAPITest(SearchAPITest):
 
         # Add subprojects.
         for i in range(3):
-            subproject = get(
-                Project,
+            subproject = create_project(
+                admin=self.user,
                 slug=f"subproject-{i}",
-                users=[self.user],
                 privacy_level=PUBLIC,
             )
             subproject.versions.update(built=True, active=True, privacy_level=PUBLIC)
@@ -552,10 +550,9 @@ class ProxiedSearchAPITest(SearchAPITest):
 
     @mock.patch("readthedocs.search.api.v3.views.tasks.record_search_query_batch.delay", new=mock.MagicMock())
     def test_search_subprojects_number_of_queries_without_search_recording(self):
-        subproject = get(
-            Project,
+        subproject = create_project(
+            admin=self.user,
             slug="subproject",
-            users=[self.user],
             privacy_level=PUBLIC,
         )
         subproject.versions.update(built=True, active=True, privacy_level=PUBLIC)
@@ -576,10 +573,9 @@ class ProxiedSearchAPITest(SearchAPITest):
 
         # Add subprojects.
         for i in range(3):
-            subproject = get(
-                Project,
+            subproject = create_project(
+                admin=self.user,
                 slug=f"subproject-{i}",
-                users=[self.user],
                 privacy_level=PUBLIC,
             )
             subproject.versions.update(built=True, active=True, privacy_level=PUBLIC)
@@ -611,7 +607,7 @@ class SearchAPICacheTagsTest(TestCase):
 
     def setUp(self):
         self.user = get(User)
-        self.project = get(Project, slug="project", users=[self.user], privacy_level=PUBLIC)
+        self.project = create_project(admin=self.user, slug="project", privacy_level=PUBLIC)
         self.project.versions.update(privacy_level=PUBLIC, active=True, built=True)
         self.url = reverse("search_api_v3")
         self.client.force_login(self.user)
@@ -619,10 +615,9 @@ class SearchAPICacheTagsTest(TestCase):
     def add_subprojects(self, count):
         subprojects = []
         for i in range(count):
-            subproject = get(
-                Project,
+            subproject = create_project(
+                admin=self.user,
                 slug=f"subproject-{i:03}",
-                users=[self.user],
                 privacy_level=PUBLIC,
             )
             subproject.versions.update(privacy_level=PUBLIC, active=True, built=True)

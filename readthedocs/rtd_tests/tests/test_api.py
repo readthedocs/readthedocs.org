@@ -82,6 +82,7 @@ from readthedocs.projects.notifications import MESSAGE_PROJECT_DEPRECATED_WEBHOO
 from readthedocs.subscriptions.constants import TYPE_CONCURRENT_BUILDS
 from readthedocs.subscriptions.products import RTDProductFeature
 from readthedocs.vcs_support.backends.git import parse_version_from_ref
+from readthedocs.rtd_tests.utils import create_project
 
 
 def get_signature(integration, payload):
@@ -102,7 +103,7 @@ class APIBuildTests(TestCase):
 
     def setUp(self):
         self.user = User.objects.get(username="eric")
-        self.project = get(Project, users=[self.user])
+        self.project = create_project(admin=self.user)
         self.version = self.project.versions.get(slug=LATEST)
 
     def test_healthcheck(self):
@@ -885,14 +886,14 @@ class APITests(TestCase):
 
     def test_create_key_for_project_with_long_slug(self):
         user = get(User)
-        project = get(Project, users=[user], slug="a" * 60)
+        project = create_project(admin=user, slug="a" * 60)
         build_api_key_obj, build_api_key = BuildAPIKey.objects.create_key(project)
         self.assertTrue(BuildAPIKey.objects.is_valid(build_api_key))
         self.assertEqual(build_api_key_obj.name, "a" * 50)
 
     def test_revoke_build_api_key(self):
         user = get(User)
-        project = get(Project, users=[user])
+        project = create_project(admin=user)
         _, build_api_key = BuildAPIKey.objects.create_key(project)
         client = APIClient()
         revoke_url = "/api/v2/revoke/"
@@ -957,8 +958,8 @@ class APITests(TestCase):
         user_normal = get(User, is_staff=False)
         user_admin = get(User, is_staff=True)
 
-        project_a = get(Project, users=[user_normal], privacy_level=PUBLIC)
-        project_b = get(Project, users=[user_admin], privacy_level=PUBLIC)
+        project_a = create_project(admin=user_normal, privacy_level=PUBLIC)
+        project_b = create_project(admin=user_admin, privacy_level=PUBLIC)
         project_c = get(Project, privacy_level=PUBLIC)
         client = APIClient()
 
@@ -991,8 +992,8 @@ class APITests(TestCase):
         user_normal = get(User, is_staff=False)
         user_admin = get(User, is_staff=True)
 
-        project_a = get(Project, users=[user_normal], privacy_level=PUBLIC)
-        project_b = get(Project, users=[user_admin], privacy_level=PUBLIC)
+        project_a = create_project(admin=user_normal, privacy_level=PUBLIC)
+        project_b = create_project(admin=user_admin, privacy_level=PUBLIC)
         project_c = get(Project, privacy_level=PUBLIC)
         client = APIClient()
 
@@ -1027,8 +1028,8 @@ class APITests(TestCase):
         user_normal = get(User, is_staff=False)
         user_admin = get(User, is_staff=True)
 
-        project_a = get(Project, users=[user_normal], privacy_level=PUBLIC)
-        project_b = get(Project, users=[user_admin], privacy_level=PUBLIC)
+        project_a = create_project(admin=user_normal, privacy_level=PUBLIC)
+        project_b = create_project(admin=user_admin, privacy_level=PUBLIC)
         project_c = get(Project, privacy_level=PUBLIC)
         client = APIClient()
 
@@ -1073,8 +1074,8 @@ class APITests(TestCase):
         user_normal = get(User, is_staff=False)
         user_admin = get(User, is_staff=True)
 
-        project_a = get(Project, users=[user_normal], privacy_level=PUBLIC)
-        project_b = get(Project, users=[user_admin], privacy_level=PUBLIC)
+        project_a = create_project(admin=user_normal, privacy_level=PUBLIC)
+        project_b = create_project(admin=user_admin, privacy_level=PUBLIC)
         project_c = get(Project, privacy_level=PUBLIC)
         client = APIClient()
 
@@ -1111,8 +1112,8 @@ class APITests(TestCase):
         user_normal = get(User, is_staff=False)
         user_admin = get(User, is_staff=True)
 
-        project_a = get(Project, users=[user_normal], privacy_level=PUBLIC)
-        project_b = get(Project, users=[user_admin], privacy_level=PUBLIC)
+        project_a = create_project(admin=user_normal, privacy_level=PUBLIC)
+        project_b = create_project(admin=user_admin, privacy_level=PUBLIC)
         project_c = get(Project, privacy_level=PUBLIC)
         client = APIClient()
 
@@ -1149,8 +1150,8 @@ class APITests(TestCase):
         user_normal = get(User, is_staff=False)
         user_admin = get(User, is_staff=True)
 
-        project_a = get(Project, users=[user_normal], privacy_level=PUBLIC)
-        project_b = get(Project, users=[user_admin], privacy_level=PUBLIC)
+        project_a = create_project(admin=user_normal, privacy_level=PUBLIC)
+        project_b = create_project(admin=user_admin, privacy_level=PUBLIC)
         project_c = get(Project, privacy_level=PUBLIC)
         client = APIClient()
 
@@ -1240,8 +1241,8 @@ class APITests(TestCase):
         user_normal = get(User, is_staff=False)
         user_admin = get(User, is_staff=True)
 
-        project_a = get(Project, users=[user_normal], privacy_level=PUBLIC)
-        project_b = get(Project, users=[user_admin], privacy_level=PUBLIC)
+        project_a = create_project(admin=user_normal, privacy_level=PUBLIC)
+        project_b = create_project(admin=user_admin, privacy_level=PUBLIC)
         project_c = get(Project, privacy_level=PUBLIC)
         client = APIClient()
 
@@ -1280,8 +1281,8 @@ class APITests(TestCase):
         user_normal = get(User, is_staff=False)
         user_admin = get(User, is_staff=True)
 
-        project_a = get(Project, users=[user_normal], privacy_level=PUBLIC)
-        project_b = get(Project, users=[user_admin], privacy_level=PUBLIC)
+        project_a = create_project(admin=user_normal, privacy_level=PUBLIC)
+        project_b = create_project(admin=user_admin, privacy_level=PUBLIC)
         project_c = get(Project, privacy_level=PUBLIC)
         client = APIClient()
 
@@ -1330,8 +1331,8 @@ class APITests(TestCase):
         user_normal = get(User, is_staff=False)
         user_admin = get(User, is_staff=True)
 
-        project_a = get(Project, users=[user_normal], privacy_level=PUBLIC)
-        project_b = get(Project, users=[user_admin], privacy_level=PUBLIC)
+        project_a = create_project(admin=user_normal, privacy_level=PUBLIC)
+        project_b = create_project(admin=user_admin, privacy_level=PUBLIC)
         project_c = get(Project, privacy_level=PUBLIC)
         client = APIClient()
 
@@ -1435,8 +1436,8 @@ class APITests(TestCase):
         user_normal = get(User, is_staff=False)
         user_admin = get(User, is_staff=True)
 
-        project_a = get(Project, users=[user_normal], privacy_level=PUBLIC)
-        project_b = get(Project, users=[user_admin], privacy_level=PUBLIC)
+        project_a = create_project(admin=user_normal, privacy_level=PUBLIC)
+        project_b = create_project(admin=user_admin, privacy_level=PUBLIC)
         project_c = get(Project, privacy_level=PUBLIC)
         Version.objects.all().update(privacy_level=PUBLIC)
 
@@ -1474,8 +1475,8 @@ class APITests(TestCase):
         user_normal = get(User, is_staff=False)
         user_admin = get(User, is_staff=True)
 
-        project_a = get(Project, users=[user_normal], privacy_level=PUBLIC)
-        project_b = get(Project, users=[user_admin], privacy_level=PUBLIC)
+        project_a = create_project(admin=user_normal, privacy_level=PUBLIC)
+        project_b = create_project(admin=user_admin, privacy_level=PUBLIC)
         project_c = get(Project, privacy_level=PUBLIC)
         Version.objects.all().update(privacy_level=PUBLIC)
 
@@ -1513,8 +1514,8 @@ class APITests(TestCase):
         user_normal = get(User, is_staff=False)
         user_admin = get(User, is_staff=True)
 
-        project_a = get(Project, users=[user_normal], privacy_level=PUBLIC)
-        project_b = get(Project, users=[user_admin], privacy_level=PUBLIC)
+        project_a = create_project(admin=user_normal, privacy_level=PUBLIC)
+        project_b = create_project(admin=user_admin, privacy_level=PUBLIC)
         project_c = get(Project, privacy_level=PUBLIC)
         Version.objects.all().update(privacy_level=PUBLIC)
 
@@ -1562,8 +1563,8 @@ class APITests(TestCase):
         user_normal = get(User, is_staff=False)
         user_admin = get(User, is_staff=True)
 
-        project_a = get(Project, users=[user_normal], privacy_level=PUBLIC)
-        project_b = get(Project, users=[user_admin], privacy_level=PUBLIC)
+        project_a = create_project(admin=user_normal, privacy_level=PUBLIC)
+        project_b = create_project(admin=user_admin, privacy_level=PUBLIC)
         project_c = get(Project, privacy_level=PUBLIC)
         Version.objects.all().update(privacy_level=PUBLIC)
 
@@ -1601,8 +1602,8 @@ class APITests(TestCase):
         user_normal = get(User, is_staff=False)
         user_admin = get(User, is_staff=True)
 
-        project_a = get(Project, users=[user_normal], privacy_level=PUBLIC)
-        project_b = get(Project, users=[user_admin], privacy_level=PUBLIC)
+        project_a = create_project(admin=user_normal, privacy_level=PUBLIC)
+        project_b = create_project(admin=user_admin, privacy_level=PUBLIC)
         project_c = get(Project, privacy_level=PUBLIC)
         Version.objects.all().update(privacy_level=PUBLIC)
 
@@ -1641,8 +1642,8 @@ class APITests(TestCase):
         user_normal = get(User, is_staff=False)
         user_admin = get(User, is_staff=True)
 
-        project_a = get(Project, users=[user_normal], privacy_level=PUBLIC)
-        project_b = get(Project, users=[user_admin], privacy_level=PUBLIC)
+        project_a = create_project(admin=user_normal, privacy_level=PUBLIC)
+        project_b = create_project(admin=user_admin, privacy_level=PUBLIC)
         project_c = get(Project, privacy_level=PUBLIC)
         Version.objects.all().update(privacy_level=PUBLIC)
 

@@ -1,6 +1,5 @@
 """End-to-end coverage for subproject aliases that contain slashes."""
 
-import django_dynamic_fixture as fixture
 import pytest
 from django.test.utils import override_settings
 
@@ -10,7 +9,7 @@ from readthedocs.projects.constants import (
     MEDIA_TYPE_HTMLZIP,
     PUBLIC,
 )
-from readthedocs.projects.models import Project
+from readthedocs.rtd_tests.utils import create_project
 
 from .base import BaseDocServing
 
@@ -64,11 +63,10 @@ class TestSlashSubprojectAliases(BaseDocServing):
         # With both ``api`` and ``api/python`` mounted, the longer alias wins
         # for ``/projects/api/python/...`` and the shorter still serves
         # ``/projects/api/...``.
-        nested = fixture.get(
-            Project,
+        nested = create_project(
+            admin=self.eric,
             slug="api-only",
             language="en",
-            users=[self.eric],
             main_language_project=None,
             privacy_level=PUBLIC,
             external_builds_privacy_level=PUBLIC,

@@ -8,7 +8,7 @@ from django.test.utils import override_settings
 from django_dynamic_fixture import get
 
 from readthedocs.projects.constants import PUBLIC
-from readthedocs.projects.models import Domain, Feature, Project, ProjectRelationship
+from readthedocs.projects.models import Domain, Feature, ProjectRelationship
 from readthedocs.proxito.constants import RedirectType
 from readthedocs.proxito.exceptions import DomainDNSHttp404
 from readthedocs.proxito.middleware import ProxitoMiddleware
@@ -16,6 +16,7 @@ from readthedocs.rtd_tests.base import RequestFactoryTestMixin
 from readthedocs.rtd_tests.utils import create_user
 from readthedocs.subscriptions.constants import TYPE_CNAME
 from readthedocs.subscriptions.products import RTDProductFeature
+from readthedocs.rtd_tests.utils import create_project
 
 
 @pytest.mark.proxito
@@ -28,10 +29,9 @@ class MiddlewareTests(RequestFactoryTestMixin, TestCase):
         self.middleware = ProxitoMiddleware(lambda request: HttpResponse())
         self.url = "/"
         self.owner = create_user(username="owner", password="test")
-        self.pip = get(
-            Project,
+        self.pip = create_project(
+            admin=self.owner,
             slug="pip",
-            users=[self.owner],
             privacy_level=PUBLIC,
         )
         self.pip.versions.update(privacy_level=PUBLIC)
@@ -86,11 +86,10 @@ class MiddlewareTests(RequestFactoryTestMixin, TestCase):
 
     def test_subproject_redirect(self):
         """Requests to a subproject should redirect to the domain of the main project."""
-        subproject = get(
-            Project,
+        subproject = create_project(
+            admin=self.owner,
             name="subproject",
             slug="subproject",
-            users=[self.owner],
             privacy_level=PUBLIC,
         )
         subproject.versions.update(privacy_level=PUBLIC)

@@ -7,15 +7,15 @@ from django_dynamic_fixture import get
 
 from readthedocs.config.tests.test_config import get_build_config
 from readthedocs.doc_builder.environments import DockerBuildEnvironment
-from readthedocs.projects.models import Project
 from readthedocs.telemetry.collectors import BuildDataCollector
+from readthedocs.rtd_tests.utils import create_project
 
 
 @mock.patch.object(BuildDataCollector, "run")
 class TestBuildDataCollector(TestCase):
     def setUp(self):
         self.user = get(User)
-        self.project = get(Project, slug="test", users=[self.user])
+        self.project = create_project(admin=self.user, slug="test")
         self.version = self.project.versions.first()
 
         config = get_build_config({})

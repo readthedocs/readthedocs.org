@@ -13,7 +13,7 @@ from readthedocs.oauth.models import RemoteRepository, RemoteRepositoryRelation
 from readthedocs.oauth.notifications import MESSAGE_OAUTH_SYNCING_REMOTE_REPOSITORIES
 from readthedocs.oauth.signals import _sync_remote_repositories
 from readthedocs.projects import constants
-from readthedocs.projects.models import Project
+from readthedocs.rtd_tests.utils import create_project
 
 
 @patch("readthedocs.oauth.signals.sync_remote_repositories")
@@ -77,7 +77,7 @@ class TestSyncRemoteRepositoriesSignal(TestCase):
             user=self.user,
             account=social_account,
         )
-        get(Project, users=[self.user], privacy_level=constants.PUBLIC)
+        create_project(admin=self.user, privacy_level=constants.PUBLIC)
 
         _sync_remote_repositories(self.user)
 
@@ -106,7 +106,7 @@ class TestSyncRemoteRepositoriesSignal(TestCase):
             user=self.user,
             account=social_account,
         )
-        get(Project, users=[self.user], privacy_level=constants.PUBLIC)
+        create_project(admin=self.user, privacy_level=constants.PUBLIC)
 
         self.client.post(
             reverse("account_login"),

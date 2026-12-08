@@ -14,14 +14,14 @@ from readthedocs.api.v3.models import RTDToken
 from readthedocs.organizations.models import Organization
 from readthedocs.projects.forms import ProjectTokenUpdateForm
 from readthedocs.projects.models import Feature
-from readthedocs.projects.models import Project
+from readthedocs.rtd_tests.utils import create_project
 
 
 @override_settings(RTD_ALLOW_ORGANIZATIONS=False)
 class ProjectTokenViewsTests(TestCase):
     def setUp(self):
         self.user = get(User)
-        self.project = get(Project, slug="project", users=[self.user])
+        self.project = create_project(admin=self.user, slug="project")
         self.feature = get(
             Feature,
             feature_id=Feature.ALLOW_DIRECT_ARTIFACTS_UPLOAD,
@@ -353,7 +353,7 @@ class ProjectTokenViewsTests(TestCase):
         assert token.name == "other"
 
     def test_update_token_from_another_project(self):
-        other_project = get(Project, slug="other", users=[self.user])
+        other_project = create_project(admin=self.user, slug="other")
         token, _ = RTDToken.objects.create_token(
             name="token",
             project=other_project,
@@ -386,7 +386,7 @@ class ProjectTokenViewsTests(TestCase):
         assert token.is_revoked
 
     def test_delete_token_from_another_project(self):
-        other_project = get(Project, slug="other", users=[self.user])
+        other_project = create_project(admin=self.user, slug="other")
         token, _ = RTDToken.objects.create_token(
             name="token",
             project=other_project,

@@ -11,13 +11,14 @@ from readthedocs.projects.constants import (
     SSL_STATUS_PENDING,
     SSL_STATUS_VALID,
 )
-from readthedocs.projects.models import Domain, Project
+from readthedocs.projects.models import Domain
+from readthedocs.rtd_tests.utils import create_project
 
 
 class TestQuerysets(TestCase):
     def setUp(self):
         self.user = get(User)
-        self.project = get(Project, users=[self.user])
+        self.project = create_project(admin=self.user)
         self.domain = get(Domain, project=self.project, ssl_status=SSL_STATUS_VALID)
         self.domain_pending = get(
             Domain, project=self.project, ssl_status=SSL_STATUS_PENDING

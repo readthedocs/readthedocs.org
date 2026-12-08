@@ -19,14 +19,14 @@ from readthedocs.projects.constants import (
     MEDIA_TYPE_HTMLZIP,
     PUBLIC,
 )
-from readthedocs.projects.models import Project
+from readthedocs.rtd_tests.utils import create_project
 
 
 @override_settings(RTD_ALLOW_ORGANIZATIONS=False)
 class TestExternalBuildOption(TestCase):
     def setUp(self):
         self.user = get(User)
-        self.project = get(Project, users=[self.user])
+        self.project = create_project(admin=self.user)
         self.integration = get(
             Integration,
             integration_type=Integration.GITHUB_WEBHOOK,
@@ -171,7 +171,7 @@ class TestProjectUsersViews(TestCase):
     def setUp(self):
         self.user = get(User)
         get(EmailAddress, email=self.user.email, user=self.user, verified=True)
-        self.project = get(Project, users=[self.user])
+        self.project = create_project(admin=self.user)
         self.another_user = get(User)
         get(
             EmailAddress,
@@ -331,7 +331,7 @@ class TestProjectUsersViews(TestCase):
 class TestProjectDownloads(TestCase):
     def setUp(self):
         self.user = get(User)
-        self.project = get(Project, slug="project", users=[self.user])
+        self.project = create_project(admin=self.user, slug="project")
         self.version = self.project.versions.first()
         self.version.privacy_level = PUBLIC
         self.version.save()
@@ -360,7 +360,7 @@ class TestProjectDownloads(TestCase):
 class TestProjectEditView(TestCase):
     def setUp(self):
         self.user = get(User)
-        self.project = get(Project, slug="project", users=[self.user], repo="https://github.com/user/repo")
+        self.project = create_project(admin=self.user, slug="project", repo="https://github.com/user/repo")
         self.url = reverse("projects_edit", args=[self.project.slug])
         self.client.force_login(self.user)
 
@@ -418,9 +418,8 @@ class TestGitCheckoutCommandField(TestCase):
 
     def setUp(self):
         self.user = get(User)
-        self.project = get(
-            Project,
-            users=[self.user],
+        self.project = create_project(
+            admin=self.user,
             repo="https://github.com/user/repo"
         )
         self.url = reverse("projects_edit", args=[self.project.slug])
@@ -495,7 +494,7 @@ class TestProjectDetailView(TestCase):
 
     def setUp(self):
         self.user = get(User)
-        self.project = get(Project, users=[self.user], privacy_level=PUBLIC)
+        self.project = create_project(admin=self.user, privacy_level=PUBLIC)
 
     def test_view(self):
         url = reverse("projects_detail", args=[self.project.slug])
@@ -525,7 +524,7 @@ class TestProjectDetailView(TestCase):
 class TestTrafficAnalyticsView(TestCase):
     def setUp(self):
         self.user = get(User)
-        self.project = get(Project, users=[self.user])
+        self.project = create_project(admin=self.user)
         self.version = self.project.versions.first()
         self.url = reverse("projects_traffic_analytics", args=[self.project.slug])
         self.client.force_login(self.user)
@@ -646,7 +645,7 @@ class TestTrafficAnalyticsView(TestCase):
 class TestProjectSearchSettingsUpdate(TestCase):
     def setUp(self):
         self.user = get(User)
-        self.project = get(Project, users=[self.user])
+        self.project = create_project(admin=self.user)
         self.url = reverse("projects_search_settings", args=[self.project.slug])
         self.client.force_login(self.user)
 

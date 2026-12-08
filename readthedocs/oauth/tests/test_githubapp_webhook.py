@@ -36,7 +36,7 @@ from readthedocs.oauth.models import (
     RemoteRepository,
 )
 from readthedocs.oauth.services import GitHubAppService
-from readthedocs.projects.models import Project
+from readthedocs.rtd_tests.utils import create_project
 
 
 def get_signature(payload):
@@ -51,7 +51,7 @@ def get_signature(payload):
 class TestGitHubAppWebhook(TestCase):
     def setUp(self):
         self.user = get(User)
-        self.project = get(Project, users=[self.user], default_branch="main")
+        self.project = create_project(admin=self.user, default_branch="main")
         self.version_latest = self.project.versions.get(slug=LATEST)
         self.version = get(
             Version, project=self.project, verbose_name="1.0", type=BRANCH, active=True
@@ -1189,7 +1189,7 @@ class TestGitHubAppWebhookWithAutomationRules(TestCase):
 
     def setUp(self):
         self.user = get(User)
-        self.project = get(Project, users=[self.user], default_branch="main")
+        self.project = create_project(admin=self.user, default_branch="main")
         self.version_latest = self.project.versions.get(slug=LATEST)
         self.version_main = get(
             Version, project=self.project, verbose_name="main", type=BRANCH, active=True

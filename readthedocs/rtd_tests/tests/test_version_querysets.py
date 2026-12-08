@@ -6,6 +6,7 @@ from readthedocs.builds.constants import EXTERNAL, INTERNAL, LATEST
 from readthedocs.builds.models import Version
 from readthedocs.projects.constants import PRIVATE, PUBLIC
 from readthedocs.projects.models import Project
+from readthedocs.rtd_tests.utils import create_project
 
 
 class TestVersionQuerySetBase(TestCase):
@@ -13,11 +14,10 @@ class TestVersionQuerySetBase(TestCase):
         self.user = get(User)
         self.another_user = get(User)
 
-        self.project = get(
-            Project,
+        self.project = create_project(
+            admin=self.user,
             privacy_level=PUBLIC,
             external_builds_privacy_level=PUBLIC,
-            users=[self.user],
             main_language_project=None,
             versions=[],
         )
@@ -35,11 +35,10 @@ class TestVersionQuerySetBase(TestCase):
             active=True,
         )
 
-        self.another_project = get(
-            Project,
+        self.another_project = create_project(
+            admin=self.another_user,
             privacy_level=PUBLIC,
             external_builds_privacy_level=PUBLIC,
-            users=[self.another_user],
             main_language_project=None,
             versions=[],
         )

@@ -8,9 +8,10 @@ from django.urls import reverse
 from django_dynamic_fixture import get
 
 from readthedocs.organizations.models import Organization
-from readthedocs.projects.models import Domain, Project
+from readthedocs.projects.models import Domain
 from readthedocs.subscriptions.constants import TYPE_CNAME
 from readthedocs.subscriptions.products import RTDProductFeature
+from readthedocs.rtd_tests.utils import create_project
 
 
 @override_settings(
@@ -20,8 +21,8 @@ from readthedocs.subscriptions.products import RTDProductFeature
 class TestDomainViews(TestCase):
     def setUp(self):
         self.user = get(User, username="user")
-        self.project = get(Project, users=[self.user], slug="project")
-        self.subproject = get(Project, users=[self.user], slug="subproject")
+        self.project = create_project(admin=self.user, slug="project")
+        self.subproject = create_project(admin=self.user, slug="subproject")
         self.project.add_subproject(self.subproject)
         self.client.force_login(self.user)
 

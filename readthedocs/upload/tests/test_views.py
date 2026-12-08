@@ -34,9 +34,9 @@ from readthedocs.projects.constants import PRIVATE
 from readthedocs.projects.constants import PUBLIC
 from readthedocs.projects.models import AutomationRule
 from readthedocs.projects.models import Feature
-from readthedocs.projects.models import Project
 from readthedocs.projects.notifications import MESSAGE_PROJECT_DEFAULT_VERSION_FROM_UPLOAD
 from readthedocs.upload.api.serializers import UploadStatus
+from readthedocs.rtd_tests.utils import create_project
 
 
 class UploadAPIEndpointMixin(TestCase):
@@ -47,10 +47,9 @@ class UploadAPIEndpointMixin(TestCase):
         )
         self.token = get(Token, key="me", user=self.user)
 
-        self.project = get(
-            Project,
+        self.project = create_project(
+            admin=self.user,
             slug="project",
-            users=[self.user],
         )
         self.organization = get(
             Organization,
@@ -110,10 +109,9 @@ class UploadInitiateViewTests(UploadAPIEndpointMixin):
         assert response.status_code == status.HTTP_404_NOT_FOUND
 
     def test_user_without_admin_permission(self):
-        other_project = get(
-            Project,
+        other_project = create_project(
+            admin=self.other_user,
             slug="other-project",
-            users=[self.other_user],
         )
         self.feature.projects.add(other_project)
         self.data["project"] = other_project.slug
@@ -396,10 +394,9 @@ class UploadInitiateViewTests(UploadAPIEndpointMixin):
         self, storages_mock, send_build_status
     ):
         self._mock_storage(storages_mock)
-        project = get(
-            Project,
+        project = create_project(
+            admin=self.user,
             slug="direct-upload",
-            users=[self.user],
             is_direct_upload=True,
             default_branch="main",
         )
@@ -424,10 +421,9 @@ class UploadInitiateViewTests(UploadAPIEndpointMixin):
         self, storages_mock, send_build_status
     ):
         self._mock_storage(storages_mock)
-        project = get(
-            Project,
+        project = create_project(
+            admin=self.user,
             slug="direct-upload",
-            users=[self.user],
             is_direct_upload=True,
         )
         self.feature.projects.add(project)
@@ -496,10 +492,9 @@ class UploadInitiateViewTests(UploadAPIEndpointMixin):
         self, storages_mock, send_build_status
     ):
         self._mock_storage(storages_mock)
-        project = get(
-            Project,
+        project = create_project(
+            admin=self.user,
             slug="direct-upload",
-            users=[self.user],
             is_direct_upload=True,
         )
         self.feature.projects.add(project)
@@ -561,10 +556,9 @@ class UploadCompleteViewTests(UploadAPIEndpointMixin):
         assert response.status_code == status.HTTP_404_NOT_FOUND
 
     def test_user_without_admin_permission(self):
-        other_project = get(
-            Project,
+        other_project = create_project(
+            admin=self.other_user,
             slug="other-project",
-            users=[self.other_user],
         )
         other_version = get(Version, project=other_project)
         other_build = get(
@@ -692,14 +686,14 @@ class UploadRTDTokenTests(UploadAPIEndpointMixin):
         assert response.status_code == status.HTTP_201_CREATED
 
     def test_initiate_with_another_project(self):
-        other_project = get(Project, slug="other-project", users=[self.user])
+        other_project = create_project(admin=self.user, slug="other-project")
         self.feature.projects.add(other_project)
         self.data["project"] = other_project.slug
         response = self.client.post(self.initiate_url, self.data)
         assert response.status_code == status.HTTP_403_FORBIDDEN
 
     def test_complete_build_from_another_project(self):
-        other_project = get(Project, slug="other-project", users=[self.user])
+        other_project = create_project(admin=self.user, slug="other-project")
         other_build = get(
             Build,
             project=other_project,

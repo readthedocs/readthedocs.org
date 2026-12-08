@@ -8,6 +8,7 @@ from django_dynamic_fixture import get
 from readthedocs.oauth.models import RemoteRepository, RemoteRepositoryRelation
 from readthedocs.projects.constants import PRIVATE, SINGLE_VERSION_WITHOUT_TRANSLATIONS
 from readthedocs.projects.models import Project
+from readthedocs.rtd_tests.utils import create_project
 
 from .mixins import APIEndpointMixin
 
@@ -34,28 +35,23 @@ class ProjectsEndpointTests(APIEndpointMixin):
         )
 
     def test_number_of_queries_projects_list(self):
-        another_project = get(
-            Project,
-            users=[self.me],
+        another_project = create_project(
+            admin=self.me,
         )
-        superproject = get(
-            Project,
-            users=[self.me],
+        superproject = create_project(
+            admin=self.me,
         )
-        subproject = get(
-            Project,
-            users=[self.me],
+        subproject = create_project(
+            admin=self.me,
         )
         superproject.add_subproject(subproject)
 
-        main_traslation = get(
-            Project,
-            users=[self.me],
+        main_traslation = create_project(
+            admin=self.me,
             language="en",
         )
-        translation = get(
-            Project,
-            users=[self.me],
+        translation = create_project(
+            admin=self.me,
             main_language_project=main_traslation,
             language="es",
         )

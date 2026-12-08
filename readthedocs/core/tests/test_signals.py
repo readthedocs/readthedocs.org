@@ -5,6 +5,7 @@ from django_dynamic_fixture import get
 from readthedocs.builds.models import Version
 from readthedocs.organizations.models import Organization, Team, TeamMember
 from readthedocs.projects.models import Project
+from readthedocs.rtd_tests.utils import create_project
 
 
 @pytest.mark.django_db
@@ -13,9 +14,9 @@ class TestProjectOrganizationSignal:
         """When deleting a user, delete projects where it's the only owner."""
         user = get(User)
         another_user = get(User)
-        project_one = get(Project, slug="one", users=[user])
-        project_two = get(Project, slug="two", users=[user])
-        project_three = get(Project, slug="three", users=[another_user])
+        project_one = create_project(admin=user, slug="one")
+        project_two = create_project(admin=user, slug="two")
+        project_three = create_project(admin=another_user, slug="three")
         project_four = get(Project, slug="four", users=[user, another_user])
 
         project_five = get(

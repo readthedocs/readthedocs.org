@@ -16,7 +16,7 @@ from readthedocs.builds.constants import LATEST
 from readthedocs.organizations.models import Organization
 from readthedocs.payments.tests.utils import PaymentMixin
 from readthedocs.projects.constants import PUBLIC
-from readthedocs.projects.models import Project
+from readthedocs.rtd_tests.utils import create_project
 
 
 @pytest.mark.proxito
@@ -29,12 +29,11 @@ class TestDisabledOrganizationServing(PaymentMixin, TestCase):
     def setUp(self):
         super().setUp()
         self.eric = fixture.get(User, username="eric")
-        self.project = fixture.get(
-            Project,
+        self.project = create_project(
+            admin=self.eric,
             slug="project",
             privacy_level=PUBLIC,
             external_builds_privacy_level=PUBLIC,
-            users=[self.eric],
             main_language_project=None,
         )
         self.project.versions.update(privacy_level=PUBLIC, built=True, active=True)

@@ -30,6 +30,7 @@ from readthedocs.projects.constants import (
     SINGLE_VERSION_WITHOUT_TRANSLATIONS,
 )
 from readthedocs.projects.models import Domain, Project
+from readthedocs.rtd_tests.utils import create_project
 
 
 @override_settings(
@@ -47,8 +48,8 @@ class TestReadTheDocsConfigJson(TestCase):
         self.user.set_password("testuser")
         self.user.save()
 
-        self.project = fixture.get(
-            Project,
+        self.project = create_project(
+            admin=self.user,
             slug="project",
             name="project",
             language="en",
@@ -56,7 +57,6 @@ class TestReadTheDocsConfigJson(TestCase):
             external_builds_privacy_level=PUBLIC,
             repo="https://github.com/readthedocs/project",
             programming_language="words",
-            users=[self.user],
             main_language_project=None,
             project_url="http://project.com",
             versioning_scheme=MULTIPLE_VERSIONS_WITH_TRANSLATIONS,

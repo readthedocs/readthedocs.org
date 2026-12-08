@@ -11,9 +11,9 @@ from django_dynamic_fixture import get
 from readthedocs.builds.constants import LATEST
 from readthedocs.embed.v3.views import EmbedAPIBase
 from readthedocs.projects.constants import PRIVATE, PUBLIC
-from readthedocs.projects.models import Project
 from readthedocs.subscriptions.constants import TYPE_EMBED_API
 from readthedocs.subscriptions.products import RTDProductFeature
+from readthedocs.rtd_tests.utils import create_project
 
 
 @override_settings(
@@ -25,11 +25,10 @@ from readthedocs.subscriptions.products import RTDProductFeature
 class TestEmbedAPIV3Access(TestCase):
     def setUp(self):
         self.user = get(User)
-        self.project = get(
-            Project,
+        self.project = create_project(
+            admin=self.user,
             slug="docs",
             privacy_level=PUBLIC,
-            users=[self.user],
         )
         self.version = self.project.versions.get(slug=LATEST)
         self.version.privacy_level = PUBLIC

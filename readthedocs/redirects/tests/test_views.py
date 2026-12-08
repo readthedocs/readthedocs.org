@@ -4,7 +4,6 @@ from django.urls import reverse
 from django_dynamic_fixture import get
 
 from readthedocs.organizations.models import Organization
-from readthedocs.projects.models import Project
 from readthedocs.redirects.constants import (
     CLEAN_URL_TO_HTML_REDIRECT,
     EXACT_REDIRECT,
@@ -14,13 +13,14 @@ from readthedocs.redirects.constants import (
 from readthedocs.redirects.models import Redirect
 from readthedocs.subscriptions.constants import TYPE_REDIRECTS_LIMIT
 from readthedocs.subscriptions.products import RTDProductFeature
+from readthedocs.rtd_tests.utils import create_project
 
 
 @override_settings(RTD_ALLOW_ORGANIZATIONS=False)
 class TestViews(TestCase):
     def setUp(self):
         self.user = get(User)
-        self.project = get(Project, slug="test", users=[self.user])
+        self.project = create_project(admin=self.user, slug="test")
         self.redirect = get(
             Redirect,
             project=self.project,

@@ -14,6 +14,7 @@ from readthedocs.projects.constants import (
     SSL_STATUS_VALID,
 )
 from readthedocs.projects.models import Domain, Project
+from readthedocs.rtd_tests.utils import create_project
 
 
 @override_settings(RTD_ALLOW_ORGANIZATIONS=False)
@@ -21,7 +22,7 @@ class TestTasks(TestCase):
     def setUp(self):
         self.user = get(User, email="user@example.com")
         self.another_user = get(User, email="anotheruser@example.com")
-        self.project = get(Project, users=[self.user])
+        self.project = create_project(admin=self.user)
         self.another_project = get(Project, users=[self.user, self.another_user])
 
         self.domain = get(

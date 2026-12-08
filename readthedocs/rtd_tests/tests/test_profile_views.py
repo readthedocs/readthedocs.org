@@ -11,6 +11,7 @@ from rest_framework.authtoken.models import Token
 from readthedocs.audit.models import AuditLog
 from readthedocs.organizations.models import Organization, Team
 from readthedocs.projects.models import Project
+from readthedocs.rtd_tests.utils import create_project
 
 
 @override_settings(
@@ -112,7 +113,7 @@ class ProfileViewsTest(TestCase):
 
     @mock.patch("readthedocs.core.utils.spam.get_spam_score")
     def test_delete_account_spam_score(self, mock_get_spam_score):
-        project = get(Project, users=[self.user])
+        project = create_project(admin=self.user)
         mock_get_spam_score.return_value = settings.RTD_SPAM_THRESHOLD_DONT_SHOW_DASHBOARD
 
         response = self.client.post(
@@ -195,8 +196,8 @@ class ProfileViewsTest(TestCase):
         assert resp.status_code == 404
 
     def test_list_security_logs(self):
-        project = get(Project, users=[self.user], slug="project")
-        another_project = get(Project, users=[self.user], slug="another-project")
+        project = create_project(admin=self.user, slug="project")
+        another_project = create_project(admin=self.user, slug="another-project")
         another_user = get(User)
 
         actions = [

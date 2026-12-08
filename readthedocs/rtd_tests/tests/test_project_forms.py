@@ -45,6 +45,7 @@ from readthedocs.projects.models import (
 )
 from readthedocs.projects.validators import MAX_SIZE_ENV_VARS_PER_PROJECT
 from readthedocs.sso.models import SSOIntegration
+from readthedocs.rtd_tests.utils import create_project
 
 
 class TestProjectForms(TestCase):
@@ -179,7 +180,7 @@ class TestProjectForms(TestCase):
 class TestProjectAdvancedForm(TestCase):
     def setUp(self):
         self.user = get(User)
-        self.project = get(Project, privacy_level=PUBLIC, users=[self.user])
+        self.project = create_project(admin=self.user, privacy_level=PUBLIC)
         get(
             Version,
             project=self.project,

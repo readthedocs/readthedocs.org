@@ -42,6 +42,7 @@ from readthedocs.oauth.services.base import SyncServiceError
 from readthedocs.oauth.services.githubapp import GitHubAppService
 from readthedocs.projects import constants
 from readthedocs.projects.models import Project
+from readthedocs.rtd_tests.utils import create_project
 
 
 @override_settings(
@@ -82,8 +83,8 @@ class GitHubAppTests(TestCase):
             account=self.account,
             admin=True,
         )
-        self.project = get(
-            Project, users=[self.user], remote_repository=self.remote_repository
+        self.project = create_project(
+            admin=self.user, remote_repository=self.remote_repository
         )
         self.integration = get(
             GitHubAppIntegration,
@@ -117,9 +118,8 @@ class GitHubAppTests(TestCase):
             account=self.account,
             admin=True,
         )
-        self.project_with_org = get(
-            Project,
-            users=[self.user],
+        self.project_with_org = create_project(
+            admin=self.user,
             remote_repository=self.remote_repository_with_org,
         )
         self.api_url = "https://api.github.com:443"
@@ -1317,9 +1317,8 @@ class GitHubAppTests(TestCase):
         }
 
         # Another project linked to the same remote repository.
-        another_project = get(
-            Project,
-            users=[self.user],
+        another_project = create_project(
+            admin=self.user,
             remote_repository=self.remote_repository,
         )
         another_version = get(

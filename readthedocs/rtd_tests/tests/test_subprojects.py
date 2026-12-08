@@ -4,13 +4,14 @@ from django.test import TestCase
 
 from readthedocs.projects.forms import ProjectRelationshipForm
 from readthedocs.projects.models import Project, ProjectRelationship
+from readthedocs.rtd_tests.utils import create_project
 
 
 class SubprojectFormTests(TestCase):
     def setUp(self):
         self.user = fixture.get(User)
-        self.project = fixture.get(Project, users=[self.user])
-        self.subproject = fixture.get(Project, users=[self.user])
+        self.project = create_project(admin=self.user)
+        self.subproject = create_project(admin=self.user)
         self.project.add_subproject(self.subproject, "subproject")
         self.relation = self.subproject.superprojects.first()
 
@@ -99,9 +100,9 @@ class SubprojectFormTests(TestCase):
 
     def test_subproject_form_cant_create_sub_sub_project(self):
         user = fixture.get(User)
-        project = fixture.get(Project, users=[user])
-        subproject = fixture.get(Project, users=[user])
-        subsubproject = fixture.get(Project, users=[user])
+        project = create_project(admin=user)
+        subproject = create_project(admin=user)
+        subsubproject = create_project(admin=user)
         relation = fixture.get(
             ProjectRelationship,
             parent=project,
@@ -133,8 +134,8 @@ class SubprojectFormTests(TestCase):
 
     def test_excludes_existing_subprojects(self):
         user = fixture.get(User)
-        project = fixture.get(Project, users=[user])
-        subproject = fixture.get(Project, users=[user])
+        project = create_project(admin=user)
+        subproject = create_project(admin=user)
         relation = fixture.get(
             ProjectRelationship,
             parent=project,
@@ -158,9 +159,9 @@ class SubprojectFormTests(TestCase):
 
     def test_subproject_cant_be_subproject(self):
         user = fixture.get(User)
-        project = fixture.get(Project, users=[user])
-        another_project = fixture.get(Project, users=[user])
-        subproject = fixture.get(Project, users=[user])
+        project = create_project(admin=user)
+        another_project = create_project(admin=user)
+        subproject = create_project(admin=user)
         relation = fixture.get(
             ProjectRelationship,
             parent=project,
@@ -191,9 +192,9 @@ class SubprojectFormTests(TestCase):
 
     def test_superproject_cant_be_subproject(self):
         user = fixture.get(User)
-        project = fixture.get(Project, users=[user])
-        another_project = fixture.get(Project, users=[user])
-        subproject = fixture.get(Project, users=[user])
+        project = create_project(admin=user)
+        another_project = create_project(admin=user)
+        subproject = create_project(admin=user)
         relation = fixture.get(
             ProjectRelationship,
             parent=project,
@@ -213,7 +214,7 @@ class SubprojectFormTests(TestCase):
 
     def test_exclude_self_project_as_subproject(self):
         user = fixture.get(User)
-        project = fixture.get(Project, users=[user])
+        project = create_project(admin=user)
 
         form = ProjectRelationshipForm(
             {"child": project.pk},
@@ -232,9 +233,9 @@ class SubprojectFormTests(TestCase):
 
     def test_alias_already_exists_for_a_project(self):
         user = fixture.get(User)
-        project = fixture.get(Project, users=[user])
-        subproject = fixture.get(Project, users=[user])
-        subproject_2 = fixture.get(Project, users=[user])
+        project = create_project(admin=user)
+        subproject = create_project(admin=user)
+        subproject_2 = create_project(admin=user)
         relation = fixture.get(
             ProjectRelationship, parent=project, child=subproject, alias="subproject"
         )
@@ -249,8 +250,8 @@ class SubprojectFormTests(TestCase):
 
     def test_edit_only_lists_instance_project_in_child_choices(self):
         user = fixture.get(User)
-        project = fixture.get(Project, users=[user])
-        subproject = fixture.get(Project, users=[user])
+        project = create_project(admin=user)
+        subproject = create_project(admin=user)
         relation = fixture.get(
             ProjectRelationship, parent=project, child=subproject, alias="subproject"
         )
@@ -265,7 +266,7 @@ class SubprojectFormTests(TestCase):
         )
 
     def test_change_alias(self):
-        subproject_2 = fixture.get(Project, users=[self.user])
+        subproject_2 = create_project(admin=self.user)
         self.project.add_subproject(subproject_2, "another-subproject")
 
         relation = subproject_2.superprojects.first()

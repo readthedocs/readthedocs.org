@@ -14,6 +14,7 @@ from readthedocs.projects.models import Domain, Project, ProjectRelationship
 from readthedocs.rtd_tests.utils import create_user
 from readthedocs.subscriptions.constants import TYPE_CNAME
 from readthedocs.subscriptions.products import RTDProductFeature
+from readthedocs.rtd_tests.utils import create_project
 
 
 @override_settings(
@@ -24,37 +25,33 @@ class ResolverBase(TestCase):
     def setUp(self):
         self.owner = create_user(username="owner", password="test")
         self.tester = create_user(username="tester", password="test")
-        self.pip = fixture.get(
-            Project,
+        self.pip = create_project(
+            admin=self.owner,
             slug="pip",
-            users=[self.owner],
             main_language_project=None,
         )
         self.version = self.pip.versions.first()
-        self.subproject = fixture.get(
-            Project,
+        self.subproject = create_project(
+            admin=self.owner,
             slug="sub",
             language="ja",
-            users=[self.owner],
             main_language_project=None,
         )
         self.subproject_version = self.subproject.versions.first()
-        self.translation = fixture.get(
-            Project,
+        self.translation = create_project(
+            admin=self.owner,
             slug="trans",
             language="ja",
-            users=[self.owner],
             main_language_project=None,
         )
         self.translation_version = self.translation.versions.first()
         self.pip.add_subproject(self.subproject)
         self.pip.translations.add(self.translation)
 
-        self.subproject_translation = fixture.get(
-            Project,
+        self.subproject_translation = create_project(
+            admin=self.owner,
             slug="subproject-translation",
             language="es",
-            users=[self.owner],
         )
         self.subproject_translation_version = (
             self.subproject_translation.versions.first()
@@ -431,11 +428,10 @@ class ResolverTests(ResolverBase):
 
     def test_resolver_nested_translation_of_a_subproject(self):
         """The project is a translation, and the main translation is a subproject of a project."""
-        translation = fixture.get(
-            Project,
+        translation = create_project(
+            admin=self.owner,
             slug="api-es",
             language="es",
-            users=[self.owner],
             main_language_project=self.subproject,
         )
 
@@ -447,26 +443,23 @@ class ResolverTests(ResolverBase):
 
     def test_resolver_nested_subproject_of_a_translation(self):
         """The project is a subproject, and the superproject is a translation of a project."""
-        project = fixture.get(
-            Project,
+        project = create_project(
+            admin=self.owner,
             slug="all-docs",
             language="en",
-            users=[self.owner],
             main_language_project=None,
         )
-        translation = fixture.get(
-            Project,
+        translation = create_project(
+            admin=self.owner,
             slug="docs-es",
             language="es",
-            users=[self.owner],
             main_language_project=project,
         )
 
-        subproject = fixture.get(
-            Project,
+        subproject = create_project(
+            admin=self.owner,
             slug="api-es",
             language="es",
-            users=[self.owner],
             main_language_project=None,
         )
         translation.add_subproject(subproject)
@@ -674,31 +667,27 @@ class ResolverAltSetUp:
     def setUp(self):
         self.owner = create_user(username="owner", password="test")
         self.tester = create_user(username="tester", password="test")
-        self.pip = fixture.get(
-            Project,
+        self.pip = create_project(
+            admin=self.owner,
             slug="pip",
-            users=[self.owner],
             main_language_project=None,
         )
         self.version = self.pip.versions.first()
-        self.seed = fixture.get(
-            Project,
+        self.seed = create_project(
+            admin=self.owner,
             slug="sub",
-            users=[self.owner],
             main_language_project=None,
         )
-        self.subproject = fixture.get(
-            Project,
+        self.subproject = create_project(
+            admin=self.owner,
             slug="subproject",
             language="ja",
-            users=[self.owner],
             main_language_project=None,
         )
-        self.translation = fixture.get(
-            Project,
+        self.translation = create_project(
+            admin=self.owner,
             slug="trans",
             language="ja",
-            users=[self.owner],
             main_language_project=None,
         )
         self.pip.add_subproject(self.subproject, alias="sub")

@@ -15,6 +15,7 @@ from readthedocs.builds.models import Build, Version
 from readthedocs.organizations.models import Organization
 from readthedocs.projects.constants import PUBLIC
 from readthedocs.projects.models import Project
+from readthedocs.rtd_tests.utils import create_project
 
 
 @mock.patch("readthedocs.core.utils.app")
@@ -124,7 +125,7 @@ class CancelBuildViewWithOrganizationsTests(CancelBuildViewTests):
 class BuildViewsTests(TestCase):
     def setUp(self):
         self.user = get(User, username="test")
-        self.project = get(Project, users=[self.user], privacy_level=PUBLIC)
+        self.project = create_project(admin=self.user, privacy_level=PUBLIC)
         self.version = get(Version, project=self.project, privacy_level=PUBLIC)
         self.build = get(
             Build,

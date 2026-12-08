@@ -40,7 +40,7 @@ from readthedocs.rtd_tests.utils import create_project
 class TestFinishImportProject(RequestFactoryTestMixin, TestCase):
     def setUp(self):
         self.user = get(User)
-        self.project = get(Project, users=[self.user])
+        self.project = create_project(admin=self.user)
         self.request = self.request(method="post", path="/")
         self.request.user = self.user
 
@@ -499,7 +499,7 @@ class TestPrivateViews(TestCase):
         # NOTE: create at least 3 projects, as the example projects
         # announcement takes precedence for users with fewer than that.
         projects = [
-            get(Project, slug=f"project-{index}", users=[self.user]) for index in range(0, 3)
+            create_project(admin=self.user, slug=f"project-{index}") for index in range(0, 3)
         ]
         organization = get(Organization, projects=projects, owners=[self.user])
 
@@ -542,7 +542,7 @@ class TestPrivateViews(TestCase):
             self.assertEqual(clean_project_resources.call_args[0][0].slug, self.project.slug)
 
     def test_delete_superproject(self):
-        sub_proj = get(Project, slug="test-sub-project", users=[self.user])
+        sub_proj = create_project(admin=self.user, slug="test-sub-project")
 
         self.assertFalse(self.project.subprojects.all().exists())
         self.project.add_subproject(sub_proj)
@@ -849,7 +849,7 @@ class TestTags(TestCase):
 class TestProjectEmailNotifications(TestCase):
     def setUp(self):
         self.user = get(User)
-        self.project = get(Project, slug="test", users=[self.user])
+        self.project = create_project(admin=self.user, slug="test")
         self.version = get(Version, slug="1.0", project=self.project)
         self.email_notification = get(EmailHook, project=self.project)
         self.client.force_login(self.user)
@@ -887,7 +887,7 @@ class TestProjectEmailNotifications(TestCase):
 class TestWebhooksViews(TestCase):
     def setUp(self):
         self.user = get(User)
-        self.project = get(Project, slug="test", users=[self.user])
+        self.project = create_project(admin=self.user, slug="test")
         self.version = get(Version, slug="1.0", project=self.project)
         self.webhook = get(WebHook, project=self.project)
         self.client.force_login(self.user)

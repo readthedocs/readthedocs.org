@@ -30,6 +30,7 @@ from readthedocs.projects.constants import (
 )
 from readthedocs.projects.exceptions import ProjectConfigurationError
 from readthedocs.projects.models import Project
+from readthedocs.rtd_tests.utils import create_project
 
 
 class ProjectMixin:
@@ -315,15 +316,13 @@ class TestProjectTranslations(ProjectMixin, TestCase):
 
     def test_user_can_add_own_project_as_translation(self):
         user_a = User.objects.get(username="eric")
-        project_a = get(
-            Project,
-            users=[user_a],
+        project_a = create_project(
+            admin=user_a,
             language="en",
             main_language_project=None,
         )
-        project_b = get(
-            Project,
-            users=[user_a],
+        project_b = create_project(
+            admin=user_a,
             language="es",
             main_language_project=None,
         )
@@ -341,9 +340,8 @@ class TestProjectTranslations(ProjectMixin, TestCase):
     def test_user_can_add_project_as_translation_if_is_owner(self):
         # Two users, two projects with different language
         user_a = User.objects.get(username="eric")
-        project_a = get(
-            Project,
-            users=[user_a],
+        project_a = create_project(
+            admin=user_a,
             language="es",
             main_language_project=None,
         )
@@ -368,17 +366,15 @@ class TestProjectTranslations(ProjectMixin, TestCase):
     def test_user_can_not_add_other_user_project_as_translation(self):
         # Two users, two projects with different language
         user_a = User.objects.get(username="eric")
-        project_a = get(
-            Project,
-            users=[user_a],
+        project_a = create_project(
+            admin=user_a,
             language="es",
             main_language_project=None,
         )
 
         user_b = User.objects.get(username="tester")
-        project_b = get(
-            Project,
-            users=[user_b],
+        project_b = create_project(
+            admin=user_b,
             language="en",
             main_language_project=None,
         )
@@ -400,17 +396,15 @@ class TestProjectTranslations(ProjectMixin, TestCase):
         """Test to make sure that previous users can list and delete projects
         where they aren't owners."""
         user_a = User.objects.get(username="eric")
-        project_a = get(
-            Project,
-            users=[user_a],
+        project_a = create_project(
+            admin=user_a,
             language="es",
             main_language_project=None,
         )
 
         user_b = User.objects.get(username="tester")
-        project_b = get(
-            Project,
-            users=[user_b],
+        project_b = create_project(
+            admin=user_b,
             language="en",
             main_language_project=None,
         )
@@ -438,15 +432,13 @@ class TestProjectTranslations(ProjectMixin, TestCase):
 
     def test_user_cant_delete_other_user_translations(self):
         user_a = User.objects.get(username="eric")
-        project_a = get(
-            Project,
-            users=[user_a],
+        project_a = create_project(
+            admin=user_a,
             language="es",
             main_language_project=None,
         )
-        project_b = get(
-            Project,
-            users=[user_a],
+        project_b = create_project(
+            admin=user_a,
             language="en",
             main_language_project=None,
         )
@@ -455,9 +447,8 @@ class TestProjectTranslations(ProjectMixin, TestCase):
         project_a.save()
 
         user_b = User.objects.get(username="tester")
-        project_c = get(
-            Project,
-            users=[user_b],
+        project_c = create_project(
+            admin=user_b,
             language="es",
             main_language_project=None,
         )
@@ -514,9 +505,8 @@ class TestProjectTranslations(ProjectMixin, TestCase):
     def test_user_cant_change_lang_to_translation_lang(self):
         user_a = User.objects.get(username="eric")
         project_a = Project.objects.get(slug="read-the-docs")
-        project_b = get(
-            Project,
-            users=[user_a],
+        project_b = create_project(
+            admin=user_a,
             language="es",
             main_language_project=None,
         )
@@ -554,9 +544,8 @@ class TestProjectTranslations(ProjectMixin, TestCase):
     def test_user_can_change_project_with_same_lang(self):
         user_a = User.objects.get(username="eric")
         project_a = Project.objects.get(slug="read-the-docs")
-        project_b = get(
-            Project,
-            users=[user_a],
+        project_b = create_project(
+            admin=user_a,
             language="es",
             main_language_project=None,
         )

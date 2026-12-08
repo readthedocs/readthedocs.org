@@ -8,13 +8,13 @@ from django_dynamic_fixture import get
 
 from readthedocs.invitations.models import Invitation
 from readthedocs.organizations.models import Organization, Team
-from readthedocs.projects.models import Project
+from readthedocs.rtd_tests.utils import create_project
 
 
 class TestQuerysets(TestCase):
     def setUp(self):
         self.user = get(User)
-        self.project = get(Project, users=[self.user])
+        self.project = create_project(admin=self.user)
         self.organization = get(
             Organization, owners=[self.user], projects=[self.project]
         )

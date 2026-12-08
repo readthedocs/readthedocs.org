@@ -12,6 +12,7 @@ from readthedocs.projects.querysets import (
     ChildRelatedProjectQuerySet,
     ParentRelatedProjectQuerySet,
 )
+from readthedocs.rtd_tests.utils import create_project
 
 
 class ProjectQuerySetTests(TestCase):
@@ -19,29 +20,25 @@ class ProjectQuerySetTests(TestCase):
         self.user = get(User)
         self.another_user = get(User)
 
-        self.project = get(
-            Project,
+        self.project = create_project(
+            admin=self.user,
             privacy_level=PUBLIC,
-            users=[self.user],
             main_language_project=None,
         )
-        self.project_private = get(
-            Project,
+        self.project_private = create_project(
+            admin=self.user,
             privacy_level=PRIVATE,
-            users=[self.user],
             main_language_project=None,
         )
 
-        self.another_project = get(
-            Project,
+        self.another_project = create_project(
+            admin=self.another_user,
             privacy_level=PUBLIC,
-            users=[self.another_user],
             main_language_project=None,
         )
-        self.another_project_private = get(
-            Project,
+        self.another_project_private = create_project(
+            admin=self.another_user,
             privacy_level=PRIVATE,
-            users=[self.another_user],
             main_language_project=None,
         )
 
@@ -101,7 +98,7 @@ class ProjectQuerySetTests(TestCase):
         user = get(User)
         user.profile.banned = True
         user.profile.save()
-        project = fixture.get(Project, skip=False, users=[user])
+        project = get(Project, skip=False, users=[user])
         self.assertFalse(Project.objects.is_active(project))
 
         user.profile.banned = False

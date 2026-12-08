@@ -7,6 +7,7 @@ from django.contrib.auth.models import User
 from django.test import TestCase
 
 from readthedocs.projects.models import Project
+from readthedocs.rtd_tests.utils import create_project
 
 
 class ProjectAdminActionsTest(TestCase):
@@ -14,10 +15,9 @@ class ProjectAdminActionsTest(TestCase):
     def setUpTestData(cls):
         cls.owner = fixture.get(User)
         cls.admin = fixture.get(User, is_staff=True, is_superuser=True)
-        cls.project = fixture.get(
-            Project,
+        cls.project = create_project(
+            admin=cls.owner,
             main_language_project=None,
-            users=[cls.owner],
         )
 
     def setUp(self):

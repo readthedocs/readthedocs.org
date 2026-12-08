@@ -9,7 +9,8 @@ from readthedocs.builds.constants import (
     TAG,
 )
 from readthedocs.organizations.models import Organization
-from readthedocs.projects.models import AutomationRule, Project
+from readthedocs.projects.models import AutomationRule
+from readthedocs.rtd_tests.utils import create_project
 
 
 @pytest.mark.django_db
@@ -22,7 +23,7 @@ class TestAutomationRulesViews:
         self.client = client
         self.client.force_login(self.user)
 
-        self.project = get(Project, users=[self.user])
+        self.project = create_project(admin=self.user)
 
         self.list_rules_url = reverse(
             "projects_automation_rule_list",

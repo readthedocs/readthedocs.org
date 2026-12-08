@@ -20,8 +20,9 @@ from readthedocs.core.unresolver import (
     unresolver,
 )
 from readthedocs.projects.constants import SINGLE_VERSION_WITHOUT_TRANSLATIONS
-from readthedocs.projects.models import Domain, Project
+from readthedocs.projects.models import Domain
 from readthedocs.rtd_tests.tests.test_resolver import ResolverBase
+from readthedocs.rtd_tests.utils import create_project
 
 
 @override_settings(
@@ -197,11 +198,10 @@ class UnResolverTests(ResolverBase):
         relation.alias = "api"
         relation.save()
 
-        nested = fixture.get(
-            Project,
+        nested = create_project(
+            admin=self.owner,
             slug="api-python",
             language="en",
-            users=[self.owner],
             main_language_project=None,
         )
         self.pip.add_subproject(nested, alias="api/python")

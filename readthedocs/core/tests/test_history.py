@@ -5,13 +5,13 @@ from django.test import TestCase
 from django.urls import reverse
 from django_dynamic_fixture import get
 
-from readthedocs.projects.models import Project
+from readthedocs.rtd_tests.utils import create_project
 
 
 class TestHistoricalModels(TestCase):
     def setUp(self):
         self.user = get(User)
-        self.project = get(Project, users=[self.user])
+        self.project = create_project(admin=self.user)
         self.client.force_login(self.user)
 
     @mock.patch("readthedocs.projects.forms.trigger_build", mock.MagicMock())

@@ -7,13 +7,13 @@ from django_dynamic_fixture import get
 
 from readthedocs.builds.constants import EXTERNAL
 from readthedocs.builds.models import Build
-from readthedocs.projects.models import Project
 from readthedocs.aws.security_token_service import (
     AWSS3TemporaryCredentials,
     get_s3_build_media_scoped_credentials,
     get_s3_build_tools_scoped_credentials,
     get_s3_build_uploads_scoped_credentials,
 )
+from readthedocs.rtd_tests.utils import create_project
 
 
 @override_settings(
@@ -27,10 +27,9 @@ from readthedocs.aws.security_token_service import (
 class TestSecurityTokenService(TestCase):
     def setUp(self):
         self.user = get(User)
-        self.project = get(
-            Project,
+        self.project = create_project(
+            admin=self.user,
             slug="project",
-            users=[self.user],
         )
         self.version = self.project.versions.first()
         self.build = get(
