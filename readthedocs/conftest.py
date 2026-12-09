@@ -5,6 +5,13 @@ from rest_framework.test import APIClient
 pytest_plugins = ("sphinx.testing.fixtures",)
 
 
+def pytest_collection_modifyitems(items):
+    for item in items:
+        marker = item.get_closest_marker("community_only")
+        if marker and not marker.kwargs.get("reason"):
+            raise pytest.UsageError(f"{item.nodeid}: community_only needs a reason.")
+
+
 @pytest.fixture
 def api_client():
     return APIClient()

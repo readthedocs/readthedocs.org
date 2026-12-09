@@ -1,5 +1,6 @@
 from unittest import mock
 
+import pytest
 from allauth.socialaccount.models import SocialAccount
 from django.contrib.auth.models import User
 from django.http.response import HttpResponseRedirect
@@ -465,6 +466,7 @@ class TestPrivateViews(TestCase):
         self.client.login(username="eric", password="test")
         self.project = get(Project, slug="pip", users=[self.user])
 
+    @pytest.mark.community_only(reason="Business runs extra queries for organizations.")
     def test_dashboard_number_of_queries(self):
         # NOTE: create more than 15 projects, as we paginate by 15.
         for i in range(30):

@@ -1,4 +1,5 @@
 import django_dynamic_fixture as fixture
+import pytest
 from django.contrib.contenttypes.models import ContentType
 from django.test import override_settings
 from django.urls import reverse
@@ -20,11 +21,13 @@ from .mixins import APIEndpointMixin
     ),
 )
 class OrganizationsEndpointTests(APIEndpointMixin):
+    @pytest.mark.community_only(reason="Business enables the organizations endpoints.")
     def test_organizations_list(self):
         # We don't have this endpoint enabled on purpose
         with self.assertRaises(NoReverseMatch) as e:
             reverse("organizations-list")
 
+    @pytest.mark.community_only(reason="Business enables the organizations endpoints.")
     def test_organizations_detail(self):
         # We don't have this endpoint enabled on purpose
         with self.assertRaises(NoReverseMatch) as e:

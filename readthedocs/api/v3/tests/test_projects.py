@@ -1,6 +1,7 @@
 from unittest import mock
 
 import django_dynamic_fixture as fixture
+import pytest
 from django.test import override_settings
 from django.urls import reverse
 from django_dynamic_fixture import get
@@ -392,6 +393,7 @@ class ProjectsEndpointTests(APIEndpointMixin):
         )
         self.assertEqual(response.status_code, 404)
 
+    @pytest.mark.community_only(reason="Importing a project on Business requires an organization and a team.")
     def test_import_project(self):
         data = {
             "name": "Test Project",
@@ -502,6 +504,7 @@ class ProjectsEndpointTests(APIEndpointMixin):
             assert r.status_code == 400, invalid_url
             assert r.json()["repository"]["url"] == ["Invalid scheme for URL"], invalid_url
 
+    @pytest.mark.community_only(reason="Importing a project on Business requires an organization and a team.")
     def test_import_project_with_extra_fields(self):
         data = {
             "name": "Test Project",
@@ -526,6 +529,7 @@ class ProjectsEndpointTests(APIEndpointMixin):
         self.assertNotEqual(project.default_version, "v1.0")
         self.assertIn(self.me, project.users.all())
 
+    @pytest.mark.community_only(reason="Importing a project on Business requires an organization and a team.")
     def test_import_project_with_remote_repository(self):
         remote_repository = fixture.get(
             RemoteRepository,
@@ -561,6 +565,7 @@ class ProjectsEndpointTests(APIEndpointMixin):
         self.assertIsNotNone(project.remote_repository)
         self.assertEqual(project.remote_repository, remote_repository)
 
+    @pytest.mark.community_only(reason="Importing a project on Business requires an organization and a team.")
     def test_import_project_with_remote_repository_from_other_user(self):
         repo_url = "https://github.com/readthedocs/template"
         remote_repository = get(
@@ -604,6 +609,7 @@ class ProjectsEndpointTests(APIEndpointMixin):
         project = Project.objects.get(slug=response.data["slug"])
         self.assertIsNone(project.remote_repository)
 
+    @pytest.mark.community_only(reason="Importing a project on Business requires an organization and a team.")
     def test_import_project_with_readthedocs_yaml_path(self):
         """Test that readthedocs_yaml_path can be set during project creation."""
         data = {
