@@ -1,0 +1,215 @@
+[
+  {
+    "model": "builds.version",
+    "pk": 1234,
+    "fields": {
+      "created": "2026-12-01T09:56:08.136Z",
+      "modified": "2026-12-01T09:56:08.136Z",
+      "project": 1,
+      "type": "external",
+      "identifier": "a1b2c3d4",
+      "verbose_name": "1234",
+      "slug": "1234",
+      "active": true,
+      "built": true
+    }
+  },
+  {
+    "model": "builds.build",
+    "pk": 1,
+    "fields": {
+      "project": 1,
+      "version": 3,
+      "state": "finished",
+      "date": "2026-12-01T09:56:08.144Z",
+      "success": true,
+      "commit": "a1b2c3d4e5f6",
+      "version_slug": "latest",
+      "version_name": "latest",
+      "length": 95
+    }
+  },
+  {
+    "model": "builds.build",
+    "pk": 2,
+    "fields": {
+      "project": 1,
+      "version": 3,
+      "state": "finished",
+      "date": "2026-12-01T09:56:08.171Z",
+      "success": false,
+      "commit": "a1b2c3d4e5f6",
+      "version_slug": "latest",
+      "version_name": "latest",
+      "length": 95
+    }
+  },
+  {
+    "model": "builds.build",
+    "pk": 3,
+    "fields": {
+      "project": 1,
+      "version": 3,
+      "state": "cancelled",
+      "date": "2026-12-01T09:56:08.206Z",
+      "success": false,
+      "commit": "a1b2c3d4e5f6",
+      "version_slug": "latest",
+      "version_name": "latest",
+      "length": 0
+    }
+  },
+  {
+    "model": "builds.build",
+    "pk": 4,
+    "fields": {
+      "project": 1,
+      "version": 1234,
+      "state": "finished",
+      "date": "2026-12-01T09:56:08.229Z",
+      "success": true,
+      "commit": "a1b2c3d4e5f6",
+      "version_slug": "1234",
+      "version_name": "1234",
+      "length": 95
+    }
+  },
+  {
+    "model": "builds.build",
+    "pk": 5,
+    "fields": {
+      "project": 1,
+      "version": 3,
+      "state": "building",
+      "date": "2026-12-01T09:56:08.262Z",
+      "success": false,
+      "commit": "a1b2c3d4e5f6",
+      "version_slug": "latest",
+      "version_name": "latest",
+      "length": 0
+    }
+  },
+  {
+    "model": "builds.build",
+    "pk": 6,
+    "fields": {
+      "project": 1,
+      "version": 1234,
+      "state": "triggered",
+      "date": "2026-12-01T09:56:08.285Z",
+      "success": false,
+      "commit": "a1b2c3d4e5f6",
+      "version_slug": "1234",
+      "version_name": "1234",
+      "length": 0
+    }
+  },
+  {
+    "model": "builds.buildcommandresult",
+    "pk": 1,
+    "fields": {
+      "build": 1,
+      "command": "git clone --depth 1 https://github.com/readthedocs/readthedocs.org .",
+      "output": "Cloning into '.'...",
+      "exit_code": 0,
+      "start_time": "2026-11-28T09:51:08.143Z",
+      "end_time": "2026-11-28T09:51:11.143Z"
+    }
+  },
+  {
+    "model": "builds.buildcommandresult",
+    "pk": 2,
+    "fields": {
+      "build": 1,
+      "command": "python -m sphinx -T -b html -d _build/doctrees docs $READTHEDOCS_OUTPUT/html",
+      "output": "build succeeded.",
+      "exit_code": 0,
+      "start_time": "2026-11-28T09:51:18.143Z",
+      "end_time": "2026-11-28T09:52:38.143Z"
+    }
+  },
+  {
+    "model": "builds.buildcommandresult",
+    "pk": 3,
+    "fields": {
+      "build": 2,
+      "command": "git clone --depth 1 https://github.com/readthedocs/readthedocs.org .",
+      "output": "Cloning into '.'...",
+      "exit_code": 0,
+      "start_time": "2026-11-29T09:51:08.143Z",
+      "end_time": "2026-11-29T09:51:11.143Z"
+    }
+  },
+  {
+    "model": "builds.buildcommandresult",
+    "pk": 4,
+    "fields": {
+      "build": 2,
+      "command": "python -m sphinx -T -b html -d _build/doctrees docs $READTHEDOCS_OUTPUT/html",
+      "output": "Extension error: could not import extension foo",
+      "exit_code": 2,
+      "start_time": "2026-11-29T09:51:18.143Z",
+      "end_time": "2026-11-29T09:52:38.143Z"
+    }
+  },
+  {
+    "model": "builds.buildcommandresult",
+    "pk": 5,
+    "fields": {
+      "build": 3,
+      "command": "git clone --depth 1 https://github.com/readthedocs/readthedocs.org .",
+      "output": "Cloning into '.'...",
+      "exit_code": 0,
+      "start_time": "2026-11-30T09:51:08.143Z",
+      "end_time": "2026-11-30T09:51:11.143Z"
+    }
+  },
+  {
+    "model": "builds.buildcommandresult",
+    "pk": 6,
+    "fields": {
+      "build": 4,
+      "command": "git clone --depth 1 https://github.com/readthedocs/readthedocs.org .",
+      "output": "Cloning into '.'...",
+      "exit_code": 0,
+      "start_time": "2026-11-30T09:51:08.143Z",
+      "end_time": "2026-11-30T09:51:11.143Z"
+    }
+  },
+  {
+    "model": "builds.buildcommandresult",
+    "pk": 7,
+    "fields": {
+      "build": 4,
+      "command": "python -m sphinx -T -b html -d _build/doctrees docs $READTHEDOCS_OUTPUT/html",
+      "output": "build succeeded.",
+      "exit_code": 0,
+      "start_time": "2026-11-30T09:51:18.143Z",
+      "end_time": "2026-11-30T09:52:38.143Z"
+    }
+  },
+  {
+    "model": "builds.buildcommandresult",
+    "pk": 8,
+    "fields": {
+      "build": 5,
+      "command": "git clone --depth 1 https://github.com/readthedocs/readthedocs.org .",
+      "output": "Cloning into '.'...",
+      "exit_code": 0,
+      "start_time": "2026-12-01T09:51:08.143Z",
+      "end_time": "2026-12-01T09:51:11.143Z"
+    }
+  },
+  {
+    "model": "builds.buildcommandresult",
+    "pk": 9,
+    "fields": {
+      "build": 6,
+      "command": "git clone --depth 1 https://github.com/readthedocs/readthedocs.org .",
+      "output": "Cloning into '.'...",
+      "exit_code": 0,
+      "start_time": "2026-12-01T09:51:08.143Z",
+      "end_time": "2026-12-01T09:51:11.143Z"
+    }
+  }
+]

@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+
+{% comment %}
+  Our Font Awesome kit only serves our own domains, so previews point the
+  Pro font names at the free set from cdnjs. Pro-only icons show as blanks.
+{% endcomment %}
+{% block head_scripts %}
+  {{ block.super }}
+  <link rel="stylesheet"
+        href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css"
+        crossorigin="anonymous" />
+  <style>
+    @font-face {
+      font-family: "Font Awesome 6 Pro";
+      font-weight: 400;
+      src: url("https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/webfonts/fa-regular-400.woff2") format("woff2");
+    }
+    @font-face {
+      font-family: "Font Awesome 6 Pro";
+      font-weight: 100 300;
+      src: url("https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/webfonts/fa-solid-900.woff2") format("woff2");
+    }
+    @font-face {
+      font-family: "Font Awesome 6 Pro";
+      font-weight: 500 900;
+      src: url("https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/webfonts/fa-solid-900.woff2") format("woff2");
+    }
+    @font-face {
+      font-family: "Font Awesome 6 Duotone";
+      src: url("https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/webfonts/fa-solid-900.woff2") format("woff2");
+    }
+  </style>
+{% endblock head_scripts %}
