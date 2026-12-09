@@ -3190,10 +3190,11 @@ class IntegrationsTests(TestCase):
             identifier=prev_identifier,
         )
 
-        # Update the payload for merge request `update` webhook event
+        # Update the payload for merge request `update` webhook event with code changes
         payload = self.gitlab_merge_request_payload
         payload["object_attributes"]["action"] = GITLAB_MERGE_REQUEST_UPDATE
         payload["object_attributes"]["iid"] = merge_request_number
+        payload["object_attributes"]["oldrev"] = prev_identifier
 
         resp = client.post(
             reverse("api_webhook_gitlab", kwargs={"project_slug": self.project.slug}),
@@ -3217,6 +3218,49 @@ class IntegrationsTests(TestCase):
         )
         # `update` webhook event updated the identifier (commit hash)
         self.assertNotEqual(prev_identifier, external_version.identifier)
+
+    @mock.patch("readthedocs.api.v2.views.integrations.trigger_build")
+    def test_gitlab_merge_request_update_event_no_code_changes(
+        self, trigger_build, core_trigger_build
+    ):
+        client = APIClient()
+
+        merge_request_number = "6"
+        prev_identifier = "95790bf891e76fee5e1747ab589903a6a1f80f23"
+        # create an existing external version for merge request
+        get(
+            Version,
+            project=self.project,
+            type=EXTERNAL,
+            built=True,
+            active=True,
+            verbose_name=merge_request_number,
+            identifier=prev_identifier,
+        )
+
+        # Update the payload for merge request `update` webhook event without `oldrev`
+        # (e.g. title or description edited without pushing new commits)
+        payload = self.gitlab_merge_request_payload
+        payload["object_attributes"]["action"] = GITLAB_MERGE_REQUEST_UPDATE
+        payload["object_attributes"]["iid"] = merge_request_number
+
+        resp = client.post(
+            reverse("api_webhook_gitlab", kwargs={"project_slug": self.project.slug}),
+            payload,
+            format="json",
+            headers={
+                GITLAB_TOKEN_HEADER: self.gitlab_integration.secret,
+            },
+        )
+        external_version = self.project.versions(manager=EXTERNAL).get(
+            verbose_name=merge_request_number
+        )
+
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        self.assertEqual(resp.data["detail"], "Unhandled webhook event")
+        trigger_build.assert_not_called()
+        core_trigger_build.assert_not_called()
+        self.assertEqual(prev_identifier, external_version.identifier)
 
     @mock.patch("readthedocs.core.utils.trigger_build")
     def test_gitlab_merge_request_close_event(self, trigger_build, core_trigger_build):
