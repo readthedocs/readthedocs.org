@@ -709,6 +709,9 @@ class GitLabWebhookView(WebhookMixin, APIView):
                 raise ParseError('Parameter "ref" is required') from exc
 
         if self.project.external_builds_enabled and event == GITLAB_MERGE_REQUEST:
+            # Update events also fire for non-code changes, such as edits to the MR title.
+            # GitLab only includes object_attributes.oldrev when the code changed.
+            # https://docs.gitlab.com/user/project/integrations/webhook_events/#merge-request-action-specific-fields
             if action in [
                 GITLAB_MERGE_REQUEST_OPEN,
                 GITLAB_MERGE_REQUEST_REOPEN,
@@ -716,7 +719,6 @@ class GitLabWebhookView(WebhookMixin, APIView):
                 action == GITLAB_MERGE_REQUEST_UPDATE
                 and self.data.get("object_attributes", {}).get("oldrev")
             ):
-                # Handle open, reopen, and code-change update merge_request events.
                 return self.get_external_version_response(self.project)
 
             if action in [GITLAB_MERGE_REQUEST_CLOSE, GITLAB_MERGE_REQUEST_MERGE]:
