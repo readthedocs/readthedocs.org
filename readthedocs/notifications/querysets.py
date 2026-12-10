@@ -20,8 +20,14 @@ class NotificationQuerySet(NoReprQuerySet, models.QuerySet):
         its ``modified_at`` timestamp and ``state`` is updated.
 
         Otherwise, a new notification object is created for this object.
-        """
 
+        :param send_email: also email the notification to the maintainers of the object.
+            The email is sent only when the notification is created, not when it's updated.
+        """
+        # Need to be here due to circular imports
+        from .email import send_notification_email
+
+        send_email = kwargs.pop("send_email", False)
         message_id = kwargs.get("message_id")
         attached_to = kwargs.pop("attached_to")
 
@@ -51,7 +57,10 @@ class NotificationQuerySet(NoReprQuerySet, models.QuerySet):
             notification.refresh_from_db()
             return notification
 
-        return super().create(*args, attached_to=attached_to, **kwargs)
+        notification = super().create(*args, attached_to=attached_to, **kwargs)
+        if send_email:
+            send_notification_email(notification)
+        return notification
 
     def cancel(self, message_id, attached_to):
         """
