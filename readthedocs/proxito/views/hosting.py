@@ -8,7 +8,6 @@ from django.db.models import Q
 from django.http import Http404
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404
-from django.urls import reverse
 from rest_framework import permissions
 from rest_framework.renderers import JSONRenderer
 from rest_framework.response import Response
@@ -16,7 +15,6 @@ from rest_framework.views import APIView
 
 from readthedocs.api.mixins import CDNCacheTagsMixin
 from readthedocs.api.v2.permissions import IsAuthorizedToViewVersion
-from readthedocs.api.v3.serializers import BaseLinksSerializer
 from readthedocs.api.v3.serializers import BuildSerializer
 from readthedocs.api.v3.serializers import ProjectSerializer
 from readthedocs.api.v3.serializers import RelatedProjectSerializer
@@ -473,13 +471,6 @@ class AddonsResponseBase:
                 },
                 "search": {
                     "enabled": project.addons.search_enabled,
-                    # The search API tells which projects have search indexing disabled,
-                    # the client links here so maintainers can re-enable it.
-                    "urls": {
-                        "settings": BaseLinksSerializer()._absolute_url(
-                            reverse("projects_edit", args=[project.slug])
-                        ),
-                    },
                     # TODO: figure it out where this data comes from.
                     #
                     # Originally, this was thought to be customizable by the user

@@ -669,22 +669,6 @@ class TestReadTheDocsConfigJson(TestCase):
         assert r.status_code == 200
         assert r.json()["addons"]["search"]["filters"] == []
 
-    def test_search_settings_url(self):
-        r = self.client.get(
-            reverse("proxito_readthedocs_docs_addons"),
-            {
-                "url": "https://project.dev.readthedocs.io/en/latest/",
-                "client-version": "0.6.0",
-                "api-version": "1.0.0",
-            },
-            secure=True,
-            headers={
-                "host": "project.dev.readthedocs.io",
-            },
-        )
-        assert r.status_code == 200
-        assert r.json()["addons"]["search"]["urls"]["settings"] == "https://readthedocs.org/dashboard/project/edit/"
-
     def test_flyout_subproject_urls(self):
         translation = fixture.get(
             Project,

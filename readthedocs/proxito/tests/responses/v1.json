@@ -160,9 +160,6 @@
     },
     "search": {
       "enabled": true,
-      "urls": {
-        "settings": "https://readthedocs.org/dashboard/project/edit/"
-      },
       "default_filter": "project:project/latest",
       "filters": []
     },
