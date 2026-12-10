@@ -669,10 +669,7 @@ class TestReadTheDocsConfigJson(TestCase):
         assert r.status_code == 200
         assert r.json()["addons"]["search"]["filters"] == []
 
-    def test_search_indexing_disabled(self):
-        self.project.search_indexing_enabled = False
-        self.project.save()
-
+    def test_search_settings_url(self):
         r = self.client.get(
             reverse("proxito_readthedocs_docs_addons"),
             {
@@ -686,9 +683,7 @@ class TestReadTheDocsConfigJson(TestCase):
             },
         )
         assert r.status_code == 200
-        search = r.json()["addons"]["search"]
-        assert search["indexing_enabled"] is False
-        assert search["urls"]["settings"] == "https://readthedocs.org/dashboard/project/edit/"
+        assert r.json()["addons"]["search"]["urls"]["settings"] == "https://readthedocs.org/dashboard/project/edit/"
 
     def test_flyout_subproject_urls(self):
         translation = fixture.get(

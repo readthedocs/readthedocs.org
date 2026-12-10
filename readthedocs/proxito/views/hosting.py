@@ -473,10 +473,8 @@ class AddonsResponseBase:
                 },
                 "search": {
                     "enabled": project.addons.search_enabled,
-                    # Search indexing can be disabled for projects without recent searches.
-                    # The client uses this to explain why there are no results,
-                    # and to link to the settings page where it can be re-enabled.
-                    "indexing_enabled": project.search_indexing_enabled,
+                    # The search API tells which projects have search indexing disabled,
+                    # the client links here so maintainers can re-enable it.
                     "urls": {
                         "settings": BaseLinksSerializer()._absolute_url(
                             reverse("projects_edit", args=[project.slug])

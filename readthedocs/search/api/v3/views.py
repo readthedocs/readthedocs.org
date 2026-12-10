@@ -194,8 +194,14 @@ class SearchAPI(APIv3Settings, GenericAPIView):
         and are related to the whole list, rather than each element.
         """
         # Add all projects that were used in the final search.
+        # ``search_indexing_enabled`` lets clients explain missing results
+        # when a project has search indexing turned off.
         response.data["projects"] = [
-            {"slug": project.slug, "versions": [{"slug": version.slug}]}
+            {
+                "slug": project.slug,
+                "versions": [{"slug": version.slug}],
+                "search_indexing_enabled": project.search_indexing_enabled,
+            }
             for project, version in self._get_projects_to_search()
         ]
         # Add the query used in the final search,
