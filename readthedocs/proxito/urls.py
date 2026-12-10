@@ -200,6 +200,12 @@ dummy_dashboard_urls = [
         ProxitoErrorView.as_view(status_code=418),
         name="project_version_detail",
     ),
+    # /dashboard/<project_slug>/edit/
+    re_path(
+        r"^dashboard/(?P<project_slug>{project_slug})/edit/$".format(**pattern_opts),
+        ProxitoErrorView.as_view(status_code=418),
+        name="projects_edit",
+    ),
 ]
 
 debug_urls = [
