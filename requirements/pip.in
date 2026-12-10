@@ -69,8 +69,6 @@ pyquery
 # NOTE: this dep can be removed in python 3.7 in favor of ``date.fromisoformat``
 python-dateutil
 
-orjson
-
 # Utils
 django-gravatar2
 pytz

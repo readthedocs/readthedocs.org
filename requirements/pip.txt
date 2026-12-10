@@ -195,8 +195,6 @@ oauthlib==4.0.1
     # via
     #   django-allauth
     #   requests-oauthlib
-orjson==3.13.0
-    # via -r requirements/pip.in
 packaging==26.3
     # via
     #   -r requirements/pip.in
