@@ -14,6 +14,7 @@ from readthedocs.notifications.models import Notification
 from readthedocs.oauth.constants import GITHUB, GITHUB_APP, GITLAB
 from readthedocs.oauth.models import GitHubAccountType, GitHubAppInstallation, RemoteRepository, RemoteRepositoryRelation
 from readthedocs.oauth.notifications import MESSAGE_OAUTH_BUILD_STATUS_FAILURE
+from readthedocs.oauth.notifications import MESSAGE_OAUTH_BUILD_STATUS_FAILURE_GITHUB
 from readthedocs.projects.models import Project
 
 
@@ -151,7 +152,7 @@ class TestCeleryBuilding(TestCase):
         send_build_status.assert_not_called()
         self.assertEqual(Notification.objects.count(), 1)
         notification = Notification.objects.all().first()
-        self.assertEqual(notification.message_id, MESSAGE_OAUTH_BUILD_STATUS_FAILURE)
+        self.assertEqual(notification.message_id, MESSAGE_OAUTH_BUILD_STATUS_FAILURE_GITHUB)
         self.assertEqual(notification.attached_to, self.project)
         self.assertEqual(
             notification.format_values,

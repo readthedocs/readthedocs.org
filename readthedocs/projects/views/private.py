@@ -49,6 +49,7 @@ from readthedocs.integrations.models import Integration
 from readthedocs.invitations.models import Invitation
 from readthedocs.notifications.models import Notification
 from readthedocs.oauth.constants import GITHUB
+from readthedocs.oauth.models import RemoteRepository
 from readthedocs.oauth.services import GitHubService
 from readthedocs.oauth.tasks import attach_webhook
 from readthedocs.projects.filters import ProjectListFilterSet
@@ -519,6 +520,11 @@ class ImportView(PrivateViewMixin, TemplateView):
         # conditional content
         context["socialaccount_providers"] = self.request.user.socialaccount_set.values_list(
             "provider", flat=True
+        )
+
+        # Same queryset as the repository search, to prompt users to use our GitHub App instead.
+        context["lists_old_github_repositories"] = (
+            RemoteRepository.objects.api(self.request.user).filter(vcs_provider=GITHUB).exists()
         )
 
         return context

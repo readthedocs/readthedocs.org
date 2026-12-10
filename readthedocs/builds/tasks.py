@@ -42,7 +42,9 @@ from readthedocs.doc_builder.exceptions import BuildUserError
 from readthedocs.integrations.models import HttpExchange
 from readthedocs.notifications.constants import ERROR
 from readthedocs.notifications.models import Notification
+from readthedocs.oauth.constants import GITHUB
 from readthedocs.oauth.notifications import MESSAGE_OAUTH_BUILD_STATUS_FAILURE
+from readthedocs.oauth.notifications import MESSAGE_OAUTH_BUILD_STATUS_FAILURE_GITHUB
 from readthedocs.projects.models import Project
 from readthedocs.projects.models import WebHookEvent
 from readthedocs.storage import build_commands_storage
@@ -341,8 +343,11 @@ def send_build_status(build_pk, commit, status):
             log.debug("Build status report sent correctly.")
             return True
 
+    message_id = MESSAGE_OAUTH_BUILD_STATUS_FAILURE
+    if service_class.vcs_provider_slug == GITHUB:
+        message_id = MESSAGE_OAUTH_BUILD_STATUS_FAILURE_GITHUB
     Notification.objects.add(
-        message_id=MESSAGE_OAUTH_BUILD_STATUS_FAILURE,
+        message_id=message_id,
         attached_to=build.project,
         format_values={
             "provider_name": service_class.allauth_provider.name,
