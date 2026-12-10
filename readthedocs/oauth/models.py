@@ -138,6 +138,7 @@ class GitHubAppInstallation(TimeStampedModel):
         remote_organizations_ids = list(remote_organizations.values_list("id", flat=True))
 
         # Projects lose their connected repository when it's deleted, let their users know.
+        # The query needs to be evaluated before deleting the repositories.
         projects = list(Project.objects.filter(remote_repository__in=remote_repositories))
 
         count, deleted = remote_repositories.delete()
@@ -171,6 +172,14 @@ class GitHubAppInstallation(TimeStampedModel):
 
     def delete_organization(self, organization_id: int):
         """Delete a remote organization and all its remote repositories and relations from the database."""
+        # Delete the repositories explicitly, so their projects are notified.
+        self.delete_repositories(
+            list(
+                self.repositories.filter(organization__remote_id=str(organization_id)).values_list(
+                    "remote_id", flat=True
+                )
+            )
+        )
         count, deleted = RemoteOrganization.objects.filter(
             remote_id=str(organization_id),
             vcs_provider=GITHUB_APP,

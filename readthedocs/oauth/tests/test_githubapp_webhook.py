@@ -353,7 +353,9 @@ class TestGitHubAppWebhook(TestCase):
         assert not self.project.remote_repository
         notification = Notification.objects.for_user(self.user, resource=self.project).get()
         assert notification.message_id == MESSAGE_OAUTH_GITHUB_APP_REPOSITORY_ACCESS_LOST
-        assert "no longer has access" in notification.get_message().get_rendered_body()
+        body = notification.get_message().get_rendered_body()
+        assert "no longer has access" in body
+        assert f"https://github.com/apps/{settings.GITHUB_APP_NAME}/installations/new" in body
 
         # Connecting a repository again cancels the notification.
         self.project.remote_repository = get(
@@ -1096,12 +1098,13 @@ class TestGitHubAppWebhook(TestCase):
 
     def test_organization_deleted(self):
         organization_id = 1234
-        get(
+        self.remote_repository.organization = get(
             RemoteOrganization,
             remote_id=str(organization_id),
             name="org",
             vcs_provider=GitHubAppProvider.id,
         )
+        self.remote_repository.save()
         payload = {
             "installation": {
                 "id": self.installation.installation_id,
@@ -1119,6 +1122,11 @@ class TestGitHubAppWebhook(TestCase):
         assert not RemoteOrganization.objects.filter(
             remote_id=str(organization_id)
         ).exists()
+
+        # The organization's repositories are deleted, and their projects notified.
+        assert not self.installation.repositories.exists()
+        notification = Notification.objects.for_user(self.user, resource=self.project).get()
+        assert notification.message_id == MESSAGE_OAUTH_GITHUB_APP_REPOSITORY_ACCESS_LOST
 
     def test_organization_member_invited(self):
         payload = {
