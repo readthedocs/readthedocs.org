@@ -182,9 +182,21 @@ Projects list
                     }
                 ],
                 "active_versions": {
-                    "stable": "{VERSION}",
-                    "latest": "{VERSION}",
-                    "19.0.2": "{VERSION}"
+                    "stable": {
+                        "id": 911258,
+                        "slug": "stable",
+                        // ...
+                    },
+                    "latest": {
+                        "id": 152267,
+                        "slug": "latest",
+                        // ...
+                    },
+                    "19.0.2": {
+                        "id": 2746129,
+                        "slug": "19.0.2",
+                        // ...
+                    }
                 },
                 "_links": {
                     "_self": "/api/v3/projects/pip/",
@@ -289,9 +301,21 @@ Project details
                 }
             ],
             "active_versions": {
-                "stable": "{VERSION}",
-                "latest": "{VERSION}",
-                "19.0.2": "{VERSION}"
+                "stable": {
+                    "id": 911258,
+                    "slug": "stable",
+                    // ...
+                },
+                "latest": {
+                    "id": 152267,
+                    "slug": "latest",
+                    // ...
+                },
+                "19.0.2": {
+                    "id": 2746129,
+                    "slug": "19.0.2",
+                    // ...
+                }
             },
             "privacy_level": "public",
             "external_builds_privacy_level": "public",
@@ -574,7 +598,13 @@ Versions listing
             "count": 25,
             "next": "/api/v3/projects/pip/versions/?limit=10&offset=10",
             "previous": null,
-            "results": ["VERSION"]
+            "results": [
+                {
+                    "id": 2746129,
+                    "slug": "19.0.2",
+                    // ...
+                }
+            ]
         }
 
     :query boolean active: return only active versions
@@ -621,7 +651,13 @@ Version detail
             "ref": "19.0.2",
             "built": true,
             "active": true,
-            "aliases": ["VERSION"],
+            "aliases": [
+                {
+                    "id": 911258,
+                    "slug": "stable",
+                    // ...
+                }
+            ],
             "hidden": false,
             "type": "tag",
             "privacy_level": "public",
@@ -874,7 +910,12 @@ Builds listing
             "count": 15,
             "next": "/api/v3/projects/pip/builds?limit=10&offset=10",
             "previous": null,
-            "results": ["BUILD"]
+            "results": [
+                {
+                    "id": 12345,
+                    // ...
+                }
+            ]
         }
 
     :query string commit: commit hash to filter the builds returned by commit
@@ -913,9 +954,20 @@ Build triggering
     .. sourcecode:: json
 
         {
-            "build": "{BUILD}",
-            "project": "{PROJECT}",
-            "version": "{VERSION}"
+            "build": {
+                "id": 12345,
+                // ...
+            },
+            "project": {
+                "id": 2592,
+                "slug": "pip",
+                // ...
+            },
+            "version": {
+                "id": 2746129,
+                "slug": "19.0.2",
+                // ...
+            }
         }
 
     :statuscode 202: the build was triggered
@@ -962,7 +1014,11 @@ Subproject details
 
         {
             "alias": "subproject-alias",
-            "child": ["PROJECT"],
+            "child": {
+                "id": 2592,
+                "slug": "pip",
+                // ...
+            },
             "_links": {
                 "parent": "/api/v3/projects/pip/"
             }
@@ -1174,9 +1230,21 @@ Translations listing
                     }
                 ],
                 "active_versions": {
-                    "stable": "{VERSION}",
-                    "latest": "{VERSION}",
-                    "19.0.2": "{VERSION}"
+                    "stable": {
+                        "id": 911258,
+                        "slug": "stable",
+                        // ...
+                    },
+                    "latest": {
+                        "id": 152267,
+                        "slug": "latest",
+                        // ...
+                    },
+                    "19.0.2": {
+                        "id": 2746129,
+                        "slug": "19.0.2",
+                        // ...
+                    }
                 },
                 "_links": {
                     "_self": "/api/v3/projects/pip/",
@@ -1281,7 +1349,13 @@ Redirects listing
             "count": 25,
             "next": "/api/v3/projects/pip/redirects/?limit=10&offset=10",
             "previous": null,
-            "results": ["REDIRECT"]
+            "results": [
+                {
+                    "pk": 340392,
+                    "type": "page",
+                    // ...
+                }
+            ]
         }
 
 Redirect create
@@ -1519,7 +1593,13 @@ Environment variables listing
             "count": 15,
             "next": "/api/v3/projects/pip/environmentvariables/?limit=10&offset=10",
             "previous": null,
-            "results": ["ENVIRONMENTVARIABLE"]
+            "results": [
+                {
+                    "pk": 15,
+                    "name": "TOKEN",
+                    // ...
+                }
+            ]
         }
 
 Environment variable create
