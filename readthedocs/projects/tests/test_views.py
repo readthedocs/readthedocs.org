@@ -4,11 +4,13 @@ from unittest import mock
 from allauth.account.models import EmailAddress
 from django.contrib.auth.models import User
 from django.contrib.messages import get_messages
+from django.http import HttpResponse
 from django.test import TestCase, override_settings
 from django.urls import reverse
 from django_dynamic_fixture import get
 
 from readthedocs.analytics.models import PageView
+from readthedocs.builds.models import Build
 from readthedocs.integrations.models import Integration
 from readthedocs.invitations.models import Invitation
 from readthedocs.oauth.constants import GITHUB_APP
@@ -20,6 +22,7 @@ from readthedocs.projects.constants import (
     PUBLIC,
 )
 from readthedocs.projects.models import Project
+from readthedocs.projects.views.private import ProjectSettingsOverview
 
 
 @override_settings(RTD_ALLOW_ORGANIZATIONS=False)
@@ -489,6 +492,97 @@ class TestGitCheckoutCommandField(TestCase):
         initial = resp.context["form"].initial["git_checkout_command"]
         expected_json = "\n".join(commands)
         self.assertEqual(initial, expected_json)
+
+
+@mock.patch.object(ProjectSettingsOverview, "render_to_response", return_value=HttpResponse())
+class TestProjectSettingsOverview(TestCase):
+    def setUp(self):
+        self.user = get(User)
+        self.project = get(
+            Project,
+            slug="project",
+            users=[self.user],
+            repo="https://example.com/user/repo",
+            remote_repository=None,
+            is_direct_upload=False,
+            external_builds_enabled=False,
+            show_build_overview_in_comment=True,
+        )
+        self.url = reverse("projects_overview_settings", args=[self.project.slug])
+
+    def _get_context(self, render_to_response):
+        self.client.force_login(self.user)
+        resp = self.client.get(self.url)
+        assert resp.status_code == 200
+        return render_to_response.call_args.args[0]
+
+    def test_admin(self, render_to_response):
+        context = self._get_context(render_to_response)
+        assert context["project"] == self.project
+        assert context["allow_private_repos"] is False
+        assert context["custom_domains_enabled"]
+        assert context["max_concurrent_builds"] == Project.objects.max_concurrent_builds(self.project)
+
+    def test_setup_steps_new_project(self, render_to_response):
+        context = self._get_context(render_to_response)
+        assert context["setup_steps"] == {"repository": False, "build": False}
+        assert context["show_setup_checklist"]
+
+    def test_dismiss_setup_checklist(self, render_to_response):
+        self.client.force_login(self.user)
+        resp = self.client.post(self.url)
+        assert resp.status_code == 302
+        assert resp["location"] == self.url
+        self.project.refresh_from_db()
+        assert self.project.setup_checklist_dismissed
+
+        context = self._get_context(render_to_response)
+        assert not context["show_setup_checklist"]
+
+    def test_setup_steps_github_app_project(self, render_to_response):
+        installation = get(GitHubAppInstallation, installation_id=1, target_id=1)
+        self.project.remote_repository = get(
+            RemoteRepository,
+            vcs_provider=GITHUB_APP,
+            github_app_installation=installation,
+            clone_url="https://github.com/user/repo",
+        )
+        self.project.repo = "https://github.com/user/repo"
+        self.project.external_builds_enabled = True
+        self.project.save()
+        get(Build, project=self.project, version=self.project.versions.first(), success=True)
+
+        context = self._get_context(render_to_response)
+        assert context["setup_steps"] == {
+            "repository": True,
+            "build": True,
+            "pull_request_builds": True,
+            "pull_request_comments": True,
+        }
+        assert not context["show_setup_checklist"]
+
+    def test_setup_steps_legacy_github_project(self, render_to_response):
+        self.project.repo = "https://github.com/user/repo"
+        self.project.save()
+        context = self._get_context(render_to_response)
+        assert context["setup_steps"] == {
+            "repository": False,
+            "build": False,
+            "pull_request_builds": False,
+            "pull_request_comments": False,
+        }
+
+    def test_setup_steps_direct_upload_project(self, render_to_response):
+        self.project.is_direct_upload = True
+        self.project.repo = ""
+        self.project.save()
+        context = self._get_context(render_to_response)
+        assert context["setup_steps"] == {"token": False, "upload": True}
+
+    def test_not_admin(self, render_to_response):
+        self.client.force_login(get(User))
+        resp = self.client.get(self.url)
+        assert resp.status_code == 404
 
 
 class TestProjectDetailView(TestCase):
