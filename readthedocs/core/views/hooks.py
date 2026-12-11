@@ -11,6 +11,7 @@ from readthedocs.api.v2.models import BuildAPIKey
 from readthedocs.builds.constants import EXTERNAL
 from readthedocs.builds.constants import EXTERNAL_VERSION_STATE_CLOSED
 from readthedocs.builds.constants import EXTERNAL_VERSION_STATE_OPEN
+from readthedocs.builds.ec2 import get_build_isolated_queue
 from readthedocs.core.utils import build_isolated_environment
 from readthedocs.core.utils import trigger_build
 from readthedocs.projects.models import Feature
@@ -148,7 +149,7 @@ def trigger_sync_versions(project):
 
 
 def _trigger_sync_versions_isolated(project):
-    """Dispatch the version sync to the build-isolated fleet."""
+    """Dispatch the version sync to the build-isolated fleet of the project's ``build_queue``."""
     cache_key = f"rtd-sync-repository-isolated:{project.slug}"
     if not cache.add(cache_key, True, 60):
         # A sync for this project was dispatched moments ago so
@@ -164,7 +165,7 @@ def _trigger_sync_versions_isolated(project):
             "build_api_key": build_api_key,
             "environment": build_isolated_environment(),
         },
-        queue=settings.RTD_BUILD_ISOLATED_QUEUE,
+        queue=get_build_isolated_queue(project.build_queue),
     )
 
 
