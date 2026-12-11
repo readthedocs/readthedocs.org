@@ -537,14 +537,19 @@ class TestPostBuildOverview(TestCase):
         post_build_overview(build_pk=self.current_version_build.pk)
         expected_comment = dedent(
             f"""
-            📖 3 files changed · 1 added · 1 modified · 1 deleted
+            3 files changed · <code>+</code> 1 added · <code>±</code> 1 modified · <code>-</code> 1 deleted
 
-            - `+` [`changes.html`](http://my-project--1.readthedocs.build/en/1/changes.html)
-            - `±` [`index.html`](http://my-project--1.readthedocs.build/en/1/index.html)
-            - `-` `deleteme.html` · [add redirect](https://readthedocs.org/dashboard/my-project/redirects/create/?redirect_type=page&from_url=/deleteme.html)
+            `+` **Added**
+            - [`changes.html`](http://my-project--1.readthedocs.build/en/1/changes.html)
+
+            `±` **Modified**
+            - [`index.html`](http://my-project--1.readthedocs.build/en/1/index.html)
+
+            `-` **Deleted**
+            - `deleteme.html` · [add redirect](https://readthedocs.org/dashboard/my-project/redirects/create/?redirect_type=page&from_url=/deleteme.html)
 
             ---
-            [Preview](http://my-project--1.readthedocs.build/en/1/) · [build overview](https://readthedocs.org/projects/my-project/builds/{self.current_version_build.id}/) · My project · built Sept. 17, 2026, 8:53 a.m. UTC
+            [🔍 Preview](http://my-project--1.readthedocs.build/en/1/) · [build overview](https://readthedocs.org/projects/my-project/builds/{self.current_version_build.id}/) · My project · built Sept. 17, 2026, 8:53 a.m. UTC
             """
         )
         post_comment.assert_called_once_with(
@@ -580,23 +585,28 @@ class TestPostBuildOverview(TestCase):
         expected_comment = dedent(
             f"""
             <details>
-            <summary>📖 11 files changed · 1 added · 9 modified · 1 deleted</summary>
+            <summary>11 files changed · <code>+</code> 1 added · <code>±</code> 9 modified · <code>-</code> 1 deleted</summary>
 
-            - `+` [`changes.html`](http://my-project--1.readthedocs.build/en/1/changes.html)
-            - `±` [`eight.html`](http://my-project--1.readthedocs.build/en/1/eight.html)
-            - `±` [`five.html`](http://my-project--1.readthedocs.build/en/1/five.html)
-            - `±` [`four.html`](http://my-project--1.readthedocs.build/en/1/four.html)
-            - `±` [`index.html`](http://my-project--1.readthedocs.build/en/1/index.html)
-            - `±` [`one.html`](http://my-project--1.readthedocs.build/en/1/one.html)
-            - `±` [`seven.html`](http://my-project--1.readthedocs.build/en/1/seven.html)
-            - `±` [`six.html`](http://my-project--1.readthedocs.build/en/1/six.html)
-            - `±` [`three.html`](http://my-project--1.readthedocs.build/en/1/three.html)
-            - `±` [`two.html`](http://my-project--1.readthedocs.build/en/1/two.html)
-            - `-` `deleteme.html` · [add redirect](https://readthedocs.org/dashboard/my-project/redirects/create/?redirect_type=page&from_url=/deleteme.html)
+            `+` **Added**
+            - [`changes.html`](http://my-project--1.readthedocs.build/en/1/changes.html)
+
+            `±` **Modified**
+            - [`eight.html`](http://my-project--1.readthedocs.build/en/1/eight.html)
+            - [`five.html`](http://my-project--1.readthedocs.build/en/1/five.html)
+            - [`four.html`](http://my-project--1.readthedocs.build/en/1/four.html)
+            - [`index.html`](http://my-project--1.readthedocs.build/en/1/index.html)
+            - [`one.html`](http://my-project--1.readthedocs.build/en/1/one.html)
+            - [`seven.html`](http://my-project--1.readthedocs.build/en/1/seven.html)
+            - [`six.html`](http://my-project--1.readthedocs.build/en/1/six.html)
+            - [`three.html`](http://my-project--1.readthedocs.build/en/1/three.html)
+            - [`two.html`](http://my-project--1.readthedocs.build/en/1/two.html)
+
+            `-` **Deleted**
+            - `deleteme.html` · [add redirect](https://readthedocs.org/dashboard/my-project/redirects/create/?redirect_type=page&from_url=/deleteme.html)
             </details>
 
             ---
-            [Preview](http://my-project--1.readthedocs.build/en/1/) · [build overview](https://readthedocs.org/projects/my-project/builds/{self.current_version_build.id}/) · My project · built Sept. 17, 2026, 8:53 a.m. UTC
+            [🔍 Preview](http://my-project--1.readthedocs.build/en/1/) · [build overview](https://readthedocs.org/projects/my-project/builds/{self.current_version_build.id}/) · My project · built Sept. 17, 2026, 8:53 a.m. UTC
             """
         )
 
@@ -638,10 +648,10 @@ class TestPostBuildOverview(TestCase):
         post_build_overview(build_pk=self.current_version_build.pk)
         expected_comment = dedent(
             f"""
-            📖 No files changed
+            No files changed
 
             ---
-            [Preview](http://my-project--1.readthedocs.build/en/1/) · [build overview](https://readthedocs.org/projects/my-project/builds/{self.current_version_build.id}/) · My project · built Sept. 17, 2026, 8:53 a.m. UTC
+            [🔍 Preview](http://my-project--1.readthedocs.build/en/1/) · [build overview](https://readthedocs.org/projects/my-project/builds/{self.current_version_build.id}/) · My project · built Sept. 17, 2026, 8:53 a.m. UTC
             """
         )
 
@@ -679,23 +689,24 @@ class TestPostBuildOverview(TestCase):
         expected_comment = dedent(
             f"""
             <details>
-            <summary>📖 12 files modified</summary>
+            <summary>12 files modified</summary>
 
-            - `±` [`page-01.html`](http://my-project--1.readthedocs.build/en/1/page-01.html)
-            - `±` [`page-02.html`](http://my-project--1.readthedocs.build/en/1/page-02.html)
-            - `±` [`page-03.html`](http://my-project--1.readthedocs.build/en/1/page-03.html)
-            - `±` [`page-04.html`](http://my-project--1.readthedocs.build/en/1/page-04.html)
-            - `±` [`page-05.html`](http://my-project--1.readthedocs.build/en/1/page-05.html)
-            - `±` [`page-06.html`](http://my-project--1.readthedocs.build/en/1/page-06.html)
-            - `±` [`page-07.html`](http://my-project--1.readthedocs.build/en/1/page-07.html)
-            - `±` [`page-08.html`](http://my-project--1.readthedocs.build/en/1/page-08.html)
-            - `±` [`page-09.html`](http://my-project--1.readthedocs.build/en/1/page-09.html)
-            - `±` [`page-10.html`](http://my-project--1.readthedocs.build/en/1/page-10.html)
-            - *and 2 more modified*
+            `±` **Modified**
+            - [`page-01.html`](http://my-project--1.readthedocs.build/en/1/page-01.html)
+            - [`page-02.html`](http://my-project--1.readthedocs.build/en/1/page-02.html)
+            - [`page-03.html`](http://my-project--1.readthedocs.build/en/1/page-03.html)
+            - [`page-04.html`](http://my-project--1.readthedocs.build/en/1/page-04.html)
+            - [`page-05.html`](http://my-project--1.readthedocs.build/en/1/page-05.html)
+            - [`page-06.html`](http://my-project--1.readthedocs.build/en/1/page-06.html)
+            - [`page-07.html`](http://my-project--1.readthedocs.build/en/1/page-07.html)
+            - [`page-08.html`](http://my-project--1.readthedocs.build/en/1/page-08.html)
+            - [`page-09.html`](http://my-project--1.readthedocs.build/en/1/page-09.html)
+            - [`page-10.html`](http://my-project--1.readthedocs.build/en/1/page-10.html)
+            - *and 2 more...*
             </details>
 
             ---
-            [Preview](http://my-project--1.readthedocs.build/en/1/) · [build overview](https://readthedocs.org/projects/my-project/builds/{self.current_version_build.id}/) · My project · built Sept. 17, 2026, 8:53 a.m. UTC
+            [🔍 Preview](http://my-project--1.readthedocs.build/en/1/) · [build overview](https://readthedocs.org/projects/my-project/builds/{self.current_version_build.id}/) · My project · built Sept. 17, 2026, 8:53 a.m. UTC
             """
         )
         post_comment.assert_called_once_with(
@@ -722,13 +733,14 @@ class TestPostBuildOverview(TestCase):
         post_build_overview(build_pk=self.current_version_build.pk)
         expected_comment = dedent(
             f"""
-            📖 2 files deleted
+            2 files deleted
 
-            - `-` `legacy/old.html` · [add redirect](https://readthedocs.org/dashboard/my-project/redirects/create/?redirect_type=page&from_url=/legacy/old.html)
-            - `-` `legacy/older.html` · [add redirect](https://readthedocs.org/dashboard/my-project/redirects/create/?redirect_type=page&from_url=/legacy/older.html)
+            `-` **Deleted**
+            - `legacy/old.html` · [add redirect](https://readthedocs.org/dashboard/my-project/redirects/create/?redirect_type=page&from_url=/legacy/old.html)
+            - `legacy/older.html` · [add redirect](https://readthedocs.org/dashboard/my-project/redirects/create/?redirect_type=page&from_url=/legacy/older.html)
 
             ---
-            [Preview](http://my-project--1.readthedocs.build/en/1/) · [build overview](https://readthedocs.org/projects/my-project/builds/{self.current_version_build.id}/) · My project · built Sept. 17, 2026, 8:53 a.m. UTC
+            [🔍 Preview](http://my-project--1.readthedocs.build/en/1/) · [build overview](https://readthedocs.org/projects/my-project/builds/{self.current_version_build.id}/) · My project · built Sept. 17, 2026, 8:53 a.m. UTC
             """
         )
         post_comment.assert_called_once_with(
