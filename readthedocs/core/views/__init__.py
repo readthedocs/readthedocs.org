@@ -128,6 +128,8 @@ class ErrorView(TemplateView):
             template_names.append(template_name.rstrip("/"))
         if (status_code := self.get_status_code()) is not None:
             template_names.append(str(status_code))
+            # Generic fallback, e.g. ``4xx.html``.
+            template_names.append(f"{int(status_code) // 100}xx")
         return [f"{self.base_path}/{file}.html" for file in template_names]
 
     def get_context_data(self, **kwargs):
