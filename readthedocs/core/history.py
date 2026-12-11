@@ -6,7 +6,6 @@ from django.db import models
 from django.utils.translation import gettext_lazy as _
 from simple_history.admin import SimpleHistoryAdmin
 from simple_history.models import HistoricalRecords
-from simple_history.utils import update_change_reason
 
 
 log = structlog.get_logger(__name__)
@@ -35,24 +34,19 @@ def set_change_reason(instance, reason, user=None):
 
 def safe_update_change_reason(instance, reason):
     """
-    Wrapper around update_change_reason to catch exceptions.
+    Set the change reason on the latest historical record of the instance.
 
-    .. warning::
+    Call this right after saving the instance.
+    django-simple-history's ``update_change_reason`` looks up the record
+    by matching every field, which never matches a ``JSONField`` set to ``None``.
 
-       The implementation of django-simple-history's `update_change_reason`
-       is very brittle, as it queries for a previous historical record
-       that matches the attributes of the instance to update the ``change_reason``,
-       which could end up updating the wrong record, or not finding it.
-
-       If you already have control over the object, use `set_change_reason`
-       before updating/deleting the object instead.
-       That's more safe, since the attribute is passed to the signal
-       and used at the creation time of the record.
-
-        https://django-simple-history.readthedocs.io/en/latest/historical_model.html#change-reason  # noqa
+    If you already have control over the object, use `set_change_reason`
+    before updating/deleting the object instead.
     """
     try:
-        update_change_reason(instance=instance, reason=reason)
+        record = instance.history.latest()
+        record.history_change_reason = reason
+        record.save()
     except Exception:
         log.exception(
             "An error occurred while updating the change reason of the instance.",
