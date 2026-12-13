@@ -9,6 +9,7 @@ from django.utils.translation import gettext as _
 from rest_flex_fields import FlexFieldsModelSerializer
 from rest_flex_fields.serializers import FlexFieldsSerializerMixin
 from rest_framework import serializers
+from rest_framework.settings import api_settings
 from taggit.serializers import TaggitSerializer
 from taggit.serializers import TagListSerializerField
 
@@ -32,6 +33,7 @@ from readthedocs.organizations.models import Organization
 from readthedocs.organizations.models import Team
 from readthedocs.projects.constants import LANGUAGES
 from readthedocs.projects.constants import PROGRAMMING_LANGUAGES
+from readthedocs.projects.forms import TranslationForm
 from readthedocs.projects.models import EnvironmentVariable
 from readthedocs.projects.models import Project
 from readthedocs.projects.models import ProjectRelationship
@@ -1073,6 +1075,35 @@ class SubprojectSerializer(serializers.ModelSerializer):
             "alias",
             "_links",
         ]
+
+
+class TranslationCreateSerializer(serializers.Serializer):
+    """
+    Serializer used to define a Project as a translation of another Project.
+
+    Validation is delegated to the dashboard's ``TranslationForm``,
+    so both places accept and reject the same projects.
+    """
+
+    project = serializers.SlugField()
+
+    def validate(self, data):
+        self.form = TranslationForm(
+            data=data,
+            parent=self.context["parent"],
+            user=self.context["request"].user,
+        )
+        if not self.form.is_valid():
+            errors = dict(self.form.errors)
+            non_field_errors = errors.pop("__all__", None)
+            if non_field_errors:
+                errors[api_settings.NON_FIELD_ERRORS_KEY] = non_field_errors
+            raise serializers.ValidationError(errors)
+        return data
+
+    def create(self, validated_data):
+        self.form.save()
+        return self.form.translation
 
 
 class SubprojectDestroySerializer(serializers.ModelSerializer):
