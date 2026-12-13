@@ -12,6 +12,9 @@ from django.utils.deconstruct import deconstructible
 from django.utils.html import format_html
 from django.utils.translation import gettext_lazy as _
 
+from readthedocs.builds.constants import CUSTOM_MATCH
+from readthedocs.builds.constants import UNKNOWN
+from readthedocs.builds.constants import VERSION_TYPES
 from readthedocs.projects.constants import LANGUAGES
 
 
@@ -257,3 +260,44 @@ def validate_subproject_alias(parent_project, alias, error_class=ValidationError
         raise error_class(
             _("Aliases can't contain slashes."),
         )
+
+
+# Automation rules validation, shared by the dashboard form and API v3.
+# Each function takes already-parsed Python values and returns the normalized value.
+
+# Version types a rule can apply to.
+AUTOMATION_RULE_VERSION_TYPES = [(value, name) for value, name in VERSION_TYPES if value != UNKNOWN]
+
+AUTOMATION_RULE_MATCH_REQUIRED_MESSAGE = _(
+    "You should use either a predefined match or a custom match."
+)
+
+
+def validate_automation_rule_version_types(version_types):
+    if not version_types:
+        raise ValidationError(_("At least one version type must be selected."))
+    return version_types
+
+
+def validate_automation_rule_regex(value):
+    """Check that ``value`` is a valid Python regex, empty values are normalized to ``None``."""
+    if not value:
+        return None
+    try:
+        re.compile(value)
+    except Exception:
+        raise ValidationError(_("Invalid Python regular expression."))
+    return value
+
+
+def validate_automation_rule_version_match_pattern(version_predefined_match_pattern, value):
+    """Check that a custom pattern is given when the custom match is used."""
+    if version_predefined_match_pattern == CUSTOM_MATCH and not value:
+        raise ValidationError(AUTOMATION_RULE_MATCH_REQUIRED_MESSAGE)
+    return validate_automation_rule_regex(value)
+
+
+def clean_automation_rule_files_match_pattern(patterns):
+    """Strip each file pattern and drop the empty ones, an empty list is normalized to ``None``."""
+    patterns = [pattern.strip() for pattern in patterns or [] if pattern.strip()]
+    return patterns or None
