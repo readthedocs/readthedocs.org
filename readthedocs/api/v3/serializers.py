@@ -993,21 +993,27 @@ class SubprojectCreateSerializer(FlexFieldsModelSerializer):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.parent_project = self.context["parent"]
-        user = self.context["request"].user
-        self.fields["child"].queryset = self.parent_project.get_subproject_candidates(user)
-        # Give users a better error message.
-        self.fields["child"].error_messages["does_not_exist"] = _(
-            "Project with {slug_name}={value} is not valid as subproject"
-        )
+        if "child" in self.fields:
+            user = self.context["request"].user
+            self.fields["child"].queryset = self.parent_project.get_subproject_candidates(user)
+            # Give users a better error message.
+            self.fields["child"].error_messages["does_not_exist"] = _(
+                "Project with {slug_name}={value} is not valid as subproject"
+            )
 
     def validate(self, data):
         self.parent_project.is_valid_as_superproject(serializers.ValidationError)
 
         # Alias is optional, it defaults to the child's slug when not given.
-        alias = data.get("alias") or data["child"].slug
+        # On an update without an alias, the current alias is kept.
+        child = data["child"] if "child" in data else self.instance.child
+        current_alias = self.instance.alias if self.instance else None
+        alias = data.get("alias", current_alias) or child.slug
 
-        # Check there is not a subproject with this alias already
+        # Check there is not another subproject with this alias already
         subproject = self.parent_project.subprojects.filter(alias=alias)
+        if self.instance:
+            subproject = subproject.exclude(pk=self.instance.pk)
         if subproject.exists():
             raise serializers.ValidationError(
                 {"alias": _("A subproject with this alias already exists")},
@@ -1021,6 +1027,17 @@ class SubprojectCreateSerializer(FlexFieldsModelSerializer):
 
         data["alias"] = alias
         return data
+
+
+class SubprojectUpdateSerializer(SubprojectCreateSerializer):
+    """
+    Serializer used to update a subproject relationship.
+
+    Like the dashboard, only the alias can be changed, the child is fixed.
+    """
+
+    class Meta(SubprojectCreateSerializer.Meta):
+        fields = ["alias"]
 
 
 class SubprojectLinksSerializer(BaseLinksSerializer):

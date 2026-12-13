@@ -80,6 +80,7 @@ from .serializers import RemoteRepositorySerializer
 from .serializers import SubprojectCreateSerializer
 from .serializers import SubprojectDestroySerializer
 from .serializers import SubprojectSerializer
+from .serializers import SubprojectUpdateSerializer
 from .serializers import TeamSerializer
 from .serializers import UserSerializer
 from .serializers import VersionSerializer
@@ -275,6 +276,7 @@ class SubprojectRelationshipViewSet(
     ProjectQuerySetMixin,
     FlexFieldsMixin,
     CreateModelMixin,
+    UpdateModelMixin,
     DestroyModelMixin,
     ReadOnlyModelViewSet,
 ):
@@ -299,6 +301,9 @@ class SubprojectRelationshipViewSet(
         if self.action == "create":
             return SubprojectCreateSerializer
 
+        if self.action in ("update", "partial_update"):
+            return SubprojectUpdateSerializer
+
         if self.action == "destroy":
             return SubprojectDestroySerializer
 
@@ -321,6 +326,17 @@ class SubprojectRelationshipViewSet(
         serializer = SubprojectSerializer(instance=serializer.instance)
 
         return Response(serializer.data, status=status.HTTP_201_CREATED, headers=headers)
+
+    def update(self, request, *args, **kwargs):
+        """Update a subproject relationship (only its alias can be changed)."""
+        partial = kwargs.pop("partial", False)
+        serializer = self.get_serializer(self.get_object(), data=request.data, partial=partial)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+
+        # Render the full subproject, its URL changes along with the alias.
+        serializer = SubprojectSerializer(instance=serializer.instance)
+        return Response(serializer.data)
 
 
 class TranslationRelationshipViewSet(
