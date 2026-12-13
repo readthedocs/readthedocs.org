@@ -40,3 +40,37 @@ def test_repository_path_validator():
     validators.validate_build_config_file("this_is_okay/.readthedocs.yaml")
     validators.validate_build_config_file("this-is-okay/.readthedocs.yaml")
     validators.validate_build_config_file(".readthedocs.yaml")
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "https://example.com/custom.js",
+        "http://example.com/static/custom.js?v=1",
+        "/_static/custom.js",
+        "_static/custom.js",
+        "../custom.js",
+    ],
+)
+def test_customscript_src_validator_valid(value):
+    validators.validate_customscript_src(value)
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "javascript:alert(1)",
+        "JavaScript:alert(1)",
+        "java\tscript:alert(1)",
+        " javascript:alert(1)",
+        "data:text/javascript,alert(1)",
+        "ftp://example.com/custom.js",
+        "file:///etc/passwd",
+        "//example.com/custom.js",
+        "/\\example.com/custom.js",
+        "https://",
+    ],
+)
+def test_customscript_src_validator_invalid(value):
+    with pytest.raises(ValidationError):
+        validators.validate_customscript_src(value)
