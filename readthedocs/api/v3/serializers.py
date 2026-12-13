@@ -12,6 +12,7 @@ from rest_framework import serializers
 from taggit.serializers import TaggitSerializer
 from taggit.serializers import TagListSerializerField
 
+from readthedocs.builds.constants import INTERNAL
 from readthedocs.builds.constants import LATEST
 from readthedocs.builds.constants import STABLE
 from readthedocs.builds.models import Build
@@ -30,8 +31,10 @@ from readthedocs.oauth.models import RemoteOrganization
 from readthedocs.oauth.models import RemoteRepository
 from readthedocs.organizations.models import Organization
 from readthedocs.organizations.models import Team
+from readthedocs.projects.constants import ADDONS_FLYOUT_SORTING_CUSTOM_PATTERN
 from readthedocs.projects.constants import LANGUAGES
 from readthedocs.projects.constants import PROGRAMMING_LANGUAGES
+from readthedocs.projects.models import AddonsConfig
 from readthedocs.projects.models import EnvironmentVariable
 from readthedocs.projects.models import Project
 from readthedocs.projects.models import ProjectRelationship
@@ -579,6 +582,7 @@ class RepositorySerializer(serializers.ModelSerializer):
 class ProjectLinksSerializer(BaseLinksSerializer):
     _self = serializers.SerializerMethodField()
 
+    addons = serializers.SerializerMethodField()
     versions = serializers.SerializerMethodField()
     builds = serializers.SerializerMethodField()
     environmentvariables = serializers.SerializerMethodField()
@@ -591,6 +595,15 @@ class ProjectLinksSerializer(BaseLinksSerializer):
 
     def get__self(self, obj):
         path = reverse("projects-detail", kwargs={"project_slug": obj.slug})
+        return self._absolute_url(path)
+
+    def get_addons(self, obj):
+        path = reverse(
+            "projects-addons",
+            kwargs={
+                "project_slug": obj.slug,
+            },
+        )
         return self._absolute_url(path)
 
     def get_versions(self, obj):
@@ -817,6 +830,113 @@ class ProjectUpdateSerializerBase(TaggitSerializer, serializers.ModelSerializer)
 
 class ProjectUpdateSerializer(SettingsOverrideObject):
     _default_class = ProjectUpdateSerializerBase
+
+
+class AddonsConfigLinksSerializer(BaseLinksSerializer):
+    _self = serializers.SerializerMethodField()
+    project = serializers.SerializerMethodField()
+
+    def get__self(self, obj):
+        path = reverse("projects-addons", kwargs={"project_slug": obj.project.slug})
+        return self._absolute_url(path)
+
+    def get_project(self, obj):
+        path = reverse("projects-detail", kwargs={"project_slug": obj.project.slug})
+        return self._absolute_url(path)
+
+
+class AddonsConfigSerializer(serializers.ModelSerializer):
+    """
+    Addons settings of a project.
+
+    Exposes the same fields as the dashboard form (``AddonsConfigForm``),
+    with the same validation.
+    """
+
+    project = serializers.SlugRelatedField(slug_field="slug", read_only=True)
+    options_base_version = serializers.SlugRelatedField(
+        slug_field="slug",
+        queryset=Version.objects.none(),
+        allow_null=True,
+        required=False,
+    )
+    filetreediff_ignored_files = serializers.ListField(
+        child=serializers.CharField(allow_blank=True, trim_whitespace=False),
+        allow_null=True,
+        required=False,
+    )
+    _links = AddonsConfigLinksSerializer(source="*", read_only=True)
+
+    class Meta:
+        model = AddonsConfig
+        fields = [
+            "project",
+            "created",
+            "modified",
+            "enabled",
+            "options_root_selector",
+            "options_base_version",
+            "analytics_enabled",
+            "customscript_enabled",
+            "customscript_src",
+            "doc_diff_enabled",
+            "filetreediff_enabled",
+            "filetreediff_ignored_files",
+            "flyout_enabled",
+            "flyout_sorting",
+            "flyout_sorting_latest_stable_at_beginning",
+            "flyout_sorting_custom_pattern",
+            "flyout_position",
+            "hotkeys_enabled",
+            "search_enabled",
+            "search_show_subprojects_filter",
+            "linkpreviews_enabled",
+            "linkpreviews_selector",
+            "notifications_enabled",
+            "notifications_show_on_latest",
+            "notifications_show_on_non_stable",
+            "notifications_show_on_external",
+            "_links",
+        ]
+        read_only_fields = ["created", "modified"]
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+
+        # Addons can only be disabled completely on Read the Docs Business.
+        if not settings.RTD_ALLOW_ORGANIZATIONS:
+            self.fields["enabled"].read_only = True
+
+        # Only internal versions of this project can be used as the diff baseline.
+        if self.instance:
+            self.fields["options_base_version"].queryset = self.instance.project.versions(
+                manager=INTERNAL
+            )
+
+    def validate_filetreediff_ignored_files(self, value):
+        """Normalize paths like the dashboard form does: strip spaces and leading ``/``."""
+        result = []
+        for line in value or []:
+            normalized = line.strip().lstrip("/")
+            if normalized:
+                result.append(normalized)
+        return result
+
+    def validate(self, attrs):
+        flyout_sorting = attrs.get("flyout_sorting", getattr(self.instance, "flyout_sorting", None))
+        custom_pattern = attrs.get(
+            "flyout_sorting_custom_pattern",
+            getattr(self.instance, "flyout_sorting_custom_pattern", None),
+        )
+        if flyout_sorting == ADDONS_FLYOUT_SORTING_CUSTOM_PATTERN and not custom_pattern:
+            raise serializers.ValidationError(
+                {
+                    "flyout_sorting_custom_pattern": _(
+                        "The flyout sorting custom pattern is required when selecting a custom pattern."
+                    ),
+                }
+            )
+        return attrs
 
 
 class ProjectPermissionSerializer(serializers.Serializer):

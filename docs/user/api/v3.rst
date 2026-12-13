@@ -188,6 +188,7 @@ Projects list
                 },
                 "_links": {
                     "_self": "/api/v3/projects/pip/",
+                    "addons": "/api/v3/projects/pip/addons/",
                     "versions": "/api/v3/projects/pip/versions/",
                     "builds": "/api/v3/projects/pip/builds/",
                     "subprojects": "/api/v3/projects/pip/subprojects/",
@@ -299,6 +300,7 @@ Project details
             "readthedocs_yaml_path": null,
             "_links": {
                 "_self": "/api/v3/projects/pip/",
+                "addons": "/api/v3/projects/pip/addons/",
                 "versions": "/api/v3/projects/pip/versions/",
                 "builds": "/api/v3/projects/pip/builds/",
                 "subprojects": "/api/v3/projects/pip/subprojects/",
@@ -1180,6 +1182,7 @@ Translations listing
                 },
                 "_links": {
                     "_self": "/api/v3/projects/pip/",
+                    "addons": "/api/v3/projects/pip/addons/",
                     "versions": "/api/v3/projects/pip/versions/",
                     "builds": "/api/v3/projects/pip/builds/",
                     "subprojects": "/api/v3/projects/pip/subprojects/",
@@ -1607,6 +1610,140 @@ Environment variable delete
     :statuscode 204: Environment variable deleted successfully
 
 
+Addons
+~~~~~~
+
+Addons add features like the flyout menu, search, and notifications to your hosted documentation.
+These endpoints let project admins read and change the same settings available in the dashboard.
+See :doc:`/addons` for more information.
+
+Addons details
+++++++++++++++
+
+.. http:get:: /api/v3/projects/(string:project_slug)/addons/
+
+    Retrieve the addons settings of a project.
+
+    **Example request**:
+
+    .. tabs::
+
+        .. code-tab:: bash
+
+            $ curl -H "Authorization: Token <token>" https://app.readthedocs.org/api/v3/projects/pip/addons/
+
+        .. code-tab:: python
+
+            import requests
+            URL = 'https://app.readthedocs.org/api/v3/projects/pip/addons/'
+            TOKEN = '<token>'
+            HEADERS = {'Authorization': f'token {TOKEN}'}
+            response = requests.get(URL, headers=HEADERS)
+            print(response.json())
+
+    **Example response**:
+
+    .. sourcecode:: json
+
+        {
+            "_links": {
+                "_self": "https://app.readthedocs.org/api/v3/projects/pip/addons/",
+                "project": "https://app.readthedocs.org/api/v3/projects/pip/"
+            },
+            "analytics_enabled": false,
+            "created": "2019-04-29T10:00:00Z",
+            "customscript_enabled": false,
+            "customscript_src": null,
+            "doc_diff_enabled": true,
+            "enabled": true,
+            "filetreediff_enabled": true,
+            "filetreediff_ignored_files": ["changelog.html", "tags/*"],
+            "flyout_enabled": true,
+            "flyout_position": null,
+            "flyout_sorting": "semver-readthedocs-compatible",
+            "flyout_sorting_custom_pattern": null,
+            "flyout_sorting_latest_stable_at_beginning": true,
+            "hotkeys_enabled": true,
+            "linkpreviews_enabled": false,
+            "linkpreviews_selector": null,
+            "modified": "2019-04-29T12:00:00Z",
+            "notifications_enabled": true,
+            "notifications_show_on_external": false,
+            "notifications_show_on_latest": true,
+            "notifications_show_on_non_stable": true,
+            "options_base_version": "latest",
+            "options_root_selector": null,
+            "project": "pip",
+            "search_enabled": true,
+            "search_show_subprojects_filter": true
+        }
+
+    :requestheader Authorization: token to authenticate.
+
+    :statuscode 200: Success
+    :statuscode 403: You aren't an admin of the project
+
+Addons update
++++++++++++++
+
+.. http:patch:: /api/v3/projects/(string:project_slug)/addons/
+
+    Update the addons settings of a project.
+    Only the fields included in the request are changed.
+    Use ``PUT`` instead to send all the fields at once.
+
+    **Example request**:
+
+    .. tabs::
+
+        .. code-tab:: bash
+
+            $ curl \
+              -X PATCH \
+              -H "Authorization: Token <token>" https://app.readthedocs.org/api/v3/projects/pip/addons/ \
+              -H "Content-Type: application/json" \
+              -d @body.json
+
+        .. code-tab:: python
+
+            import requests
+            import json
+            URL = 'https://app.readthedocs.org/api/v3/projects/pip/addons/'
+            TOKEN = '<token>'
+            HEADERS = {'Authorization': f'token {TOKEN}'}
+            data = json.load(open('body.json', 'rb'))
+            response = requests.patch(
+                URL,
+                json=data,
+                headers=HEADERS,
+            )
+
+    The content of ``body.json`` is like,
+
+    .. sourcecode:: json
+
+        {
+            "flyout_sorting": "custom-pattern",
+            "flyout_sorting_custom_pattern": "YYYY.0M",
+            "options_base_version": "stable",
+            "filetreediff_ignored_files": ["changelog.html", "tags/*"]
+        }
+
+    ``options_base_version`` takes the slug of one of the project's versions, or ``null`` to use the default (``latest``).
+    ``flyout_sorting_custom_pattern`` is required when ``flyout_sorting`` is ``custom-pattern``.
+
+    .. note::
+
+       Disabling all addons with ``enabled`` is only available in :doc:`Read the Docs Business </commercial/index>`.
+       On Read the Docs Community, ``enabled`` is read-only.
+
+    :requestheader Authorization: token to authenticate.
+
+    :statuscode 204: Updated successfully
+    :statuscode 400: Some field is invalid
+    :statuscode 403: You aren't an admin of the project
+
+
 Sharing methods
 ~~~~~~~~~~~~~~~
 
@@ -1986,6 +2123,7 @@ Organization projects list
                {
                    "_links": {
                        "_self": "https://app.readthedocs.com/api/v3/projects/pypa-pip/",
+                       "addons": "https://app.readthedocs.com/api/v3/projects/pypa-pip/addons/",
                        "builds": "https://app.readthedocs.com/api/v3/projects/pypa-pip/builds/",
                        "environmentvariables": "https://app.readthedocs.com/api/v3/projects/pypa-pip/environmentvariables/",
                        "redirects": "https://app.readthedocs.com/api/v3/projects/pypa-pip/redirects/",
@@ -2231,6 +2369,7 @@ Remote repository listing
                         ],
                         "_links": {
                             "_self": "/api/v3/projects/project/",
+                            "addons": "/api/v3/projects/project/addons/",
                             "versions": "/api/v3/projects/project/versions/",
                             "builds": "/api/v3/projects/project/builds/",
                             "subprojects": "/api/v3/projects/project/subprojects/",
