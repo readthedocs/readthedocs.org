@@ -269,7 +269,14 @@ class ProjectVersionEditMixin(ProjectVersionMixin):
 
 
 class ProjectVersionCreate(ProjectVersionEditMixin, CreateView):
-    success_message = _("Version created")
+    """
+    Page to find an existing version to activate.
+
+    Versions are created by syncing the repository or uploading documentation,
+    this page only links to the edit page of the selected version.
+    """
+
+    http_method_names = ["get", "head"]
     template_name = "projects/project_version_detail.html"
 
 
