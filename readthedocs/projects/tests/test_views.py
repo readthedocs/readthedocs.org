@@ -521,6 +521,7 @@ class TestProjectSettingsOverview(TestCase):
         assert context["project"] == self.project
         assert context["allow_private_repos"] is False
         assert context["custom_domains_enabled"]
+        assert context["default_version"] == self.project.versions.get(slug="latest")
         assert context["max_concurrent_builds"] == Project.objects.max_concurrent_builds(self.project)
 
     def test_setup_steps_new_project(self, render_to_response):
@@ -577,7 +578,7 @@ class TestProjectSettingsOverview(TestCase):
         self.project.repo = ""
         self.project.save()
         context = self._get_context(render_to_response)
-        assert context["setup_steps"] == {"token": False, "upload": True}
+        assert context["setup_steps"] == {"repository": False, "token": False, "upload": True}
 
     def test_not_admin(self, render_to_response):
         self.client.force_login(get(User))

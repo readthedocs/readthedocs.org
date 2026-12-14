@@ -209,6 +209,9 @@ class ProjectSettingsOverview(ProjectMixin, DetailView):
         context["allow_private_repos"] = settings.ALLOW_PRIVATE_REPOS
         context["max_concurrent_builds"] = Project.objects.max_concurrent_builds(self.object)
         context["custom_domains_enabled"] = bool(get_feature(self.object, TYPE_CNAME))
+        context["default_version"] = self.object.versions.filter(
+            slug=self.object.get_default_version()
+        ).first()
         return context
 
     def post(self, request, *args, **kwargs):
@@ -228,12 +231,13 @@ class ProjectSettingsOverview(ProjectMixin, DetailView):
         so the checklist is complete once all the values are true.
         """
         project = self.object
-        steps = {}
+        steps = {
+            "repository": bool(project.remote_repository_id) or project.integrations.exists(),
+        }
         if project.is_direct_upload:
             steps["token"] = project.tokens.exists()
             steps["upload"] = project.versions(manager=INTERNAL).filter(active=True).exists()
         else:
-            steps["repository"] = project.is_github_app_project or project.integrations.exists()
             steps["build"] = project.has_good_build
             if project.is_github_project or project.is_gitlab_project:
                 steps["pull_request_builds"] = project.external_builds_enabled
