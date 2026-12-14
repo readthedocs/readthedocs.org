@@ -54,8 +54,12 @@ def build_versions_from_names(project, versions_info: list[VersionInfo]):
                 continue
 
             if version.active:
-                trigger_build(project=project, version=version, from_webhook=True)
-                to_build.add(version.slug)
+                _, build = trigger_build(project=project, version=version, from_webhook=True)
+                # No build is returned when it's skipped, e.g. the project is marked as skipped.
+                if build:
+                    to_build.add(version.slug)
+                else:
+                    not_building.add(version.slug)
             else:
                 log.info(
                     "Not building, version is not active.",

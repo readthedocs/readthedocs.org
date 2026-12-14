@@ -69,7 +69,7 @@ Custom payloads
 
 You can customize the payload of the webhook to fit the expected structure of your target endpoint.
 The payload structure must be valid JSON but can contain any of our
-`payload variable substitutions <Payload variable reference>`_.
+:ref:`payload variable substitutions <guides/build/webhooks:Variable substitutions>`.
 
 Variable substitutions
 ~~~~~~~~~~~~~~~~~~~~~~

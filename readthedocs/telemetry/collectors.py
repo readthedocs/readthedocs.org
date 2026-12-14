@@ -7,7 +7,6 @@ import dparse
 import structlog
 
 from readthedocs.config.models import PythonInstallRequirements
-from readthedocs.core.utils.filesystem import safe_open
 
 
 log = structlog.get_logger(__name__)
@@ -121,10 +120,13 @@ class BuildDataCollector:
             os.path.dirname(self.config.sphinx.configuration),
         )
         filepath = os.path.join(conf_py_dir, "_build", "json", "telemetry.json")
-        if os.path.exists(filepath):
-            with safe_open(filepath, "r") as json_file:
-                content = json_file.read()
-            data.update(self._safe_json_loads(content, {}))
+        try:
+            # Read from inside the container to avoid racing the user's build
+            # commands, which can mutate the checkout while it runs.
+            content = self.environment.read_file(filepath)
+        except OSError:
+            return data
+        data.update(self._safe_json_loads(content, {}))
         return data
 
     def _get_all_conda_packages(self):

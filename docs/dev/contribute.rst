@@ -3,7 +3,7 @@ Contributing to Read the Docs
 
 Are you here to help on Read the Docs? Awesome! |:heart:|
 
-Read the Docs, and all of it's related projects, are all community maintained,
+Read the Docs, and all of its related projects, are all community maintained,
 open-source projects. We hope you feel welcome as you begin contributing to any
 of these projects. You'll find that development is primarily supported by our
 core team members, who all work on Read the Docs full-time.
