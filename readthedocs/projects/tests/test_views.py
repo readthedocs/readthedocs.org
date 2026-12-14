@@ -519,9 +519,7 @@ class TestProjectSettingsOverview(TestCase):
     def test_admin(self, render_to_response):
         context = self._get_context(render_to_response)
         assert context["project"] == self.project
-        assert context["allow_private_repos"] is False
         assert context["custom_domains_enabled"]
-        assert context["default_version"] == self.project.versions.get(slug="latest")
         assert context["max_concurrent_builds"] == Project.objects.max_concurrent_builds(self.project)
 
     def test_setup_steps_new_project(self, render_to_response):

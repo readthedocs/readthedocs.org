@@ -206,12 +206,8 @@ class ProjectSettingsOverview(ProjectMixin, DetailView):
         context["show_setup_checklist"] = not self.object.setup_checklist_dismissed and not all(
             setup_steps.values()
         )
-        context["allow_private_repos"] = settings.ALLOW_PRIVATE_REPOS
         context["max_concurrent_builds"] = Project.objects.max_concurrent_builds(self.object)
         context["custom_domains_enabled"] = bool(get_feature(self.object, TYPE_CNAME))
-        context["default_version"] = self.object.versions.filter(
-            slug=self.object.get_default_version()
-        ).first()
         return context
 
     def post(self, request, *args, **kwargs):
