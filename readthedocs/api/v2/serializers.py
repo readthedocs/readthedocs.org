@@ -13,6 +13,8 @@ from readthedocs.builds.models import BuildCommandResult
 from readthedocs.builds.models import Version
 from readthedocs.builds.utils import normalize_build_command
 from readthedocs.core.resolver import Resolver
+from readthedocs.doc_builder.exceptions import BuildAppError
+from readthedocs.doc_builder.exceptions import BuildCancelled
 from readthedocs.notifications.models import Notification
 from readthedocs.oauth.models import RemoteOrganization
 from readthedocs.oauth.models import RemoteRepository
@@ -441,4 +443,19 @@ class NotificationSerializer(serializers.ModelSerializer):
     def create(self, validated_data):
         # Override this method to allow de-duplication of notifications,
         # by calling our custom ``.add()`` method that does this.
+        attached_to = validated_data["attached_to"]
+        if validated_data["message_id"] == BuildCancelled.CANCELLED_BY_USER and isinstance(
+            attached_to, Build
+        ):
+            # Builders report every cancelled build as cancelled manually.
+            # Keep the real reason if the build already has one.
+            cancel_reason = attached_to.notifications.filter(
+                message_id__in=(
+                    BuildCancelled.CANCELLED_BY_NEWER_BUILD,
+                    BuildAppError.BUILD_TERMINATED_DUE_INACTIVITY,
+                )
+            ).first()
+            if cancel_reason:
+                return cancel_reason
+
         return Notification.objects.add(**validated_data)

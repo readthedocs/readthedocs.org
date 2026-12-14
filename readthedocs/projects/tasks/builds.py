@@ -557,15 +557,13 @@ class UpdateDocsTask(SyncRepositoryMixin, Task):
 
         # Grab the format values from the exception in case it contains
         format_values = getattr(exc, "format_values", None) or {}
-        # ``cancel_build`` already attached the reason when it cancelled the build.
-        if message_id != BuildCancelled.CANCELLED_BY_USER:
-            self.data.api_client.notifications.post(
-                {
-                    "attached_to": f"build/{self.data.build_pk}",
-                    "message_id": message_id,
-                    "format_values": format_values,
-                }
-            )
+        self.data.api_client.notifications.post(
+            {
+                "attached_to": f"build/{self.data.build_pk}",
+                "message_id": message_id,
+                "format_values": format_values,
+            }
+        )
 
         # Send notifications for unhandled errors
         if message_id not in self.exceptions_without_notifications:
