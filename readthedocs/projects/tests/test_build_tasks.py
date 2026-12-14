@@ -881,7 +881,7 @@ class TestBuildTask(BuildEnvironmentBase):
             status=BUILD_STATUS_FAILURE,
         )
 
-        # The web attaches the notification when it cancels the build.
+        # ``cancel_build`` attaches the notification when it cancels the build.
         assert not [
             request
             for request in self.requests_mock.request_history
