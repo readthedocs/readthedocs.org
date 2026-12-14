@@ -340,8 +340,7 @@ Only the build has the git clone needed to know that:
 - When the build is indexed, the snapshot is rewritten from the base version's current manifest if ``Build.base_commit`` is set,
   and that manifest was built from the same commit.
 
-Every step is best effort.
-A build that isn't sent a commit, doesn't report one, or fails to check for it keeps the snapshot it has.
+A build that isn't sent a commit, or doesn't report one, keeps the snapshot it has.
 
 The snapshot is not refreshed when:
 
