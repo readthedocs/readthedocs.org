@@ -859,6 +859,7 @@ def run_post_build_tasks(build_pk):
 
         cancelled = message_id in (
             BuildCancelled.CANCELLED_BY_USER,
+            BuildCancelled.CANCELLED_BY_NEWER_BUILD,
             BuildCancelled.SKIPPED_EXIT_CODE_183,
         )
         if not cancelled:

@@ -17,6 +17,7 @@ from django.utils.text import slugify as slugify_base
 from readthedocs.builds.constants import BUILD_FINAL_STATES
 from readthedocs.builds.constants import BUILD_STATE_CANCELLED
 from readthedocs.builds.constants import BUILD_STATE_TRIGGERED
+from readthedocs.builds.constants import BUILD_STATE_UPLOADING
 from readthedocs.builds.constants import BUILD_STATUS_PENDING
 from readthedocs.builds.constants import EXTERNAL
 from readthedocs.doc_builder.exceptions import BuildCancelled
@@ -435,6 +436,9 @@ def cancel_build(build, message_id=BuildCancelled.CANCELLED_BY_USER):
     """
     Cancel a triggered/running build.
 
+    The notification explaining why the build was cancelled is attached here,
+    because the builder that gets interrupted doesn't know the reason.
+
     Depending on the current state of the build, it takes one approach or the other:
 
     - Triggered:
@@ -443,7 +447,19 @@ def cancel_build(build, message_id=BuildCancelled.CANCELLED_BY_USER):
     - Running:
         Communicate Celery to force the termination of the current build
         and rely on the worker to update the build's status.
+    - Uploading or finished:
+        Nothing to cancel. Builders ignore the cancellation while uploading,
+        so the documentation is never left half uploaded.
     """
+    if build.state in (*BUILD_FINAL_STATES, BUILD_STATE_UPLOADING):
+        return
+
+    Notification.objects.add(
+        message_id=message_id,
+        attached_to=build,
+        dismissable=False,
+    )
+
     if build.state == BUILD_STATE_TRIGGERED:
         # Since the task won't be executed at all, we need to update the
         # Build object here.
@@ -454,13 +470,6 @@ def cancel_build(build, message_id=BuildCancelled.CANCELLED_BY_USER):
         Notification.objects.cancel(
             message_id=BuildMaxConcurrencyError.LIMIT_REACHED,
             attached_to=build,
-        )
-
-        # Add a notification for this build
-        Notification.objects.add(
-            message_id=message_id,
-            attached_to=build,
-            dismissable=False,
         )
 
         build.length = 0

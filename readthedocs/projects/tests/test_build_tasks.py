@@ -881,14 +881,12 @@ class TestBuildTask(BuildEnvironmentBase):
             status=BUILD_STATUS_FAILURE,
         )
 
-        notification_request = self.requests_mock.request_history[-3]
-        assert notification_request._request.method == "POST"
-        assert notification_request.path == "/api/v2/notifications/"
-        assert notification_request.json() == {
-            "attached_to": f"build/{self.build.pk}",
-            "message_id": BuildCancelled.CANCELLED_BY_USER,
-            "format_values": {},
-        }
+        # The web attaches the notification when it cancels the build.
+        assert not [
+            request
+            for request in self.requests_mock.request_history
+            if request.path == "/api/v2/notifications/"
+        ]
 
         # Test we are updating the DB by calling the API with the updated build object
         # The second last one should be the PATCH for the build

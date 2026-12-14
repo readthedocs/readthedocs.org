@@ -31,7 +31,7 @@ from readthedocs.builds.tasks import (
     remove_orphan_build_config,
     run_post_build_tasks,
 )
-from readthedocs.doc_builder.exceptions import BuildAppError, BuildUserError
+from readthedocs.doc_builder.exceptions import BuildAppError, BuildCancelled, BuildUserError
 from readthedocs.filetreediff.dataclasses import FileTreeDiff, FileTreeDiffFileStatus
 from readthedocs.notifications.models import Notification
 from readthedocs.oauth.constants import GITHUB_APP
@@ -785,6 +785,19 @@ class TestRunPostBuildTasks(TestCase):
 
         purge_docs_cdn.delay.assert_not_called()
         index_build.delay.assert_not_called()
+
+    def test_build_cancelled_by_newer_build_is_not_notified_as_failed(
+        self, index_build, purge_docs_cdn, send_build_notifications
+    ):
+        build = get(Build, project=self.project, version=self.version, success=False)
+        Notification.objects.add(
+            message_id=BuildCancelled.CANCELLED_BY_NEWER_BUILD,
+            attached_to=build,
+        )
+
+        run_post_build_tasks(build_pk=build.pk)
+
+        send_build_notifications.delay.assert_not_called()
 
 
 class TestFinishInactiveUploadedBuilds(TestCase):
