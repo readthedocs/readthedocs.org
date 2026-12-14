@@ -342,6 +342,11 @@ Only the build has the git clone needed to know that:
 
 A build that isn't sent a commit, or doesn't report one, keeps the snapshot it has.
 
+To follow this in production, the build logs ``Checked for the base commit.`` with the answer,
+and indexing logs one of ``Base manifest snapshot created.``, ``Base manifest snapshot refreshed.``
+or ``Base manifest snapshot kept, the base version was built again.``.
+``Build.base_commit`` is shown in the admin.
+
 The snapshot is not refreshed when:
 
 - The base version was built again after the point the pull request merged in.

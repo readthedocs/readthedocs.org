@@ -128,11 +128,11 @@ class BuildDirector:
         # it back unless this attempt confirms it.
         self.data.build.pop("base_commit", None)
         base_commit = self.data.version.base_commit
-        if (
-            self.data.version.is_external
-            and base_commit
-            and self.vcs_repository.contains_commit(base_commit)
-        ):
+        if not self.data.version.is_external or not base_commit:
+            return
+        contained = self.vcs_repository.contains_commit(base_commit)
+        log.info("Checked for the base commit.", base_commit=base_commit, contained=contained)
+        if contained:
             self.data.build["base_commit"] = base_commit
 
     def create_vcs_environment(self):

@@ -245,21 +245,29 @@ def snapshot_base_manifest(
     if not base_manifest:
         return
 
+    bound_log = log.bind(
+        project_slug=external_version.project.slug,
+        version_slug=external_version.slug,
+        base_version_slug=base_version.slug,
+        base_build_id=base_manifest.build.id,
+        base_commit=base_commit,
+    )
+
     if snapshot_exists:
         manifest_commit = (
             Build.objects.filter(id=base_manifest.build.id).values_list("commit", flat=True).first()
         )
         if manifest_commit != base_commit:
+            bound_log.info(
+                "Base manifest snapshot kept, the base version was built again.",
+                base_build_commit=manifest_commit,
+            )
             return
 
     with build_media_storage.open(snapshot_path, "w") as f:
         json.dump(base_manifest.as_dict(), f)
 
-    log.info(
-        "Base manifest snapshot created.",
-        project_slug=external_version.project.slug,
-        external_version_slug=external_version.slug,
-        base_version_slug=base_version.slug,
-        base_build_id=base_manifest.build.id,
-        refreshed=snapshot_exists,
-    )
+    if snapshot_exists:
+        bound_log.info("Base manifest snapshot refreshed.")
+    else:
+        bound_log.info("Base manifest snapshot created.")
