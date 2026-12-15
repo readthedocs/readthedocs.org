@@ -13,6 +13,7 @@ from readthedocs.builds.constants import EXTERNAL, LATEST, LATEST_VERBOSE_NAME, 
 from readthedocs.builds.models import Version
 from readthedocs.core.forms import RichValidationError
 from readthedocs.core.permissions import AdminPermission
+from readthedocs.oauth.constants import GITHUB, GITLAB
 from readthedocs.oauth.models import RemoteRepository, RemoteRepositoryRelation
 from readthedocs.organizations.models import Organization, Team
 from readthedocs.projects.constants import (
@@ -1640,3 +1641,31 @@ class TestProjectPullRequestForm(TestCase):
 
         self.project.addons.refresh_from_db()
         self.assertFalse(self.project.addons.notifications_show_on_external)
+
+    def _connect_repository(self, vcs_provider):
+        self.project.remote_repository = get(RemoteRepository, vcs_provider=vcs_provider)
+        self.project.show_build_overview_in_comment = True
+        self.project.save()
+
+    def test_build_overview_disabled_for_old_github_integration(self):
+        self._connect_repository(GITHUB)
+        form = ProjectPullRequestForm(instance=self.project, project=self.project)
+        assert form.fields["show_build_overview_in_comment"].disabled is True
+        assert form.initial["show_build_overview_in_comment"] is False
+
+    def test_build_overview_keeps_stored_value_for_old_github_integration(self):
+        self._connect_repository(GITHUB)
+        form = ProjectPullRequestForm(
+            data=self._base_data(show_build_overview_in_comment=False),
+            instance=self.project,
+            project=self.project,
+        )
+        assert form.is_valid(), form.errors
+        form.save()
+        self.project.refresh_from_db()
+        assert self.project.show_build_overview_in_comment is True
+
+    def test_build_overview_hidden_for_other_providers(self):
+        self._connect_repository(GITLAB)
+        form = ProjectPullRequestForm(instance=self.project, project=self.project)
+        assert "show_build_overview_in_comment" not in form.fields
