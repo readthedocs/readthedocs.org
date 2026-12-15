@@ -173,7 +173,7 @@ messages = [
         body=_(
             textwrap.dedent(
                 """
-                Some of your projects are still connected to our old GitHub integration.
+                Some of your projects still need to be migrated to use our GitHub App.
                 <a href="{% url "migrate_to_github_app" %}">Continue the migration</a> where you left off.
                 """
             ).strip(),
