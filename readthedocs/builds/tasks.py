@@ -349,6 +349,7 @@ def send_build_status(build_pk, commit, status):
             "url_connect_account": reverse("socialaccount_connections"),
         },
         dismissable=True,
+        send_email=True,
     )
 
     log.info("No social account or repository permission available, no build status sent.")
@@ -664,6 +665,7 @@ def check_and_disable_project_for_consecutive_failed_builds(project_slug, versio
             format_values={
                 "consecutive_failed_builds": consecutive_failed_builds,
             },
+            send_email=True,
         )
 
 

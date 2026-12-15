@@ -314,7 +314,6 @@ class BuildIsolatedConcurrencyTests(TestCase):
     @mock.patch("readthedocs.core.utils.app.send_task")
     def test_trigger_build_isolated_path_dispatches_when_slot_free(self, send_task):
         """The isolated path admits the build immediately if there is a free slot."""
-        send_task.return_value.id = "task-id"
 
         task, build = trigger_build(project=self.project, version=self.version)
 
@@ -322,17 +321,32 @@ class BuildIsolatedConcurrencyTests(TestCase):
         assert task is None
         build.refresh_from_db()
         assert build.state == BUILD_STATE_TRIGGERED
-        assert build.task_id == "task-id"
+        assert build.task_id == send_task.call_args.kwargs["task_id"]
         assert build.dispatched_date is not None
         assert send_task.call_count == 1
         assert send_task.call_args.kwargs["queue"] == "build:isolated"
         assert build.notifications.count() == 0
 
     @mock.patch("readthedocs.core.utils.app.send_task")
+    def test_build_is_marked_dispatched_before_the_task_is_sent(self, send_task):
+        """A builder can pick the task up before ``send_task`` even returns."""
+        build = self._queued_build(minutes_ago=1)
+        seen = {}
+
+        def record_build(*args, **kwargs):
+            seen["build"] = Build.objects.get(pk=build.pk)
+
+        send_task.side_effect = record_build
+
+        admit_project_builds(self.project)
+
+        assert seen["build"].task_id == send_task.call_args.kwargs["task_id"]
+        assert seen["build"].dispatched_date is not None
+
+    @mock.patch("readthedocs.core.utils.app.send_task")
     def test_trigger_build_isolated_path_dispatches_large_projects_to_the_large_fleet(
         self, send_task
     ):
-        send_task.return_value.id = "task-id"
         self.project.build_queue = "build:large"
         self.project.save()
 
@@ -368,7 +382,6 @@ class BuildIsolatedConcurrencyTests(TestCase):
     @mock.patch("readthedocs.core.utils.app.send_task")
     def test_admit_dispatches_up_to_free_slots_fifo(self, send_task):
         """Admit the oldest builds up to the free-slot count; block the rest."""
-        send_task.return_value.id = "task-id"
         # 5 queued builds, ``builds[0]`` oldest.
         builds = [self._queued_build(minutes_ago=10 - i) for i in range(5)]
 
@@ -380,7 +393,7 @@ class BuildIsolatedConcurrencyTests(TestCase):
         # The 3 oldest are dispatched, no notification.
         for build in builds[:3]:
             assert build.dispatched_date is not None
-            assert build.task_id == "task-id"
+            assert build.task_id is not None
             assert build.notifications.count() == 0
 
         # The 2 newest are blocked with the concurrency notification, not sent.
@@ -400,7 +413,6 @@ class BuildIsolatedConcurrencyTests(TestCase):
         They sit in ``triggered`` with no task until ``complete/`` dispatches
         them. Admitting one early runs the builder before the artifacts exist.
         """
-        send_task.return_value.id = "task-id"
         pending_upload = self._queued_build(minutes_ago=10)
         Build.objects.filter(pk=pending_upload.pk).update(is_uploaded=True)
         queued = self._queued_build(minutes_ago=1)
@@ -413,7 +425,7 @@ class BuildIsolatedConcurrencyTests(TestCase):
         assert pending_upload.notifications.count() == 0
 
         queued.refresh_from_db()
-        assert queued.task_id == "task-id"
+        assert queued.task_id == send_task.call_args.kwargs["task_id"]
         assert send_task.call_count == 1
 
     @mock.patch("readthedocs.core.utils.app.send_task")
@@ -426,7 +438,6 @@ class BuildIsolatedConcurrencyTests(TestCase):
         pass must keep counting it, so it must not free the slot and over-admit
         a still-queued build.
         """
-        send_task.return_value.id = "task-id"
         # 3 builds already dispatched, still waiting in the broker (triggered).
         for i in range(3):
             get(
