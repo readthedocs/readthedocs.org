@@ -3,6 +3,7 @@ import urllib
 
 from django.conf import settings
 from django.contrib.auth.models import User
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db.models import Q
 from django.urls import reverse
 from django.utils.translation import gettext as _
@@ -32,9 +33,15 @@ from readthedocs.organizations.models import Organization
 from readthedocs.organizations.models import Team
 from readthedocs.projects.constants import LANGUAGES
 from readthedocs.projects.constants import PROGRAMMING_LANGUAGES
+from readthedocs.projects.models import AutomationRule
 from readthedocs.projects.models import EnvironmentVariable
 from readthedocs.projects.models import Project
 from readthedocs.projects.models import ProjectRelationship
+from readthedocs.projects.validators import AUTOMATION_RULE_VERSION_TYPES
+from readthedocs.projects.validators import clean_automation_rule_files_match_pattern
+from readthedocs.projects.validators import validate_automation_rule_regex
+from readthedocs.projects.validators import validate_automation_rule_version_match_pattern
+from readthedocs.projects.validators import validate_automation_rule_version_types
 from readthedocs.projects.validators import validate_environment_variable_size
 from readthedocs.projects.validators import validate_subproject_alias
 from readthedocs.redirects.constants import TYPE_CHOICES as REDIRECT_TYPE_CHOICES
@@ -1267,6 +1274,106 @@ class EnvironmentVariableSerializer(serializers.ModelSerializer):
             error_class=serializers.ValidationError,
         )
         return super().update(instance, validated_data)
+
+
+class AutomationRuleLinksSerializer(BaseLinksSerializer):
+    _self = serializers.SerializerMethodField()
+    project = serializers.SerializerMethodField()
+
+    def get__self(self, obj):
+        path = reverse(
+            "projects-automation-rules-detail",
+            kwargs={
+                "parent_lookup_project__slug": obj.project.slug,
+                "automation_rule_pk": obj.pk,
+            },
+        )
+        return self._absolute_url(path)
+
+    def get_project(self, obj):
+        path = reverse(
+            "projects-detail",
+            kwargs={
+                "project_slug": obj.project.slug,
+            },
+        )
+        return self._absolute_url(path)
+
+
+class AutomationRuleSerializer(serializers.ModelSerializer):
+    """
+    Automation rule serializer.
+
+    Validation is shared with ``readthedocs.projects.forms.AutomationRuleForm``.
+    ``priority`` is writable, like ``position`` on redirects:
+    the model re-orders the other rules of the project on save and delete.
+    """
+
+    project = serializers.SlugRelatedField(slug_field="slug", read_only=True)
+    version_types = serializers.ListField(
+        child=serializers.ChoiceField(
+            choices=AUTOMATION_RULE_VERSION_TYPES,
+        ),
+    )
+    webhook_files_match_pattern = serializers.ListField(
+        child=serializers.CharField(allow_blank=True, trim_whitespace=False),
+        required=False,
+        allow_null=True,
+    )
+    _links = AutomationRuleLinksSerializer(source="*", read_only=True)
+
+    class Meta:
+        model = AutomationRule
+        fields = [
+            "pk",
+            "created",
+            "modified",
+            "project",
+            "priority",
+            "enabled",
+            "description",
+            "version_types",
+            "version_predefined_match_pattern",
+            "version_match_pattern",
+            "webhook_files_match_pattern",
+            "webhook_labels_match_pattern",
+            "webhook_commit_message_match_pattern",
+            "action",
+            "_links",
+        ]
+
+    # Validation is shared with the dashboard form, see ``readthedocs.projects.validators``.
+    # DRF converts the Django ``ValidationError`` they raise into field errors.
+
+    def validate_version_types(self, value):
+        return validate_automation_rule_version_types(value)
+
+    def validate_webhook_labels_match_pattern(self, value):
+        return validate_automation_rule_regex(value)
+
+    def validate_webhook_commit_message_match_pattern(self, value):
+        return validate_automation_rule_regex(value)
+
+    def validate_webhook_files_match_pattern(self, value):
+        return clean_automation_rule_files_match_pattern(value)
+
+    def validate(self, attrs):
+        # Fall back to the current values on partial updates.
+        def get_value(field):
+            if field in attrs:
+                return attrs[field]
+            return getattr(self.instance, field, None)
+
+        try:
+            version_match_pattern = validate_automation_rule_version_match_pattern(
+                get_value("version_predefined_match_pattern"),
+                get_value("version_match_pattern"),
+            )
+        except DjangoValidationError as exc:
+            raise serializers.ValidationError({"version_match_pattern": exc.messages})
+        if "version_match_pattern" in attrs:
+            attrs["version_match_pattern"] = version_match_pattern
+        return attrs
 
 
 class OrganizationLinksSerializer(BaseLinksSerializer):

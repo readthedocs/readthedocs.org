@@ -1,7 +1,6 @@
 """Project forms."""
 
 import json
-import re
 from datetime import datetime
 from datetime import time
 from datetime import timedelta
@@ -26,10 +25,7 @@ from django.utils.translation import gettext_lazy as _
 
 from readthedocs.api.v3.models import ProjectPermission
 from readthedocs.api.v3.models import RTDToken
-from readthedocs.builds.constants import CUSTOM_MATCH
 from readthedocs.builds.constants import INTERNAL
-from readthedocs.builds.constants import UNKNOWN
-from readthedocs.builds.constants import VERSION_TYPES
 from readthedocs.core.forms import PrevalidatedForm
 from readthedocs.core.forms import RichChoice
 from readthedocs.core.forms import RichSelect
@@ -58,6 +54,12 @@ from readthedocs.projects.models import WebHook
 from readthedocs.projects.notifications import MESSAGE_PROJECT_SEARCH_INDEXING_DISABLED
 from readthedocs.projects.tasks.search import index_project
 from readthedocs.projects.templatetags.projects_tags import sort_version_aware
+from readthedocs.projects.validators import AUTOMATION_RULE_MATCH_REQUIRED_MESSAGE
+from readthedocs.projects.validators import AUTOMATION_RULE_VERSION_TYPES
+from readthedocs.projects.validators import clean_automation_rule_files_match_pattern
+from readthedocs.projects.validators import validate_automation_rule_regex
+from readthedocs.projects.validators import validate_automation_rule_version_match_pattern
+from readthedocs.projects.validators import validate_automation_rule_version_types
 from readthedocs.redirects.models import Redirect
 from readthedocs.sso.models import SSOIntegration
 
@@ -1577,10 +1579,9 @@ class AddonsConfigSearchSettingsForm(forms.ModelForm):
 class AutomationRuleForm(forms.ModelForm):
     project = forms.CharField(widget=forms.HiddenInput(), required=False)
 
-    VERSION_TYPE_CHOICES = [(value, name) for value, name in VERSION_TYPES if value != UNKNOWN]
     version_types = CommaSeparatedMultipleChoiceField(
         widget=forms.CheckboxSelectMultiple,
-        choices=[(value, choice) for value, choice in VERSION_TYPE_CHOICES],
+        choices=AUTOMATION_RULE_VERSION_TYPES,
         required=True,
     )
 
@@ -1639,54 +1640,32 @@ class AutomationRuleForm(forms.ModelForm):
         return self.project
 
     def clean_version_types(self):
-        version_types = self.cleaned_data["version_types"]
-        if not version_types:
-            raise forms.ValidationError(_("At least one version type must be selected."))
-        return version_types
+        return validate_automation_rule_version_types(self.cleaned_data["version_types"])
 
     def clean_webhook_files_match_pattern(self):
+        # The dashboard takes one pattern per line.
         webhook_files_match_pattern = self.cleaned_data["webhook_files_match_pattern"]
-        if webhook_files_match_pattern:
-            webhook_files_match_pattern = [
-                line.strip() for line in webhook_files_match_pattern.splitlines() if line.strip()
-            ]
-        return webhook_files_match_pattern
+        return clean_automation_rule_files_match_pattern(webhook_files_match_pattern.splitlines())
 
     def clean(self):
+        # Only reached when the predefined match field itself failed validation.
         version_predefined_match_pattern = self.cleaned_data.get("version_predefined_match_pattern")
         if version_predefined_match_pattern is None and not self.cleaned_data.get(
             "version_match_pattern"
         ):
-            raise forms.ValidationError(
-                _("You should use either a predefined match or a custom match."),
-            )
+            raise forms.ValidationError(AUTOMATION_RULE_MATCH_REQUIRED_MESSAGE)
         return super().clean()
 
     def clean_version_match_pattern(self):
-        version_match_pattern = self.cleaned_data.get("version_match_pattern")
-        version_predefined_match_pattern = self.cleaned_data.get("version_predefined_match_pattern")
-        if version_predefined_match_pattern == CUSTOM_MATCH and not version_match_pattern:
-            raise forms.ValidationError(
-                _("You should use either a predefined match or a custom match."),
-            )
-        return self.clean_regex_input("version_match_pattern")
+        return validate_automation_rule_version_match_pattern(
+            self.cleaned_data.get("version_predefined_match_pattern"),
+            self.cleaned_data.get("version_match_pattern"),
+        )
 
     def clean_webhook_labels_match_pattern(self):
-        return self.clean_regex_input("webhook_labels_match_pattern")
+        return validate_automation_rule_regex(self.cleaned_data["webhook_labels_match_pattern"])
 
     def clean_webhook_commit_message_match_pattern(self):
-        return self.clean_regex_input("webhook_commit_message_match_pattern")
-
-    def clean_regex_input(self, field_name):
-        """Check that a custom match was given if a predefined match wasn't used."""
-        regex = self.cleaned_data[field_name]
-        if not regex:
-            return None
-
-        try:
-            re.compile(regex)
-        except Exception:
-            raise forms.ValidationError(
-                _("Invalid Python regular expression."),
-            )
-        return regex
+        return validate_automation_rule_regex(
+            self.cleaned_data["webhook_commit_message_match_pattern"]
+        )
