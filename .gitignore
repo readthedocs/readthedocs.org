@@ -84,3 +84,6 @@ dev.db-journal
 /readthedocs/settings/celery_docker.py
 /readthedocs/settings/proxito_docker.py
 /readthedocs/settings/web_docker.py
+
+# Agent working context
+.agents/context/
