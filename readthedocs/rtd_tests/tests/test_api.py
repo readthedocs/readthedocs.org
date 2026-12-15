@@ -2616,6 +2616,24 @@ class IntegrationsTests(TestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(resp.data["detail"], "Unhandled webhook event")
 
+    def test_github_ignored_event_does_no_work(self, trigger_build):
+        client = APIClient()
+        payload = {"action": "completed", "repository": {"default_branch": "main"}}
+        headers = {
+            GITHUB_EVENT_HEADER: "check_run",
+            GITHUB_SIGNATURE_HEADER: get_signature(self.github_integration, payload),
+        }
+        with self.assertNumQueries(0):
+            resp = client.post(
+                "/api/v2/webhook/github/{}/".format(self.project.slug),
+                payload,
+                format="json",
+                headers=headers,
+            )
+        assert resp.status_code == 200
+        assert resp.data["detail"] == "Unhandled webhook event"
+        assert not self.github_integration.exchanges.exists()
+
     def test_github_pull_request_opened_event_invalid_payload(self, trigger_build):
         client = APIClient()
 
