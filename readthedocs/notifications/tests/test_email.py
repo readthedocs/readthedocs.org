@@ -6,6 +6,7 @@ from django.template.loader import render_to_string
 from django_dynamic_fixture import get
 
 from readthedocs.notifications.email import NOTIFICATION_EMAIL_TEMPLATE
+from readthedocs.notifications.email import _html_to_text
 from readthedocs.notifications.email import get_notification_email_context
 from readthedocs.notifications.models import Notification
 from readthedocs.projects.models import Project
@@ -13,6 +14,35 @@ from readthedocs.projects.notifications import (
     MESSAGE_PROJECT_BUILDS_DISABLED_DUE_TO_CONSECUTIVE_FAILURES,
 )
 from readthedocs.projects.notifications import MESSAGE_PROJECT_DEPRECATED_WEBHOOK
+
+
+@pytest.mark.parametrize(
+    "html,text",
+    [
+        (
+            'Check <a href="https://example.com/?foo=bar&copy=true&section=1">the page</a>.',
+            "Check the page (https://example.com/?foo=bar&copy=true&section=1).",
+        ),
+        (
+            '<a href="https://example.com/?a=1&amp;b=2">link</a>',
+            "link (https://example.com/?a=1&b=2)",
+        ),
+        (
+            "Project &quot;docs&quot; &amp; friends &lt;3",
+            'Project "docs" & friends <3',
+        ),
+        (
+            "Copy broken\n    across lines,\n    <a href='/x/'>like\n    poetry</a>.",
+            "Copy broken across lines, like poetry (/x/).",
+        ),
+        (
+            'Read <a href="/docs/"><strong>the docs</strong></a>',
+            "Read the docs (/docs/)",
+        ),
+    ],
+)
+def test_html_to_text(html, text):
+    assert _html_to_text(html) == text
 
 
 @pytest.mark.django_db

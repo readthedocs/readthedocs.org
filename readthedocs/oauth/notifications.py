@@ -169,17 +169,17 @@ messages = [
     ),
     Message(
         id=MESSAGE_PROJECTS_TO_MIGRATE_TO_GITHUB_APP,
-        header=_("Finish migrating your projects to our GitHub App"),
+        header=_("Migrate your projects to our GitHub App"),
         body=_(
             textwrap.dedent(
                 """
                 Some of your projects still need to be migrated to use our GitHub App.
-                <a href="{% url "migrate_to_github_app" %}">Continue the migration</a> where you left off.
+                Migrate your projects automatically using the <a href="{% url "migrate_to_github_app" %}">migration page</a>.
                 """
             ).strip(),
         ),
         type=INFO,
-        email_action_label=_("Continue the migration"),
+        email_action_label=_("Migrate your projects"),
         email_action_url='{% url "migrate_to_github_app" %}',
     ),
     Message(

@@ -1,6 +1,6 @@
 import copy
 import textwrap
-from typing import NamedTuple
+from dataclasses import dataclass
 
 import structlog
 from django.template import Context
@@ -25,7 +25,8 @@ from .constants import WARNING
 log = structlog.get_logger(__name__)
 
 
-class EmailAction(NamedTuple):
+@dataclass(frozen=True)
+class EmailAction:
     """Button shown in the email of a notification."""
 
     label: str

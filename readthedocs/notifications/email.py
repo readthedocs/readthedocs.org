@@ -1,7 +1,6 @@
 """Email notifications."""
 
 import re
-from html import unescape
 
 import structlog
 from django.conf import settings
@@ -11,7 +10,7 @@ from django.template import Context
 from django.template import Template
 from django.template.loader import render_to_string
 from django.urls import reverse
-from django.utils.html import strip_tags
+from selectolax.lexbor import LexborHTMLParser
 
 from readthedocs.core.context_processors import readthedocs_processor
 from readthedocs.core.utils import send_email
@@ -42,14 +41,16 @@ def _absolute_links(html):
 
 
 def _html_to_text(html):
-    """Convert a rendered message into plain text, keeping the URL of its links."""
-    text = re.sub(
-        r"""<a\s[^>]*href=(["'])(.*?)\1[^>]*>(.*?)</a>""",
-        lambda match: f"{match[3].strip()} ({match[2]})",
-        html,
-        flags=re.DOTALL,
-    )
-    return unescape(strip_tags(text))
+    """
+    Convert a rendered message into plain text, keeping the URL of its links.
+
+    Whitespace is collapsed, since message copy is often broken across
+    multiple lines in the source and it isn't meaningful.
+    """
+    tree = LexborHTMLParser(html)
+    for link in tree.css("a[href]"):
+        link.replace_with(f"{link.text()} ({link.attributes['href']})")
+    return " ".join(tree.body.text().split())
 
 
 def _get_email_recipients(attached_to):
@@ -89,6 +90,7 @@ def get_notification_email_context(notification):
     subject = _html_to_text(header)
     context = {
         "header": header,
+        "header_text": subject,
         "body": body,
         "body_text": _html_to_text(body),
     }

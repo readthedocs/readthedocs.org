@@ -1,5 +1,5 @@
 {% extends "core/email/common.txt" %}
-{% block salutation %}{{ header|striptags|safe }}{% endblock %}
+{% block salutation %}{% autoescape off %}{{ header_text }}{% endautoescape %}{% endblock %}
 {% block content %}{% autoescape off %}
 {% if attached_to_name %}{{ attached_to_type|capfirst }}: {{ attached_to_name }}
 
