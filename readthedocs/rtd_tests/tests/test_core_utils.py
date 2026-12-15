@@ -314,7 +314,6 @@ class BuildIsolatedConcurrencyTests(TestCase):
     @mock.patch("readthedocs.core.utils.app.send_task")
     def test_trigger_build_isolated_path_dispatches_when_slot_free(self, send_task):
         """The isolated path admits the build immediately if there is a free slot."""
-        send_task.return_value.id = "task-id"
 
         task, build = trigger_build(project=self.project, version=self.version)
 
@@ -348,7 +347,6 @@ class BuildIsolatedConcurrencyTests(TestCase):
     def test_trigger_build_isolated_path_dispatches_large_projects_to_the_large_fleet(
         self, send_task
     ):
-        send_task.return_value.id = "task-id"
         self.project.build_queue = "build:large"
         self.project.save()
 
@@ -384,7 +382,6 @@ class BuildIsolatedConcurrencyTests(TestCase):
     @mock.patch("readthedocs.core.utils.app.send_task")
     def test_admit_dispatches_up_to_free_slots_fifo(self, send_task):
         """Admit the oldest builds up to the free-slot count; block the rest."""
-        send_task.return_value.id = "task-id"
         # 5 queued builds, ``builds[0]`` oldest.
         builds = [self._queued_build(minutes_ago=10 - i) for i in range(5)]
 
@@ -416,7 +413,6 @@ class BuildIsolatedConcurrencyTests(TestCase):
         They sit in ``triggered`` with no task until ``complete/`` dispatches
         them. Admitting one early runs the builder before the artifacts exist.
         """
-        send_task.return_value.id = "task-id"
         pending_upload = self._queued_build(minutes_ago=10)
         Build.objects.filter(pk=pending_upload.pk).update(is_uploaded=True)
         queued = self._queued_build(minutes_ago=1)
@@ -442,7 +438,6 @@ class BuildIsolatedConcurrencyTests(TestCase):
         pass must keep counting it, so it must not free the slot and over-admit
         a still-queued build.
         """
-        send_task.return_value.id = "task-id"
         # 3 builds already dispatched, still waiting in the broker (triggered).
         for i in range(3):
             get(
