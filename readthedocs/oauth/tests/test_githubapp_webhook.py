@@ -319,7 +319,8 @@ class TestGitHubAppWebhook(TestCase):
         assert r.status_code == 200
         update_or_create_repositories.assert_called_once_with([1234, 5678])
 
-    def test_installation_repositories_removed(self):
+    @mock.patch("readthedocs.notifications.email.send_email")
+    def test_installation_repositories_removed(self, send_email):
         assert self.installation.repositories.count() == 1
         payload = {
             "action": "removed",
@@ -356,6 +357,7 @@ class TestGitHubAppWebhook(TestCase):
         body = notification.get_message().get_rendered_body()
         assert "no longer has access" in body
         assert f"https://github.com/apps/{settings.GITHUB_APP_NAME}/installations/new" in body
+        send_email.assert_called_once()
 
         # Connecting a repository again cancels the notification.
         self.project.remote_repository = get(

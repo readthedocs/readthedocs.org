@@ -27,21 +27,6 @@ MESSAGE_OAUTH_GITHUB_APP_REPOSITORY_ACCESS_LOST = "oauth:github-app:repository-a
 
 messages = [
     Message(
-        id=MESSAGE_OAUTH_GITHUB_APP_REPOSITORY_ACCESS_LOST,
-        header=_("Repository access lost"),
-        body=_(
-            textwrap.dedent(
-                """
-                Our GitHub App no longer has access to the repository of "{{instance.name}}",
-                commits and pull requests won't trigger new builds for this project.
-                <a href="https://github.com/apps/{{GITHUB_APP_NAME}}/installations/new">Grant the app access to the repository</a>,
-                then select it as the connected repository in <a href="{% url 'projects_edit' instance.slug %}">the project settings</a>.
-                """
-            ).strip(),
-        ),
-        type=ERROR,
-    ),
-    Message(
         id=MESSAGE_OAUTH_WEBHOOK_NO_ACCOUNT,
         header=_("Unable to attach webhook to this project"),
         body=_(
@@ -213,7 +198,6 @@ messages = [
         email_action_label=_("Reconnect your Bitbucket account"),
         email_action_url='{% url "socialaccount_connections" %}',
     ),
-    # Copied from https://github.com/readthedocs/readthedocs.org/pull/13579
     Message(
         id=MESSAGE_OAUTH_GITHUB_APP_REPOSITORY_ACCESS_LOST,
         header=_("Repository access lost"),

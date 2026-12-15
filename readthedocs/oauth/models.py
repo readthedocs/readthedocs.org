@@ -147,6 +147,7 @@ class GitHubAppInstallation(TimeStampedModel):
                 message_id=MESSAGE_OAUTH_GITHUB_APP_REPOSITORY_ACCESS_LOST,
                 attached_to=project,
                 dismissable=False,
+                send_email=True,
             )
         log.info(
             "Deleted remote repositories that our app no longer has access to",
