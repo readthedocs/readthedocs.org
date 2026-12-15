@@ -116,4 +116,5 @@ def notify_user_about_migration_on_github_app_connection(sender, request, social
             message_id=MESSAGE_PROJECTS_TO_MIGRATE_TO_GITHUB_APP,
             attached_to=sociallogin.user,
             dismissable=True,
+            send_email=True,
         )
