@@ -6,6 +6,8 @@ import structlog
 from django.conf import settings
 from django.contrib.contenttypes.models import ContentType
 from django.core.cache import cache
+from django.db.models import Exists
+from django.db.models import OuterRef
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
@@ -727,7 +729,11 @@ def delete_old_build_objects(
         for n, project in enumerate(projects, start=1):
             # Delete builds associated with versions, keeping
             # the most recent `keep_recent` builds per version.
-            for version in project.versions.exclude(builds=None).only("pk").iterator():
+            # NOTE: ``.exclude(builds=None)`` makes Postgres scan the whole builds table.
+            versions_with_builds = project.versions.filter(
+                Exists(Build.objects.filter(version=OuterRef("pk")))
+            )
+            for version in versions_with_builds.only("pk").iterator():
                 builds_to_delete = version.builds.filter(date__lt=cutoff_date).order_by("-date")
                 n_builds_deleted = _delete_builds(
                     builds_to_delete, start=keep_recent, end=keep_recent + limit
