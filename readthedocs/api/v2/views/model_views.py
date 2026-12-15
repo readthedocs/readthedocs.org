@@ -421,15 +421,22 @@ class BuildViewSet(DisableListEndpoint, UpdateModelMixin, UserSelectViewSet):
     )
     def instance_release(self, request, **kwargs):
         """
-        Release and terminate the build instance that ran the build.
+        Release and terminate the build instance that calls this endpoint.
+
+        The worker sends its hostname in the body. A build delivered to two
+        instances is claimed by only one of them, so ``Build.builder`` can't
+        tell which instance is asking. Workers that don't send it yet release
+        the instance that claimed the build.
 
         Revokes the build API key unless the release failed, so the worker can
-        retry.
+        retry. An instance that didn't claim the build leaves the key alone:
+        the one that did is still using it.
         """
         build = self.get_object()
+        builder = request.data.get("builder") or build.builder
         try:
             state, decremented = release_instance(
-                build.builder,
+                builder,
                 keep=build.project.has_feature(Feature.KEEP_BUILD_ISOLATED_INSTANCE),
             )
         except InvalidBuilder:
@@ -438,7 +445,7 @@ class BuildViewSet(DisableListEndpoint, UpdateModelMixin, UserSelectViewSet):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        if state is not InstanceState.FAILED:
+        if state is not InstanceState.FAILED and builder == build.builder:
             request.build_api_key.revoked = True
             request.build_api_key.save()
         return Response({"state": state, "decremented": decremented})
