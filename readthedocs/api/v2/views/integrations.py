@@ -37,6 +37,7 @@ from readthedocs.core.views.hooks import trigger_sync_versions
 from readthedocs.integrations.models import HttpExchange
 from readthedocs.integrations.models import Integration
 from readthedocs.notifications.models import Notification
+from readthedocs.oauth.constants import GITHUB_WEBHOOK_EVENTS
 from readthedocs.projects.models import Project
 from readthedocs.projects.notifications import MESSAGE_PROJECT_DEPRECATED_WEBHOOK
 from readthedocs.vcs_support.backends.git import parse_version_from_ref
@@ -422,6 +423,12 @@ class GitHubWebhookView(WebhookMixin, APIView):
 
     integration_type = Integration.GITHUB_WEBHOOK
     invalid_payload_msg = "Payload not valid, invalid or missing signature"
+
+    def post(self, request, project_slug):
+        event = request.headers.get(GITHUB_EVENT_HEADER, GITHUB_PUSH)
+        if event not in (GITHUB_PING, *GITHUB_WEBHOOK_EVENTS):
+            return Response({"detail": "Unhandled webhook event"})
+        return super().post(request, project_slug)
 
     def get_data(self):
         if self.request.content_type == "application/x-www-form-urlencoded":

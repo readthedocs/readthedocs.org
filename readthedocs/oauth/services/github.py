@@ -17,6 +17,7 @@ from readthedocs.builds.constants import SELECT_BUILD_STATUS
 from readthedocs.integrations.models import Integration
 
 from ..constants import GITHUB
+from ..constants import GITHUB_WEBHOOK_EVENTS
 from ..models import RemoteOrganization
 from ..models import RemoteRepository
 from .base import SyncServiceError
@@ -229,7 +230,7 @@ class GitHubService(UserService):
                     "secret": integration.secret,
                     "content_type": "json",
                 },
-                "events": ["push", "pull_request", "create", "delete"],
+                "events": GITHUB_WEBHOOK_EVENTS,
             }
         )
 
