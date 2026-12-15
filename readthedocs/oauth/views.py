@@ -2,6 +2,8 @@ import hmac
 
 import structlog
 from django.conf import settings
+from django.core.exceptions import RequestDataTooBig
+from rest_framework import status
 from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -28,6 +30,15 @@ class GitHubAppWebhookView(APIView):
     authentication_classes = []
 
     def post(self, request):
+        try:
+            request.body  # noqa
+        except RequestDataTooBig:
+            log.info("Webhook payload too large.")
+            return Response(
+                {"detail": "Payload too large."},
+                status=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            )
+
         if not self._is_payload_signature_valid():
             log.debug("Invalid webhook signature")
             raise ValidationError("Invalid webhook signature")

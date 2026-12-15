@@ -8,6 +8,7 @@ from allauth.socialaccount.models import SocialAccount
 from django.conf import settings
 from django.contrib.auth.models import User
 from django.test import TestCase
+from django.test import override_settings
 from django.urls import reverse
 from django_dynamic_fixture import get
 
@@ -92,6 +93,14 @@ class TestGitHubAppWebhook(TestCase):
         return self.client.post(
             self.url, data=payload, content_type="application/json", headers=headers
         )
+
+    @override_settings(DATA_UPLOAD_MAX_MEMORY_SIZE=10)
+    @mock.patch("readthedocs.oauth.views.handle_github_app_webhook")
+    def test_payload_too_large(self, handle_github_app_webhook):
+        r = self.post_webhook("push", {"ref": "refs/heads/main"})
+        assert r.status_code == 413
+        assert r.data["detail"] == "Payload too large."
+        handle_github_app_webhook.delay.assert_not_called()
 
     @mock.patch.object(GitHubAppService, "sync")
     def test_installation_created(self, sync):
