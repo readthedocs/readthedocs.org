@@ -109,6 +109,43 @@ class BuildIsolatedInstanceTests(TestCase):
         asg.describe_auto_scaling_groups.assert_not_called()
         assert not BuildAPIKey.objects.is_valid(self.key)
 
+    def test_release_terminates_the_calling_instance(self, boto3_client):
+        """A build delivered twice is claimed by one instance and released by both."""
+        asg = self.asg(boto3_client)
+        other_instance_id = "i-0fedcba9876543210"
+
+        resp = self.client.post(self.release_url, {"builder": f"build-isolated-{other_instance_id}"})
+
+        assert resp.json() == {"state": "terminated", "decremented": True}
+        asg.set_instance_protection.assert_called_once_with(
+            InstanceIds=[other_instance_id],
+            AutoScalingGroupName="build-isolated",
+            ProtectedFromScaleIn=False,
+        )
+        asg.terminate_instance_in_auto_scaling_group.assert_called_once_with(
+            InstanceId=other_instance_id,
+            ShouldDecrementDesiredCapacity=True,
+        )
+        assert BuildAPIKey.objects.is_valid(self.key)
+
+    def test_release_revokes_the_key_for_the_instance_that_claimed_the_build(self, boto3_client):
+        asg = self.asg(boto3_client)
+
+        resp = self.client.post(self.release_url, {"builder": BUILDER})
+
+        assert resp.json() == {"state": "terminated", "decremented": True}
+        asg.terminate_instance_in_auto_scaling_group.assert_called_once_with(
+            InstanceId=INSTANCE_ID,
+            ShouldDecrementDesiredCapacity=True,
+        )
+        assert not BuildAPIKey.objects.is_valid(self.key)
+
+    def test_release_rejects_an_invalid_calling_instance(self, boto3_client):
+        resp = self.client.post(self.release_url, {"builder": "web-i-0123456789abcdef0"})
+
+        assert resp.status_code == 400
+        boto3_client.assert_not_called()
+
     def test_release_retries_without_decrement_at_min_size(self, boto3_client):
         asg = self.asg(boto3_client)
         asg.terminate_instance_in_auto_scaling_group.side_effect = [
