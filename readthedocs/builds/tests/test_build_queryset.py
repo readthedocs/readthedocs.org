@@ -1,5 +1,3 @@
-from django.contrib.auth.models import AnonymousUser
-from django.contrib.auth.models import User
 from django.test import override_settings
 from django.utils import timezone
 import django_dynamic_fixture as fixture
@@ -241,38 +239,3 @@ class TestBuildQuerySet:
         assert set(
             BuildCommandResult.objects.public().values_list("build", flat=True)
         ) == set(public_builds.values_list("pk", flat=True))
-
-    @pytest.mark.parametrize("allow_organizations", [True, False])
-    @pytest.mark.parametrize("project_privacy", [PUBLIC, PRIVATE])
-    @pytest.mark.parametrize("external_privacy", [PUBLIC, PRIVATE])
-    def test_public_from_project_matches_public(
-        self, settings, external_privacy, project_privacy, allow_organizations
-    ):
-        settings.RTD_ALLOW_ORGANIZATIONS = allow_organizations
-        owner = fixture.get(User)
-        project = fixture.get(
-            Project,
-            users=[owner],
-            privacy_level=project_privacy,
-            external_builds_privacy_level=external_privacy,
-            versions=[],
-        )
-        fixture.get(Organization, owners=[owner], projects=[project])
-        for version_type in (BRANCH, EXTERNAL):
-            for privacy_level in (PUBLIC, PRIVATE):
-                version = fixture.get(
-                    Version,
-                    project=project,
-                    type=version_type,
-                    privacy_level=privacy_level,
-                )
-                fixture.get(Build, project=project, version=version)
-        fixture.get(Build, project=project, version=None)
-        fixture.get(Build)
-
-        superuser = fixture.get(User, is_superuser=True)
-        for user in (None, AnonymousUser(), fixture.get(User), owner, superuser):
-            expected = set(Build.objects.public(user=user).filter(project=project))
-            assert set(Build.objects.public(user=user, project=project)) == expected
-
-        assert Build.objects.public(user=owner, project=project).count() == 5

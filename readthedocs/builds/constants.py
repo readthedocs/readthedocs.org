@@ -30,10 +30,6 @@ BUILD_FINAL_STATES = (
     BUILD_STATE_CANCELLED,
 )
 
-BUILD_ACTIVE_STATES = tuple(
-    state for state, _name in BUILD_STATE if state not in BUILD_FINAL_STATES
-)
-
 # Order a build moves through before reaching a final state.
 BUILD_STATE_ORDER = (
     BUILD_STATE_TRIGGERED,
