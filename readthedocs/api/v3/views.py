@@ -429,14 +429,16 @@ class BuildsViewSet(
     filterset_class = BuildFilter
     permission_classes = [ReadOnlyPermission | (IsAuthenticated & IsProjectAdmin)]
     throttle_classes = (PollingUserRateThrottle, PollingAnonRateThrottle)
-    permit_list_expands = [
-        "config",
-    ]
+    # ``commands`` can only be expanded on the detail endpoint,
+    # they are too expensive to include on listings.
+    permit_list_expands = []
 
     def get_queryset(self):
-        # The serializer reads ``build.version`` and ``build.project``
-        # for every build in the list.
-        return super().get_queryset().select_related("version", "project")
+        # The serializer reads ``build.version``, ``build.project``
+        # and ``build.config`` (``readthedocs_yaml_config``) for every build in the list.
+        return (
+            super().get_queryset().select_related("version", "project", "readthedocs_yaml_config")
+        )
 
 
 class BuildsCreateViewSet(BuildsViewSet, CreateModelMixin):
