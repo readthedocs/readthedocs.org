@@ -7,6 +7,7 @@ from functools import namedtuple
 from textwrap import dedent
 
 import structlog
+from django.core.exceptions import RequestDataTooBig
 from django.http import Http404
 from django.shortcuts import get_object_or_404
 from django.utils.crypto import constant_time_compare
@@ -954,7 +955,20 @@ class WebhookView(APIView):
         # By accessing `request.body` we are able to access `request.body` and
         # `request.data` later without any problem (mostly black magic).
         # See #4940 for more background.
-        request.body  # noqa
+        try:
+            request.body  # noqa
+        except RequestDataTooBig:
+            # Usually a push with a huge number of commits.
+            # We don't handle these, so reply with a clear error instead of failing.
+            log.info(
+                "Webhook payload too large.",
+                project_slug=project_slug,
+                integration_id=integration_pk,
+            )
+            return Response(
+                {"detail": "Payload too large."},
+                status=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            )
         integration = get_object_or_404(
             Integration,
             project__slug=project_slug,

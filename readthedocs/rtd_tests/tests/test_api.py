@@ -3572,6 +3572,18 @@ class IntegrationsTests(TestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertFalse(resp.data["build_triggered"])
 
+    @override_settings(DATA_UPLOAD_MAX_MEMORY_SIZE=10)
+    def test_webhook_payload_too_large(self, trigger_build):
+        client = APIClient()
+        resp = client.post(
+            f"/api/v2/webhook/{self.project.slug}/{self.github_integration.pk}/",
+            self.github_payload,
+            format="json",
+        )
+        assert resp.status_code == 413
+        assert resp.data["detail"] == "Payload too large."
+        trigger_build.assert_not_called()
+
     def test_generic_api_respects_basic_auth(self, trigger_build):
         client = APIClient()
         user = get(User)
