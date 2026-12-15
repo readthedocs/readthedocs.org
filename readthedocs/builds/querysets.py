@@ -206,6 +206,9 @@ class BuildQuerySet(NoReprQuerySet, models.QuerySet):
            External versions use the `Project.external_builds_privacy_level`
            field instead of its `privacy_level` field.
         """
+        if project:
+            return self._public_from_project(user=user, project=project)
+
         queryset = self.filter(
             version__privacy_level=constants.PUBLIC,
             version__project__privacy_level=constants.PUBLIC,
@@ -225,9 +228,32 @@ class BuildQuerySet(NoReprQuerySet, models.QuerySet):
                     admin=True,
                     member=True,
                 )
-        if project:
-            queryset = queryset.filter(project=project)
         return queryset.distinct()
+
+    def _public_from_project(self, user, project):
+        """
+        Get all allowed builds from a single project.
+
+        The project's privacy level and the user's access are resolved before building the query.
+        Checking them in SQL requires joins that keep Postgres from using the
+        ``(project, date)`` index, so it reads all the builds from the project.
+        """
+        queryset = self.filter(project=project)
+
+        if user and user.is_authenticated:
+            if user.is_superuser:
+                return queryset
+            user_projects = AdminPermission.projects(user=user, admin=True, member=True)
+            if user_projects.filter(pk=project.pk).exists():
+                return queryset
+
+        if project.privacy_level != constants.PUBLIC:
+            return queryset.none()
+
+        allowed = Q(version__privacy_level=constants.PUBLIC) & ~Q(version__type=EXTERNAL)
+        if project.external_builds_privacy_level == constants.PUBLIC:
+            allowed |= Q(version__type=EXTERNAL)
+        return queryset.filter(allowed)
 
     def api(self, user=None):
         return self.public(user)

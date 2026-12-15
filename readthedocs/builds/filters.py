@@ -4,6 +4,7 @@ import structlog
 from django.utils.translation import gettext_lazy as _
 from django_filters import ChoiceFilter
 
+from readthedocs.builds.constants import BUILD_ACTIVE_STATES
 from readthedocs.builds.constants import BUILD_FINAL_STATES
 from readthedocs.builds.constants import BUILD_STATE_FINISHED
 from readthedocs.builds.constants import EXTERNAL
@@ -61,7 +62,8 @@ class BuildListFilter(ModelFilterSet):
         super().__init__(*args, **kwargs)
 
     def get_version(self, queryset, _, version):
-        return queryset.filter(version__slug=version.slug)
+        # Filtering by the slug can't use the ``(version, date)`` index.
+        return queryset.filter(version=version)
 
     def get_version_queryset(self):
         # Copied from the version listing view. We need this here as this is
@@ -75,7 +77,8 @@ class BuildListFilter(ModelFilterSet):
 
     def get_state(self, queryset, _, value):
         if value == self.STATE_ACTIVE:
-            queryset = queryset.exclude(state__in=BUILD_FINAL_STATES)
+            # Excluding the final states can't use the index on ``state``.
+            queryset = queryset.filter(state__in=BUILD_ACTIVE_STATES)
         elif value == self.STATE_SUCCESS:
             queryset = queryset.filter(state=BUILD_STATE_FINISHED, success=True)
         elif value == self.STATE_FAILED:

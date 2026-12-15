@@ -8,6 +8,7 @@ from django_dynamic_fixture import get
 
 from readthedocs.builds.constants import (
     BUILD_STATE_CANCELLED,
+    BUILD_STATE_FINISHED,
     BUILD_STATE_INSTALLING,
     BUILD_STATE_TRIGGERED,
 )
@@ -151,3 +152,38 @@ class BuildViewsTests(TestCase):
         url = reverse("builds_detail", args=[self.project.slug, self.build.pk])
         response = self.client.get(url)
         self.assertEqual(response.status_code, 410)
+
+    def _get_builds_from_list(self, **filters):
+        url = reverse("builds_project_list", args=[self.project.slug])
+        response = self.client.get(url, filters)
+        assert response.status_code == 200
+        return list(response.context["build_qs"])
+
+    @mock.patch("readthedocs.builds.views.BuildList.max_builds_anonymous", 2)
+    def test_builds_list_view_is_limited_for_anonymous_users(self):
+        builds = [self.build]
+        for _ in range(3):
+            builds.append(get(Build, project=self.project, version=self.version))
+        builds.reverse()
+
+        assert self._get_builds_from_list() == builds[:2]
+
+        self.client.force_login(self.user)
+        assert self._get_builds_from_list() == builds
+
+        self.client.force_login(get(User))
+        assert self._get_builds_from_list() == builds
+
+    def test_builds_list_view_filters(self):
+        other_version = get(Version, project=self.project, privacy_level=PUBLIC, active=True)
+        finished_build = get(
+            Build,
+            project=self.project,
+            version=other_version,
+            state=BUILD_STATE_FINISHED,
+            success=True,
+        )
+
+        assert self._get_builds_from_list(version__slug=other_version.slug) == [finished_build]
+        assert self._get_builds_from_list(state="active") == [self.build]
+        assert self._get_builds_from_list(state="succeeded") == [finished_build]
