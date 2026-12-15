@@ -620,17 +620,15 @@ class UploadCompleteViewTests(UploadAPIEndpointMixin):
     def test_success_triggers_processing_task(self, storages_mock, app_mock):
         storage_mock = storages_mock.__getitem__.return_value
         storage_mock.exists.return_value = True
-        app_mock.send_task.return_value = mock.Mock(id="task-id-123")
-
         response = self.client.post(self.url, self.data)
         assert response.status_code == status.HTTP_202_ACCEPTED
-
-        self.build.refresh_from_db()
-        assert self.build.task_id == "task-id-123"
 
         app_mock.send_task.assert_called_once()
         call_kwargs = app_mock.send_task.call_args.kwargs
         assert call_kwargs["kwargs"]["build_pk"] == self.build.id
+
+        self.build.refresh_from_db()
+        assert self.build.task_id == call_kwargs["task_id"]
 
 
 @override_settings(ALLOW_PRIVATE_REPOS=False)
@@ -667,7 +665,6 @@ class UploadRTDTokenTests(UploadAPIEndpointMixin):
     @mock.patch("readthedocs.upload.api.views.storages")
     def test_upload(self, storages_mock, send_build_status, app_mock):
         self._mock_storage(storages_mock)
-        app_mock.send_task.return_value = mock.Mock(id="task-id-123")
 
         # The project is inferred from the token.
         response = self.client.post(self.initiate_url, self.data)
@@ -681,7 +678,7 @@ class UploadRTDTokenTests(UploadAPIEndpointMixin):
         )
         assert response.status_code == status.HTTP_202_ACCEPTED
         build.refresh_from_db()
-        assert build.task_id == "task-id-123"
+        assert build.task_id == app_mock.send_task.call_args.kwargs["task_id"]
 
     @mock.patch("readthedocs.projects.tasks.utils.send_build_status")
     @mock.patch("readthedocs.upload.api.views.storages")

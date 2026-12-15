@@ -40,6 +40,8 @@ messages = [
             ).strip(),
         ),
         type=INFO,
+        email_action_label=_("Contact support"),
+        email_action_url="mailto:{{SUPPORT_EMAIL}}",
     ),
     Message(
         id=RepositoryError.GENERIC,
@@ -227,6 +229,8 @@ messages = [
             ).strip(),
         ),
         type=INFO,
+        email_action_label=_("Go to project settings"),
+        email_action_url="{% url 'projects_edit' instance.slug %}",
     ),
     Message(
         id=MESSAGE_PROJECT_BUILDS_DISABLED_DUE_TO_CONSECUTIVE_FAILURES,
@@ -240,6 +244,8 @@ messages = [
             ).strip(),
         ),
         type=WARNING,
+        email_action_label=_("Go to project settings"),
+        email_action_url="{% url 'projects_edit' instance.slug %}",
     ),
     Message(
         id=MESSAGE_PROJECT_DEFAULT_VERSION_FROM_UPLOAD,
@@ -267,6 +273,8 @@ messages = [
             ).strip(),
         ),
         type=WARNING,
+        email_action_label=_("Create a redirect"),
+        email_action_url="{{redirect_url}}",
     ),
 ]
 registry.add(messages)
