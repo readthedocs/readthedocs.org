@@ -7,6 +7,7 @@ from functools import namedtuple
 from textwrap import dedent
 
 import structlog
+from django.core.exceptions import RequestDataTooBig
 from django.http import Http404
 from django.shortcuts import get_object_or_404
 from django.utils.crypto import constant_time_compare
@@ -55,6 +56,8 @@ GITHUB_PULL_REQUEST_REOPENED = "reopened"
 GITHUB_PULL_REQUEST_SYNC = "synchronize"
 GITHUB_CREATE = "create"
 GITHUB_DELETE = "delete"
+# Events we subscribe to when creating a GitHub webhook.
+GITHUB_WEBHOOK_EVENTS = [GITHUB_PUSH, GITHUB_PULL_REQUEST, GITHUB_CREATE, GITHUB_DELETE]
 GITLAB_MERGE_REQUEST = "merge_request"
 GITLAB_MERGE_REQUEST_CLOSE = "close"
 GITLAB_MERGE_REQUEST_MERGE = "merge"
@@ -422,6 +425,12 @@ class GitHubWebhookView(WebhookMixin, APIView):
 
     integration_type = Integration.GITHUB_WEBHOOK
     invalid_payload_msg = "Payload not valid, invalid or missing signature"
+
+    def post(self, request, project_slug):
+        event = request.headers.get(GITHUB_EVENT_HEADER, GITHUB_PUSH)
+        if event not in (GITHUB_PING, *GITHUB_WEBHOOK_EVENTS):
+            return Response({"detail": "Unhandled webhook event"})
+        return super().post(request, project_slug)
 
     def get_data(self):
         if self.request.content_type == "application/x-www-form-urlencoded":
@@ -954,7 +963,20 @@ class WebhookView(APIView):
         # By accessing `request.body` we are able to access `request.body` and
         # `request.data` later without any problem (mostly black magic).
         # See #4940 for more background.
-        request.body  # noqa
+        try:
+            request.body  # noqa
+        except RequestDataTooBig:
+            # Usually a push with a huge number of commits.
+            # We don't handle these, so reply with a clear error instead of failing.
+            log.info(
+                "Webhook payload too large.",
+                project_slug=project_slug,
+                integration_id=integration_pk,
+            )
+            return Response(
+                {"detail": "Payload too large."},
+                status=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            )
         integration = get_object_or_404(
             Integration,
             project__slug=project_slug,

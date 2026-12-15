@@ -2,6 +2,7 @@
 
 import datetime
 import re
+import uuid
 
 import structlog
 from django.conf import settings
@@ -327,6 +328,17 @@ def submit_to_build_isolated(*, project, build):
     no_self_terminate = project.has_feature(Feature.KEEP_BUILD_ISOLATED_INSTANCE)
 
     queue = get_build_isolated_queue(project.build_queue)
+
+    # Save the worker task id so ``cancel_build`` can revoke it, and record the
+    # dispatch time so the reaper can spot builds no builder ever picked up.
+    #
+    # Saved before the task is sent: a builder picks the task up within
+    # milliseconds, and admission dispatches again any build it still finds
+    # without a task id.
+    build.task_id = str(uuid.uuid4())
+    build.dispatched_date = timezone.now()
+    build.save(update_fields=["task_id", "dispatched_date"])
+
     log.info("Dispatching build to build-isolated queue.", queue=queue)
     result = app.send_task(
         settings.RTD_BUILD_ISOLATED_TASK_NAME,
@@ -337,13 +349,8 @@ def submit_to_build_isolated(*, project, build):
             "no_self_terminate": no_self_terminate,
         },
         queue=queue,
+        task_id=build.task_id,
     )
-
-    # Save the worker task id so ``cancel_build`` can revoke it, and record the
-    # dispatch time so the reaper can spot builds no builder ever picked up.
-    build.task_id = result.id
-    build.dispatched_date = timezone.now()
-    build.save()
 
     return result, build
 

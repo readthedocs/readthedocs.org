@@ -125,6 +125,23 @@ class APIBuildTests(TestCase):
         self.assertEqual(r.status_code, 204)
         self.assertIsNotNone(build.healthcheck)
 
+        # A change made to the build while the healthcheck is handled is kept.
+        now = timezone.now()
+
+        def builder_updates_the_state():
+            Build.objects.filter(pk=build.pk).update(state=BUILD_STATE_BUILDING)
+            return now
+
+        with mock.patch(
+            "readthedocs.api.v2.views.model_views.timezone.now",
+            side_effect=builder_updates_the_state,
+        ):
+            r = client.post(reverse("build-healthcheck", args=(build.pk,), query={"builder": "build-a1b2c3"}))
+        build.refresh_from_db()
+
+        self.assertEqual(r.status_code, 204)
+        self.assertEqual(build.state, BUILD_STATE_BUILDING)
+
         # Build invalid builder
         build.healthcheck = None
         build.save()
@@ -2599,6 +2616,24 @@ class IntegrationsTests(TestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(resp.data["detail"], "Unhandled webhook event")
 
+    def test_github_ignored_event_does_no_work(self, trigger_build):
+        client = APIClient()
+        payload = {"action": "completed", "repository": {"default_branch": "main"}}
+        headers = {
+            GITHUB_EVENT_HEADER: "check_run",
+            GITHUB_SIGNATURE_HEADER: get_signature(self.github_integration, payload),
+        }
+        with self.assertNumQueries(0):
+            resp = client.post(
+                "/api/v2/webhook/github/{}/".format(self.project.slug),
+                payload,
+                format="json",
+                headers=headers,
+            )
+        assert resp.status_code == 200
+        assert resp.data["detail"] == "Unhandled webhook event"
+        assert not self.github_integration.exchanges.exists()
+
     def test_github_pull_request_opened_event_invalid_payload(self, trigger_build):
         client = APIClient()
 
@@ -3571,6 +3606,18 @@ class IntegrationsTests(TestCase):
         )
         self.assertEqual(resp.status_code, 200)
         self.assertFalse(resp.data["build_triggered"])
+
+    @override_settings(DATA_UPLOAD_MAX_MEMORY_SIZE=10)
+    def test_webhook_payload_too_large(self, trigger_build):
+        client = APIClient()
+        resp = client.post(
+            f"/api/v2/webhook/{self.project.slug}/{self.github_integration.pk}/",
+            self.github_payload,
+            format="json",
+        )
+        assert resp.status_code == 413
+        assert resp.data["detail"] == "Payload too large."
+        trigger_build.assert_not_called()
 
     def test_generic_api_respects_basic_auth(self, trigger_build):
         client = APIClient()
