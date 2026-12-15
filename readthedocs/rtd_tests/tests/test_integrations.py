@@ -1,6 +1,8 @@
+import base64
 import io
 
 import django_dynamic_fixture as fixture
+from django.contrib.auth.models import User
 from django.test import TestCase
 from rest_framework.test import APIClient
 
@@ -49,7 +51,6 @@ class HttpExchangeTests(TestCase):
             exchange.request_headers,
             {
                 "Content-Type": "application/json",
-                "Cookie": "",
                 "X-Hub-Signature-256": signature,
             },
         )
@@ -99,7 +100,6 @@ class HttpExchangeTests(TestCase):
             exchange.request_headers,
             {
                 "Content-Type": "application/x-www-form-urlencoded",
-                "Cookie": "",
                 "X-Hub-Signature-256": signature,
             },
         )
@@ -203,16 +203,39 @@ class HttpExchangeTests(TestCase):
             HTTP_X_FORWARDED_FOR="1.2.3.4",
             HTTP_X_REAL_IP="5.6.7.8",
             HTTP_X_FOO="bar",
+            HTTP_PROXY_AUTHORIZATION="Basic c3VwZXI6dGVzdA==",
+            HTTP_COOKIE="sessionid=secret",
         )
         exchange = HttpExchange.objects.get(integrations=integration)
         self.assertEqual(
             exchange.request_headers,
             {
                 "Content-Type": "application/json",
-                "Cookie": "",
                 "X-Foo": "bar",
             },
         )
+
+    def test_credentials_are_removed_from_request_headers(self):
+        """The caller's basic auth credentials are not stored with the exchange."""
+        user = fixture.get(User, username="maintainer")
+        user.set_password("password")
+        user.save()
+        project = fixture.get(Project, main_language_project=None, users=[user])
+        integration = Integration.objects.create(
+            project=project,
+            integration_type=Integration.API_WEBHOOK,
+        )
+        client = APIClient()
+        credentials = base64.b64encode(b"maintainer:password").decode()
+        resp = client.post(
+            "/api/v2/webhook/{}/{}/".format(project.slug, integration.pk),
+            {"branches": "nonexistent"},
+            HTTP_AUTHORIZATION="Basic {}".format(credentials),
+        )
+        assert resp.status_code == 200
+        exchange = HttpExchange.objects.get(integrations=integration)
+        assert "Authorization" not in exchange.request_headers
+        assert "Cookie" not in exchange.request_headers
 
 
 class HttpExchangeFormattingTests(TestCase):
