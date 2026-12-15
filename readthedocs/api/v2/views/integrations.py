@@ -37,6 +37,7 @@ from readthedocs.core.views.hooks import trigger_sync_versions
 from readthedocs.integrations.models import HttpExchange
 from readthedocs.integrations.models import Integration
 from readthedocs.notifications.models import Notification
+from readthedocs.oauth.constants import GITHUB_WEBHOOK_EVENTS
 from readthedocs.projects.models import Project
 from readthedocs.projects.notifications import MESSAGE_PROJECT_DEPRECATED_WEBHOOK
 from readthedocs.vcs_support.backends.git import parse_version_from_ref
@@ -55,13 +56,6 @@ GITHUB_PULL_REQUEST_REOPENED = "reopened"
 GITHUB_PULL_REQUEST_SYNC = "synchronize"
 GITHUB_CREATE = "create"
 GITHUB_DELETE = "delete"
-GITHUB_HANDLED_EVENTS = (
-    GITHUB_PING,
-    GITHUB_PUSH,
-    GITHUB_PULL_REQUEST,
-    GITHUB_CREATE,
-    GITHUB_DELETE,
-)
 GITLAB_MERGE_REQUEST = "merge_request"
 GITLAB_MERGE_REQUEST_CLOSE = "close"
 GITLAB_MERGE_REQUEST_MERGE = "merge"
@@ -432,7 +426,7 @@ class GitHubWebhookView(WebhookMixin, APIView):
 
     def post(self, request, project_slug):
         event = request.headers.get(GITHUB_EVENT_HEADER, GITHUB_PUSH)
-        if event not in GITHUB_HANDLED_EVENTS:
+        if event not in (GITHUB_PING, *GITHUB_WEBHOOK_EVENTS):
             return Response({"detail": "Unhandled webhook event"})
         return super().post(request, project_slug)
 
