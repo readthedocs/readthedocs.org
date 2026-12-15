@@ -1438,6 +1438,35 @@ class TestAddonsConfigForm(TestCase):
             form.errors["__all__"][0],
         )
 
+    def _customscript_data(self, src):
+        return {
+            "enabled": True,
+            "customscript_enabled": True,
+            "customscript_src": src,
+            "flyout_sorting": ADDONS_FLYOUT_SORTING_CALVER,
+            "flyout_position": "bottom-left",
+        }
+
+    def test_addonsconfig_form_customscript_src_valid(self):
+        for src in ("https://example.com/custom.js", "/_static/custom.js"):
+            form = AddonsConfigForm(data=self._customscript_data(src), project=self.project)
+            assert form.is_valid(), form.errors
+            form.save()
+            self.project.addons.refresh_from_db()
+            assert self.project.addons.customscript_src == src
+
+    def test_addonsconfig_form_customscript_src_invalid(self):
+        for src in (
+            "javascript:alert(1)",
+            "data:text/javascript,alert(1)",
+            "ftp://example.com/custom.js",
+        ):
+            form = AddonsConfigForm(data=self._customscript_data(src), project=self.project)
+            assert not form.is_valid()
+            assert form.errors["customscript_src"] == [
+                "Enter a URL starting with https://, or a path like /_static/custom.js."
+            ]
+
 
 class TestAddonsConfigFormOptionsBaseVersion(TestCase):
     def setUp(self):
