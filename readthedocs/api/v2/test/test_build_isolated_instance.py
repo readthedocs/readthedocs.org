@@ -80,6 +80,21 @@ class BuildIsolatedInstanceTests(TestCase):
             ProtectedFromScaleIn=True,
         )
 
+    def test_protect_keeps_changes_made_to_the_build_meanwhile(self, boto3_client):
+        """The dispatcher can still be saving the task id when the builder calls in."""
+
+        def dispatcher_saves_the_task(**kwargs):
+            Build.objects.filter(pk=self.build.pk).update(task_id="task-id")
+
+        self.asg(boto3_client).set_instance_protection.side_effect = dispatcher_saves_the_task
+
+        resp = self.client.post(self.protect_url, {"builder": BUILDER})
+
+        assert resp.status_code == 204
+        self.build.refresh_from_db()
+        assert self.build.builder == BUILDER
+        assert self.build.task_id == "task-id"
+
     def test_release_rejects_unclaimed_builds(self, boto3_client):
         self.build.builder = ""
         self.build.save()
