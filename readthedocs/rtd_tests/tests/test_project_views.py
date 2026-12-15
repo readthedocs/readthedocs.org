@@ -737,9 +737,35 @@ class TestBadges(TestCase):
         self.assertContains(res, "unknown")
 
     def test_badge_caching(self):
+        # Badges for public versions can be cached publicly for a short time.
         res = self.client.get(self.badge_url, {"version": self.version.slug})
-        self.assertTrue("must-revalidate" in res["Cache-Control"])
-        self.assertTrue("no-cache" in res["Cache-Control"])
+        self.assertIn("public", res["Cache-Control"])
+        self.assertIn("max-age=300", res["Cache-Control"])
+        self.assertNotIn("no-cache", res["Cache-Control"])
+
+    def test_badge_caching_unknown_version(self):
+        res = self.client.get(self.badge_url, {"version": "fake-version"})
+        self.assertIn("no-cache", res["Cache-Control"])
+        self.assertIn("must-revalidate", res["Cache-Control"])
+        self.assertIn("private", res["Cache-Control"])
+
+    def test_badge_caching_private_version(self):
+        self.version.privacy_level = "private"
+        self.version.save()
+
+        res = self.client.get(self.badge_url, {"version": self.version.slug})
+        self.assertIn("no-cache", res["Cache-Control"])
+        self.assertIn("private", res["Cache-Control"])
+
+        res = self.client.get(
+            self.badge_url,
+            {
+                "token": ProjectBadgeView.get_project_token(self.project.slug),
+                "version": self.version.slug,
+            },
+        )
+        self.assertIn("no-cache", res["Cache-Control"])
+        self.assertIn("private", res["Cache-Control"])
 
     def test_passing_badge(self):
         get(
