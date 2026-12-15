@@ -15,10 +15,11 @@ from django.shortcuts import get_object_or_404
 from django.shortcuts import redirect
 from django.shortcuts import render
 from django.urls import reverse
+from django.utils.cache import add_never_cache_headers
+from django.utils.cache import patch_cache_control
 from django.utils.crypto import constant_time_compare
 from django.utils.encoding import force_bytes
 from django.views import View
-from django.views.decorators.cache import never_cache
 from django.views.generic import DetailView
 from django.views.generic import ListView
 from taggit.models import Tag
@@ -41,6 +42,7 @@ from readthedocs.projects.views.mixins import ProjectRelationListMixin
 from readthedocs.proxito.views.mixins import ServeDocsMixin
 
 from ..constants import PRIVATE
+from ..constants import PUBLIC
 from .base import ProjectOnboardMixin
 from .base import ProjectSpamMixin
 
@@ -177,9 +179,16 @@ class ProjectBadgeView(View):
     * ``version`` the version for the project (latest [default], stable, etc.)
     * ``style`` the style of the badge (flat [default], plastic, etc.)
     * ``token`` a project-specific token needed to access private versions
+
+    Badges for public versions of public projects are cacheable
+    for a short period of time (``cache_max_age``),
+    so services like GitHub's image proxy (camo) can cache them
+    instead of requesting them on every page view and getting rate limited.
+    Badges for private versions (or requested with a token) are never cached.
     """
 
     http_method_names = ["get", "head", "options"]
+    cache_max_age = 60 * 5
     STATUS_UNKNOWN = "unknown"
     STATUS_PASSING = "passing"
     STATUS_FAILING = "failing"
@@ -220,7 +229,24 @@ class ProjectBadgeView(View):
                 else:
                     status = self.STATUS_FAILING
 
-        return self.serve_badge(request, status)
+        response = self.serve_badge(request, status)
+        if response.status_code == 200 and self.can_be_cached(token, version):
+            patch_cache_control(response, public=True, max_age=self.cache_max_age)
+        else:
+            add_never_cache_headers(response)
+        return response
+
+    def can_be_cached(self, token, version):
+        """
+        Check if the badge can be cached publicly.
+
+        Only badges from public versions of public projects,
+        not requested with a token, can be cached.
+        Other badges depend on the user or token making the request.
+        """
+        if token or not version:
+            return False
+        return version.is_public and version.project.privacy_level == PUBLIC
 
     def get_style(self, request):
         style = request.GET.get("style", "flat")
@@ -301,7 +327,7 @@ class ProjectBadgeView(View):
         return constant_time_compare(token, expected_token)
 
 
-project_badge = never_cache(ProjectBadgeView.as_view())
+project_badge = ProjectBadgeView.as_view()
 
 
 class ProjectDownloadMediaBase(CDNCacheControlMixin, CDNCacheTagsMixin, ServeDocsMixin, View):
