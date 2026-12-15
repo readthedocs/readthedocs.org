@@ -1,10 +1,10 @@
 # AI Instructions for Read the Docs
 
-This file has two parts, split by the `BEGIN REPO-SPECIFIC RULES` marker.
-Everything above the marker is shared by every Read the Docs repo:
-it lives in the `common` repo, and `sync-agents.sh` copies it to the others.
+The shared rules below live in `AGENTS.md` in the `common` repo.
+In every other repo, `sync-agents.sh` generates `AGENTS.md`
+from those shared rules followed by that repo's own `AGENTS.local.md`.
 Agents don't work with symlinks or submodules, so this is best for now.
-Everything below the marker applies only to the repo you are in, and is edited there.
+To change a rule, edit `AGENTS.md` in `common` or the repo's `AGENTS.local.md`, never a generated `AGENTS.md`.
 When the two conflict, the repo's own rules win.
 
 ## Team interaction
@@ -82,8 +82,6 @@ These apply wherever you write Python.
 - Use `_id`, not `_pk`: `invitation_id=invitation.pk`
 - Don't use bare keys like `project=`, `build=`, or `username=`
 - Bind repeated context once with `log.bind(...)` instead of passing it to every call
-
-<!-- BEGIN REPO-SPECIFIC RULES: everything above is synced from readthedocs/common; edit below in this repo -->
 
 # readthedocs.org
 
