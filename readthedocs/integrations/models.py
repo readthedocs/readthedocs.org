@@ -30,10 +30,15 @@ from .utils import normalize_request_payload
 class HttpExchangeManager(models.Manager):
     """HTTP exchange manager methods."""
 
-    # Filter rules for request headers to remove from the output
+    # Filter rules for request headers to remove from the output.
+    # Credentials are never stored: the exchange is shown to every admin of
+    # the project and the generic API webhook accepts basic and session auth.
     REQ_FILTER_RULES = [
         re.compile("^X-Forwarded-.*$", re.I),
         re.compile("^X-Real-Ip$", re.I),
+        re.compile("^Authorization$", re.I),
+        re.compile("^Proxy-Authorization$", re.I),
+        re.compile("^Cookie$", re.I),
     ]
 
     @transaction.atomic

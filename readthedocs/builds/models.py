@@ -466,6 +466,7 @@ class Version(TimeStampedModel):
             attached_to=self.project,
             message_id=MESSAGE_PROJECT_VERSION_SLUG_CHANGED,
             dismissable=True,
+            send_email=True,
             format_values={
                 "from_slug": from_slug,
                 "to_slug": self.slug,

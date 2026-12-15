@@ -85,11 +85,13 @@ messages = [
         body=_(
             textwrap.dedent(
                 """
-            The organization "{{instance.slug}}" is currently disabled. You need to <a href="{% url 'subscription_detail' instance.slug %}">renew your subscription</a> to keep using Read the Docs
+            The organization "{{instance.slug}}" is currently disabled. You need to <a href="{% url 'subscription_detail' instance.slug %}">renew your subscription</a> to keep using Read the Docs.
             """
             ).strip(),
         ),
         type=INFO,
+        email_action_label=_("Renew your subscription"),
+        email_action_url="{% url 'subscription_detail' instance.slug %}",
     ),
 ]
 registry.add(messages)

@@ -16,8 +16,8 @@
 # Caching strategy:
 #   Each test job caches ~/.local/lib (tox packages) and .tox (virtualenvs
 #   with all deps). Both save_cache and restore_cache use an exact checksum
-#   key — on a cache miss (requirements changed), a full install runs and
-#   a new cache is saved. CircleCI keys are immutable (never overwritten).
+#   key — on a cache miss (requirements or the image's Python version changed),
+#   a full install runs and a new cache is saved. CircleCI keys are immutable (never overwritten).
 #   Bump "v1" in key names to bust all caches.
 #   See: https://circleci.com/docs/guides/optimize/caching/
 #
@@ -51,6 +51,11 @@ commands:
           name: Include ext-theme commit hash in cache key
           command: |
             git ls-remote https://github.com/readthedocs/ext-theme.git HEAD >> requirements-cache-key.txt
+      - run:
+          # The cached tox scripts and virtualenvs point to the image's Python,
+          # so a new Python release in the image needs a new cache.
+          name: Include Python version in cache key
+          command: python --version >> requirements-cache-key.txt
 
   install-rclone:
     description: Install the rclone version from the Ubuntu package production uses
