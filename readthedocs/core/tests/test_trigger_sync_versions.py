@@ -49,6 +49,16 @@ class TestTriggerSyncVersions(TestCase):
         assert kwargs["kwargs"]["build_api_key"]
         assert kwargs["kwargs"]["environment"]["RTD_PRODUCTION_DOMAIN"]
 
+    def test_isolated_projects_sync_on_their_build_queue_fleet(self, sync_repository_task, app):
+        self.project.build_queue = "build:large"
+        self.project.save()
+        self._enable_build_isolated()
+
+        trigger_sync_versions(self.project)
+
+        _, kwargs = app.send_task.call_args
+        assert kwargs["queue"] == "build:isolated-large"
+
     def test_a_burst_dispatches_a_single_sync(self, sync_repository_task, app):
         # A tag push sends one webhook per ref; they all ask for the same sync.
         self._enable_build_isolated()
