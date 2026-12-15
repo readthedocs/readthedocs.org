@@ -125,6 +125,23 @@ class APIBuildTests(TestCase):
         self.assertEqual(r.status_code, 204)
         self.assertIsNotNone(build.healthcheck)
 
+        # A change made to the build while the healthcheck is handled is kept.
+        now = timezone.now()
+
+        def builder_updates_the_state():
+            Build.objects.filter(pk=build.pk).update(state=BUILD_STATE_BUILDING)
+            return now
+
+        with mock.patch(
+            "readthedocs.api.v2.views.model_views.timezone.now",
+            side_effect=builder_updates_the_state,
+        ):
+            r = client.post(reverse("build-healthcheck", args=(build.pk,), query={"builder": "build-a1b2c3"}))
+        build.refresh_from_db()
+
+        self.assertEqual(r.status_code, 204)
+        self.assertEqual(build.state, BUILD_STATE_BUILDING)
+
         # Build invalid builder
         build.healthcheck = None
         build.save()

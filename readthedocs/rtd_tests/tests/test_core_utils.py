@@ -322,11 +322,27 @@ class BuildIsolatedConcurrencyTests(TestCase):
         assert task is None
         build.refresh_from_db()
         assert build.state == BUILD_STATE_TRIGGERED
-        assert build.task_id == "task-id"
+        assert build.task_id == send_task.call_args.kwargs["task_id"]
         assert build.dispatched_date is not None
         assert send_task.call_count == 1
         assert send_task.call_args.kwargs["queue"] == "build:isolated"
         assert build.notifications.count() == 0
+
+    @mock.patch("readthedocs.core.utils.app.send_task")
+    def test_build_is_marked_dispatched_before_the_task_is_sent(self, send_task):
+        """A builder can pick the task up before ``send_task`` even returns."""
+        build = self._queued_build(minutes_ago=1)
+        seen = {}
+
+        def record_build(*args, **kwargs):
+            seen["build"] = Build.objects.get(pk=build.pk)
+
+        send_task.side_effect = record_build
+
+        admit_project_builds(self.project)
+
+        assert seen["build"].task_id == send_task.call_args.kwargs["task_id"]
+        assert seen["build"].dispatched_date is not None
 
     @mock.patch("readthedocs.core.utils.app.send_task")
     def test_trigger_build_isolated_path_dispatches_large_projects_to_the_large_fleet(
@@ -380,7 +396,7 @@ class BuildIsolatedConcurrencyTests(TestCase):
         # The 3 oldest are dispatched, no notification.
         for build in builds[:3]:
             assert build.dispatched_date is not None
-            assert build.task_id == "task-id"
+            assert build.task_id is not None
             assert build.notifications.count() == 0
 
         # The 2 newest are blocked with the concurrency notification, not sent.
@@ -413,7 +429,7 @@ class BuildIsolatedConcurrencyTests(TestCase):
         assert pending_upload.notifications.count() == 0
 
         queued.refresh_from_db()
-        assert queued.task_id == "task-id"
+        assert queued.task_id == send_task.call_args.kwargs["task_id"]
         assert send_task.call_count == 1
 
     @mock.patch("readthedocs.core.utils.app.send_task")

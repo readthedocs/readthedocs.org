@@ -348,7 +348,7 @@ class BuildViewSet(DisableListEndpoint, UpdateModelMixin, UserSelectViewSet):
             raise Http404()
 
         build.healthcheck = timezone.now()
-        build.save()
+        build.save(update_fields=["healthcheck"])
         return Response(status=status.HTTP_204_NO_CONTENT)
 
     def retrieve(self, *args, **kwargs):
@@ -409,8 +409,10 @@ class BuildViewSet(DisableListEndpoint, UpdateModelMixin, UserSelectViewSet):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
+        # Only ``builder``: the dispatcher or the builder itself can update the
+        # build while the Auto Scaling call above is in flight.
         build.builder = builder
-        build.save()
+        build.save(update_fields=["builder"])
         return Response(status=status.HTTP_204_NO_CONTENT)
 
     @decorators.action(
