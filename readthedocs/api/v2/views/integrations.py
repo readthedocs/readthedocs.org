@@ -431,20 +431,8 @@ class GitHubWebhookView(WebhookMixin, APIView):
     invalid_payload_msg = "Payload not valid, invalid or missing signature"
 
     def post(self, request, project_slug):
-        """
-        Answer events we don't act on before doing any work.
-
-        Repositories can be configured to send every event (CI runs, statuses, comments),
-        which is far more traffic than the events that build or sync anything.
-        """
         event = request.headers.get(GITHUB_EVENT_HEADER, GITHUB_PUSH)
         if event not in GITHUB_HANDLED_EVENTS:
-            log.info(
-                "Unhandled webhook event",
-                project_slug=project_slug,
-                integration_type=self.integration_type,
-                webhook_event=event,
-            )
             return Response({"detail": "Unhandled webhook event"})
         return super().post(request, project_slug)
 
