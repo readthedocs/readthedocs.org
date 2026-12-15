@@ -37,7 +37,6 @@ from readthedocs.core.views.hooks import trigger_sync_versions
 from readthedocs.integrations.models import HttpExchange
 from readthedocs.integrations.models import Integration
 from readthedocs.notifications.models import Notification
-from readthedocs.oauth.constants import GITHUB_WEBHOOK_EVENTS
 from readthedocs.projects.models import Project
 from readthedocs.projects.notifications import MESSAGE_PROJECT_DEPRECATED_WEBHOOK
 from readthedocs.vcs_support.backends.git import parse_version_from_ref
@@ -56,6 +55,8 @@ GITHUB_PULL_REQUEST_REOPENED = "reopened"
 GITHUB_PULL_REQUEST_SYNC = "synchronize"
 GITHUB_CREATE = "create"
 GITHUB_DELETE = "delete"
+# Events we subscribe to when creating a GitHub webhook.
+GITHUB_WEBHOOK_EVENTS = [GITHUB_PUSH, GITHUB_PULL_REQUEST, GITHUB_CREATE, GITHUB_DELETE]
 GITLAB_MERGE_REQUEST = "merge_request"
 GITLAB_MERGE_REQUEST_CLOSE = "close"
 GITLAB_MERGE_REQUEST_MERGE = "merge"
