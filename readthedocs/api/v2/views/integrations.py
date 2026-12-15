@@ -55,6 +55,13 @@ GITHUB_PULL_REQUEST_REOPENED = "reopened"
 GITHUB_PULL_REQUEST_SYNC = "synchronize"
 GITHUB_CREATE = "create"
 GITHUB_DELETE = "delete"
+GITHUB_HANDLED_EVENTS = (
+    GITHUB_PING,
+    GITHUB_PUSH,
+    GITHUB_PULL_REQUEST,
+    GITHUB_CREATE,
+    GITHUB_DELETE,
+)
 GITLAB_MERGE_REQUEST = "merge_request"
 GITLAB_MERGE_REQUEST_CLOSE = "close"
 GITLAB_MERGE_REQUEST_MERGE = "merge"
@@ -422,6 +429,24 @@ class GitHubWebhookView(WebhookMixin, APIView):
 
     integration_type = Integration.GITHUB_WEBHOOK
     invalid_payload_msg = "Payload not valid, invalid or missing signature"
+
+    def post(self, request, project_slug):
+        """
+        Answer events we don't act on before doing any work.
+
+        Repositories can be configured to send every event (CI runs, statuses, comments),
+        which is far more traffic than the events that build or sync anything.
+        """
+        event = request.headers.get(GITHUB_EVENT_HEADER, GITHUB_PUSH)
+        if event not in GITHUB_HANDLED_EVENTS:
+            log.info(
+                "Unhandled webhook event",
+                project_slug=project_slug,
+                integration_type=self.integration_type,
+                webhook_event=event,
+            )
+            return Response({"detail": "Unhandled webhook event"})
+        return super().post(request, project_slug)
 
     def get_data(self):
         if self.request.content_type == "application/x-www-form-urlencoded":
