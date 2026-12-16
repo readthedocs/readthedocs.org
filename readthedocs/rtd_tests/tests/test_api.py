@@ -3009,62 +3009,62 @@ class IntegrationsTests(TestCase):
                 args=[latest_version.pk], kwargs={"build_api_key": mock.ANY}
             )
 
-        def test_gitlab_invalid_webhook(self, trigger_build):
-            """GitLab webhook unhandled event."""
-            client = APIClient()
-            resp = client.post(
-                "/api/v2/webhook/gitlab/{}/".format(self.project.slug),
-                {"object_kind": "pull_request"},
-                format="json",
-                headers={
-                    GITLAB_TOKEN_HEADER: self.gitlab_integration.secret,
-                },
-            )
-            self.assertEqual(resp.status_code, 200)
-            self.assertEqual(resp.data["detail"], "Unhandled webhook event")
-
-        def test_gitlab_invalid_payload(self, trigger_build):
-            client = APIClient()
-            wrong_secret = "1234"
-            self.assertNotEqual(self.gitlab_integration.secret, wrong_secret)
-            headers = {
-                GITLAB_TOKEN_HEADER: wrong_secret,
-            }
-            resp = client.post(
-                reverse("api_webhook_gitlab", kwargs={"project_slug": self.project.slug}),
-                self.gitlab_payload,
-                format="json",
-                headers=headers,
-            )
-            self.assertEqual(resp.status_code, 400)
-            self.assertEqual(resp.data["detail"], GitLabWebhookView.invalid_payload_msg)
-
-        def test_gitlab_valid_payload(self, trigger_build):
-            client = APIClient()
-            headers = {
+    def test_gitlab_invalid_webhook(self, trigger_build):
+        """GitLab webhook unhandled event."""
+        client = APIClient()
+        resp = client.post(
+            "/api/v2/webhook/gitlab/{}/".format(self.project.slug),
+            {"object_kind": "pull_request"},
+            format="json",
+            headers={
                 GITLAB_TOKEN_HEADER: self.gitlab_integration.secret,
-            }
-            resp = client.post(
-                reverse("api_webhook_gitlab", kwargs={"project_slug": self.project.slug}),
-                {"object_kind": "pull_request"},
-                format="json",
-                headers=headers,
-            )
-            self.assertEqual(resp.status_code, 200)
+            },
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.data["detail"], "Unhandled webhook event")
 
-        def test_gitlab_empty_token(self, trigger_build):
-            client = APIClient()
-            headers = {
-                GITLAB_TOKEN_HEADER: "",
-            }
-            resp = client.post(
-                reverse("api_webhook_gitlab", kwargs={"project_slug": self.project.slug}),
-                {"object_kind": "pull_request"},
-                format="json",
-                headers=headers,
-            )
-            self.assertEqual(resp.status_code, 400)
-            self.assertEqual(resp.data["detail"], GitLabWebhookView.invalid_payload_msg)
+    def test_gitlab_invalid_payload(self, trigger_build):
+        client = APIClient()
+        wrong_secret = "1234"
+        self.assertNotEqual(self.gitlab_integration.secret, wrong_secret)
+        headers = {
+            GITLAB_TOKEN_HEADER: wrong_secret,
+        }
+        resp = client.post(
+            reverse("api_webhook_gitlab", kwargs={"project_slug": self.project.slug}),
+            self.gitlab_payload,
+            format="json",
+            headers=headers,
+        )
+        self.assertEqual(resp.status_code, 400)
+        self.assertEqual(resp.data["detail"], GitLabWebhookView.invalid_payload_msg)
+
+    def test_gitlab_valid_payload(self, trigger_build):
+        client = APIClient()
+        headers = {
+            GITLAB_TOKEN_HEADER: self.gitlab_integration.secret,
+        }
+        resp = client.post(
+            reverse("api_webhook_gitlab", kwargs={"project_slug": self.project.slug}),
+            {"object_kind": "pull_request"},
+            format="json",
+            headers=headers,
+        )
+        self.assertEqual(resp.status_code, 200)
+
+    def test_gitlab_empty_token(self, trigger_build):
+        client = APIClient()
+        headers = {
+            GITLAB_TOKEN_HEADER: "",
+        }
+        resp = client.post(
+            reverse("api_webhook_gitlab", kwargs={"project_slug": self.project.slug}),
+            {"object_kind": "pull_request"},
+            format="json",
+            headers=headers,
+        )
+        self.assertEqual(resp.status_code, 400)
+        self.assertEqual(resp.data["detail"], GitLabWebhookView.invalid_payload_msg)
 
     @mock.patch("readthedocs.api.v2.views.integrations.trigger_build")
     def test_gitlab_merge_request_open_event(self, trigger_build, core_trigger_build):
