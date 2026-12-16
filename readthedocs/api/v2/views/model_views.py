@@ -111,10 +111,6 @@ class DisableListEndpoint:
     """
 
     def list(self, *args, **kwargs):
-        # Using private repos will list resources the user has access to.
-        if settings.ALLOW_PRIVATE_REPOS:
-            return super().list(*args, **kwargs)
-
         disabled = True
 
         # DRF strips whitespaces from query params, and if the final string is empty

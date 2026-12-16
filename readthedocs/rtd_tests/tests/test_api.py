@@ -957,6 +957,16 @@ class APIBuildTests(TestCase):
         r = client.get(reverse("build-detail", args=(build.pk,)))
         assert r.data["commands"][0]["output"] == "Running..."
 
+    @override_settings(ALLOW_PRIVATE_REPOS=True)
+    def test_build_list_needs_a_filter_with_private_repos(self):
+        client = APIClient()
+        client.force_authenticate(user=self.user)
+        r = client.get(reverse("build-list"))
+        assert r.status_code == 410
+
+        r = client.get(reverse("build-list"), {"project__slug": self.project.slug})
+        assert r.status_code == 200
+
 
 class APITests(TestCase):
     fixtures = ["eric.json", "test_data.json"]
