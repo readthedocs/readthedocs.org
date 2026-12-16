@@ -93,6 +93,13 @@ class TestGitHubAppWebhook(TestCase):
             self.url, data=payload, content_type="application/json", headers=headers
         )
 
+    @mock.patch("readthedocs.oauth.views.handle_github_app_webhook")
+    def test_unsupported_event(self, handle_github_app_webhook):
+        r = self.post_webhook("check_suite", {"action": "completed"})
+        assert r.status_code == 200
+        assert r.json() == {"detail": "Unsupported event: check_suite"}
+        handle_github_app_webhook.delay.assert_not_called()
+
     @mock.patch.object(GitHubAppService, "sync")
     def test_installation_created(self, sync):
         new_installation_id = 2222
