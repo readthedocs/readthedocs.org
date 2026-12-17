@@ -339,7 +339,12 @@ def submit_to_build_isolated(*, project, build):
     build.dispatched_date = timezone.now()
     build.save(update_fields=["task_id", "dispatched_date"])
 
-    log.info("Dispatching build to build-isolated queue.", queue=queue)
+    log.info(
+        "Dispatching build to build-isolated queue.",
+        queue=queue,
+        build_id=build.pk,
+        task_id=build.task_id,
+    )
     result = app.send_task(
         settings.RTD_BUILD_ISOLATED_TASK_NAME,
         kwargs={
