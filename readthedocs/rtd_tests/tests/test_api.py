@@ -6,7 +6,9 @@ from unittest import mock
 import dateutil
 from allauth.socialaccount.models import SocialAccount
 from django.contrib.auth.models import User
+from django.db import connection
 from django.test import TestCase, override_settings
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 from django_dynamic_fixture import get
@@ -930,30 +932,40 @@ class APIBuildTests(TestCase):
         assert r.data["commands"][0]["output"] == "Storage output"
         build_commands_storage.exists.assert_called_once_with(build.storage_path)
 
-    @override_settings(RTD_SAVE_BUILD_COMMANDS_TO_STORAGE=True)
-    @mock.patch("readthedocs.builds.utils.build_commands_storage")
-    def test_build_list_does_not_read_commands_from_cold_storage(
-        self,
-        build_commands_storage,
-    ):
+    def test_build_list_does_not_load_commands(self):
         build = get(
             Build,
             project=self.project,
             version=self.version,
             state=BUILD_STATE_FINISHED,
-            cold_storage=True,
         )
+        get(BuildCommandResult, build=build, output="Running...")
         client = APIClient()
         client.force_authenticate(user=self.user)
-        r = client.get(
-            reverse("build-list"),
-            {"project__slug": self.project.slug},
-        )
+        with CaptureQueriesContext(connection) as queries:
+            r = client.get(
+                reverse("build-list"),
+                {"project__slug": self.project.slug},
+            )
         assert r.status_code == 200
         assert len(r.data["results"]) == 1
         assert r.data["results"][0]["id"] == build.pk
-        assert r.data["results"][0]["commands"] == []
-        build_commands_storage.exists.assert_not_called()
+        assert "commands" not in r.data["results"][0]
+        commands_table = BuildCommandResult._meta.db_table
+        assert not [query for query in queries if commands_table in query["sql"]]
+
+        r = client.get(reverse("build-detail", args=(build.pk,)))
+        assert r.data["commands"][0]["output"] == "Running..."
+
+    @override_settings(ALLOW_PRIVATE_REPOS=True)
+    def test_build_list_needs_a_filter_with_private_repos(self):
+        client = APIClient()
+        client.force_authenticate(user=self.user)
+        r = client.get(reverse("build-list"))
+        assert r.status_code == 410
+
+        r = client.get(reverse("build-list"), {"project__slug": self.project.slug})
+        assert r.status_code == 200
 
 
 class APITests(TestCase):

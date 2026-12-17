@@ -269,6 +269,16 @@ class BuildSerializer(serializers.ModelSerializer):
         return None
 
 
+class BuildListSerializer(BuildSerializer):
+    """
+    Build serializer for listings.
+
+    It leaves out the commands: their output can be megabytes per build.
+    """
+
+    commands = None
+
+
 class BuildAdminSerializer(BuildSerializer):
     """
     Build serializer to update Build objects from build instances.
