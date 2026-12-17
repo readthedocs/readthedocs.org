@@ -106,6 +106,8 @@ class BuildList(
         context["build_qs"] = builds
 
         if not self.request.user.is_authenticated:
+            # True if the project has more than ``max_builds_anonymous`` builds.
+            # Reads at most that many index entries, unlike ``count()``.
             older_builds = self.project.builds.all()[self.max_builds_anonymous :]
             if older_builds.exists():
                 context["max_builds"] = self.max_builds_anonymous
