@@ -2010,6 +2010,29 @@ class APITests(TestCase):
         self.assertEqual(n2.state, UNREAD)
         self.assertNotEqual(n1.modified, n2.modified)
 
+    def test_add_cancelled_manually_notification_keeps_cancel_reason(self):
+        project = get(Project)
+        build = get(Build, project=project)
+        Notification.objects.add(
+            message_id=BuildCancelled.CANCELLED_BY_NEWER_BUILD,
+            attached_to=build,
+        )
+        client = APIClient()
+        _, build_api_key = BuildAPIKey.objects.create_key(project)
+        client.credentials(HTTP_AUTHORIZATION=f"Token {build_api_key}")
+
+        response = client.post(
+            "/api/v2/notifications/",
+            data={
+                "attached_to": f"build/{build.pk}",
+                "message_id": BuildCancelled.CANCELLED_BY_USER,
+            },
+        )
+
+        assert response.status_code == 201
+        notification = build.notifications.get()
+        assert notification.message_id == BuildCancelled.CANCELLED_BY_NEWER_BUILD
+
 
 class APIImportTests(TestCase):
 
