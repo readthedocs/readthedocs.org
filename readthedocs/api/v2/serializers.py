@@ -2,6 +2,7 @@
 
 from allauth.socialaccount.models import SocialAccount
 from django.core.exceptions import ObjectDoesNotExist
+from django.db import transaction
 from django.utils.translation import gettext as _
 from generic_relations.relations import GenericRelatedField
 from rest_framework import serializers
@@ -175,6 +176,38 @@ class VersionAdminSerializer(VersionSerializer):
     canonical_url = serializers.SerializerMethodField()
     build_data = serializers.JSONField(required=False, write_only=True, allow_null=True)
 
+    build = serializers.PrimaryKeyRelatedField(
+        queryset=Build.objects.all(), required=False, write_only=True
+    )
+
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        build = attrs.get("build")
+        if build and (
+            not self.instance
+            or build.version_id != self.instance.pk
+            or build.project_id != self.instance.project_id
+            or (build.finished and not build.success)
+            or not attrs.get("built")
+        ):
+            raise serializers.ValidationError({"build": _("Invalid build for this version.")})
+        return attrs
+
+    @transaction.atomic
+    def update(self, instance, validated_data):
+        build = validated_data.get("build")
+        if validated_data.get("built") is True:
+            # Older runners publish without a build ID. Never leave a stale link.
+            validated_data["build"] = build
+            if build:
+                build.artifact_formats = ["html"] + [
+                    fmt for fmt in ("pdf", "epub", "htmlzip") if validated_data.get(f"has_{fmt}")
+                ]
+                build.save(update_fields=["artifact_formats"])
+        elif validated_data.get("built") is False:
+            validated_data["build"] = None
+        return super().update(instance, validated_data)
+
     def get_canonical_url(self, obj):
         # Use the cached object, since it has some
         # relationships already cached from calling
@@ -187,6 +220,7 @@ class VersionAdminSerializer(VersionSerializer):
 
     class Meta(VersionSerializer.Meta):
         fields = VersionSerializer.Meta.fields + [
+            "build",
             "build_data",
             "canonical_url",
             "machine",

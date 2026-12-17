@@ -284,6 +284,7 @@ class ProjectVersionDeleteHTML(ProjectVersionMixin, GenericModelView):
     def post(self, request, *args, **kwargs):
         version = self.get_object()
         if not version.active:
+            version.build = None
             version.built = False
             version.save()
             log.info("Removing files for version.", version_slug=version.slug)
