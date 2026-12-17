@@ -309,7 +309,11 @@ def trigger_sync_versions_isolated(project):
     Dispatch the version sync to the build-isolated fleet.
 
     Only one sync per project runs at a time. A webhook that arrives while
-    one is running is noted as skipped, see ``sync_versions_task``.
+    one is running is noted as skipped.
+
+    The sync stops counting as running in ``sync_versions_task``,
+    which the builder calls once it has collected the branch and tag names.
+    That task also dispatches the follow-up sync if a webhook was skipped.
     """
     # Avoid circular import
     from readthedocs.api.v2.models import BuildAPIKey

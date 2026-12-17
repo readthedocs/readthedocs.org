@@ -232,8 +232,9 @@ def sync_versions_task(project_pk, tags_data, branches_data, **kwargs):
     try:
         return _sync_versions(project, tags_data, branches_data)
     finally:
-        webhook_was_skipped = cache.get(webhook_skipped_cache_key(project))
-        cache.delete(webhook_skipped_cache_key(project))
+        webhook_skipped_key = webhook_skipped_cache_key(project)
+        webhook_was_skipped = cache.get(webhook_skipped_key)
+        cache.delete(webhook_skipped_key)
         cache.delete(sync_running_cache_key(project))
         if webhook_was_skipped:
             trigger_sync_versions_isolated(project)
