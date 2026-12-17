@@ -1,0 +1,48 @@
+# Dashboard preview of a pull request on Cloudflare.
+# Add the "preview" label to deploy; pushes redeploy; closing the PR or
+# removing the label deletes it.
+name: Preview
+
+on:
+  pull_request:
+    types: [labeled, synchronize, unlabeled, closed]
+
+permissions: {}
+
+concurrency:
+  group: preview-${{ github.event.pull_request.number }}
+
+jobs:
+  deploy:
+    # Pull requests from forks don't have access to secrets.
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository
+      && github.event.action != 'closed' && github.event.action != 'unlabeled'
+      && contains(github.event.pull_request.labels.*.name, 'preview')
+    runs-on: ubuntu-latest
+    environment:
+      name: preview
+      url: ${{ steps.deploy.outputs.url }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: deploy
+        run: |
+          dockerfiles/preview/deploy.sh ${{ github.event.pull_request.number }} "$GITHUB_HEAD_REF" | tee deploy.log
+          echo "url=$(grep -o 'https://[^ ]*workers.dev' deploy.log | tail -1)" >> "$GITHUB_OUTPUT"
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.PREVIEW_CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.PREVIEW_CLOUDFLARE_ACCOUNT_ID }}
+          GITHUB_TOKEN: ${{ secrets.PREVIEW_GITHUB_TOKEN }}
+
+  delete:
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository
+      && ((github.event.action == 'closed' && contains(github.event.pull_request.labels.*.name, 'preview'))
+      || (github.event.action == 'unlabeled' && github.event.label.name == 'preview'))
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: dockerfiles/preview/deploy.sh --delete ${{ github.event.pull_request.number }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.PREVIEW_CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.PREVIEW_CLOUDFLARE_ACCOUNT_ID }}

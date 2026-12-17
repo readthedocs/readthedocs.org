@@ -1,0 +1,2 @@
+# Wrangler pushes the image that deploy.sh built.
+FROM rtd-preview

@@ -1,0 +1,7 @@
+{
+  "private": true,
+  "dependencies": {
+    "@cloudflare/containers": "0.3.7",
+    "wrangler": "4.169.1"
+  }
+}
