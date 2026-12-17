@@ -8,6 +8,7 @@ from pathlib import Path
 import structlog
 from django.core.exceptions import SuspiciousFileOperation
 from selectolax.lexbor import LexborHTMLParser
+from selectolax.lexbor import SelectolaxError
 
 from readthedocs.projects.constants import MEDIA_TYPE_HTML
 from readthedocs.storage import build_media_storage
@@ -123,6 +124,7 @@ class GenericParser:
 
         The main node is tested in the following order:
 
+        - Try the project’s main content selector, if configured.
         - Try with a tag with the ``main`` role.
           This role is used by several static sites and themes.
         - Try the ``main`` tag.
@@ -132,6 +134,16 @@ class GenericParser:
         - Return the body element itself if all checks above fail.
         """
         body = html.body
+        selector = self.project.addons.options_root_selector
+        if selector:
+            try:
+                main_node = body.css_first(selector)
+            except SelectolaxError:
+                # A browser selector may not be supported by Lexbor.
+                main_node = None
+            if main_node:
+                return main_node
+
         main_node = body.css_first("[role=main]")
         if main_node:
             return main_node
