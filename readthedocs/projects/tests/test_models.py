@@ -284,5 +284,6 @@ class TestURLPatternsUtils(TestCase):
 
         # Warm the content type cache, so the count doesn't depend on which tests ran before.
         ContentType.objects.get_for_model(Build)
-        with self.assertNumQueries(50):
+        # Deleting the builds clears Version.build in one bulk update.
+        with self.assertNumQueries(51):
             self.project.delete()
