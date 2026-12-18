@@ -171,6 +171,7 @@ class CommunityBaseSettings(Settings):
     RTD_STABLE_VERBOSE_NAME = "stable"
     RTD_CLEAN_AFTER_BUILD = False
     RTD_BUILD_HEALTHCHECK_TIMEOUT = 60 # seconds
+    RTD_BUILD_UPLOAD_HEALTHCHECK_TIMEOUT = 600 # seconds
     RTD_BUILD_HEALTHCHECK_DELAY = 15 # seconds
     # How long a build may sit dispatched to the build-isolated fleet before
     # we consider it "lost" (no builder ever picked it up) and cancel it.
