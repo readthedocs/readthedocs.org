@@ -17,6 +17,7 @@ from docker import APIClient
 
 from readthedocs.builds.constants import BUILD_FINAL_STATES
 from readthedocs.builds.constants import BUILD_STATE_TRIGGERED
+from readthedocs.builds.constants import BUILD_STATE_UPLOADING
 from readthedocs.builds.constants import EXTERNAL
 from readthedocs.builds.models import Build
 from readthedocs.builds.models import Version
@@ -38,6 +39,8 @@ log = structlog.get_logger(__name__)
 # Maximum time to wait for the container that removes the build files as root.
 # 3 minutes in seconds.
 CLEAN_BUILD_CONTAINER_TIMEOUT = 3 * 60
+# Uploads run on the host after the build container, which sends the healthchecks, is gone.
+UPLOAD_HEALTHCHECK_TIMEOUT = 10 * 60
 
 
 def clean_build(version=None):
@@ -240,6 +243,8 @@ def finish_unhealthy_builds():
 
     - **Inactive:** a running build whose last healthcheck was more than
       ``RTD_BUILD_HEALTHCHECK_TIMEOUT`` seconds ago (its builder went silent).
+      Uploading builds get ``UPLOAD_HEALTHCHECK_TIMEOUT`` instead,
+      since the container sending the healthchecks is gone by then.
 
     - **Lost:** an build-isolated build that was dispatched to the fleet more
       than ``RTD_BUILD_DISPATCH_TIMEOUT`` seconds ago but no builder ever picked
@@ -251,14 +256,18 @@ def finish_unhealthy_builds():
     dispatch_delta = datetime.timedelta(seconds=settings.RTD_BUILD_DISPATCH_TIMEOUT)
     # Grab 3 days old at most to use a fast DB index
     recent = Q(date__gt=timezone.now() - datetime.timedelta(days=3))
-    inactive = ~Q(state__in=BUILD_FINAL_STATES) & Q(
+    upload_delta = datetime.timedelta(seconds=UPLOAD_HEALTHCHECK_TIMEOUT)
+    inactive = ~Q(state__in=[*BUILD_FINAL_STATES, BUILD_STATE_UPLOADING]) & Q(
         healthcheck__lt=timezone.now() - healthcheck_delta
+    )
+    inactive_uploading = Q(state=BUILD_STATE_UPLOADING) & Q(
+        healthcheck__lt=timezone.now() - upload_delta
     )
     lost = Q(state=BUILD_STATE_TRIGGERED) & Q(dispatched_date__lt=timezone.now() - dispatch_delta)
     # NOTE: Builds created using the upload API are omitted from this query since they don't have healthchecks.
     # They are terminated in a different task (finish_inactive_uploaded_builds).
     not_upload = ~Q(is_uploaded=True)
-    query = recent & not_upload & (inactive | lost)
+    query = recent & not_upload & (inactive | inactive_uploading | lost)
 
     projects_finished = set()
     builds_finished = []
