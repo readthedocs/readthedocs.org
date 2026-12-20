@@ -41,7 +41,7 @@ fonttools==4.69.1
     # via matplotlib
 h11==0.16.0
     # via uvicorn
-idna==3.20
+idna==3.21
     # via
     #   anyio
     #   requests
@@ -98,7 +98,7 @@ roman-numerals==4.1.0
     # via roman-numerals-py
 roman-numerals-py==4.1.0
     # via sphinx
-snowballstemmer==3.1.1
+snowballstemmer==3.2.1
     # via sphinx
 sphinx==8.2.3
     # via
@@ -135,7 +135,7 @@ sphinx-prompt==1.10.2
     # via -r requirements/docs.in
 sphinx-rtd-theme==3.1.0
     # via -r requirements/docs.in
-sphinx-sitemap==2.9.0
+sphinx-sitemap==2.9.1
     # via -r requirements/docs.in
 sphinx-tabs==3.5.0
     # via -r requirements/docs.in
