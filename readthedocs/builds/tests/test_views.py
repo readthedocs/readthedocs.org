@@ -8,10 +8,14 @@ from django_dynamic_fixture import get
 
 from readthedocs.builds.constants import (
     BUILD_STATE_CANCELLED,
+    BUILD_STATE_FINISHED,
     BUILD_STATE_INSTALLING,
     BUILD_STATE_TRIGGERED,
+    BUILD_STATE_UPLOADING,
 )
 from readthedocs.builds.models import Build, Version
+from readthedocs.core.utils import cancel_build
+from readthedocs.doc_builder.exceptions import BuildCancelled
 from readthedocs.organizations.models import Organization
 from readthedocs.projects.constants import PRIVATE, PUBLIC
 from readthedocs.projects.models import Project
@@ -43,6 +47,27 @@ class CancelBuildViewTests(TestCase):
         )
         self.build.refresh_from_db()
         self.assertEqual(self.build.state, BUILD_STATE_INSTALLING)
+        notification = self.build.notifications.get()
+        assert notification.message_id == BuildCancelled.CANCELLED_BY_USER
+
+    def test_cancel_running_build_by_newer_build(self, app):
+        cancel_build(self.build, message_id=BuildCancelled.CANCELLED_BY_NEWER_BUILD)
+
+        app.control.revoke.assert_called_once_with(
+            self.build.task_id, signal=mock.ANY, terminate=True
+        )
+        notification = self.build.notifications.get()
+        assert notification.message_id == BuildCancelled.CANCELLED_BY_NEWER_BUILD
+
+    def test_cancel_uploading_or_finished_build(self, app):
+        for state in (BUILD_STATE_UPLOADING, BUILD_STATE_FINISHED, BUILD_STATE_CANCELLED):
+            self.build.state = state
+            self.build.save()
+
+            cancel_build(self.build)
+
+            app.control.revoke.assert_not_called()
+            assert not self.build.notifications.exists()
 
     def test_cancel_triggered_build(self, app):
         self.build.state = BUILD_STATE_TRIGGERED
