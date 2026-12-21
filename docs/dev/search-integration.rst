@@ -3,7 +3,7 @@ Server side search integration
 
 Read the Docs provides :doc:`server side search (SSS) <rtd:server-side-search/index>`
 in replace of the default search engine of your site.
-To accomplish this, Read the Docs parses the content directly from your HTML pages [*]_.
+To accomplish this, Read the Docs parses the content directly from your HTML pages [#]_.
 
 If you are the author of a theme or a static site generator you can read this document,
 and follow some conventions in order to improve the integration of SSS with your theme/site.
@@ -330,5 +330,5 @@ let us know in `our issue tracker`_.
 
 .. _our issue tracker: https://github.com/readthedocs/readthedocs.org/issues/
 
-.. [*] For Sphinx projects, the content of the main node is provided by an intermediate step in the build process,
+.. [#] For Sphinx projects, the content of the main node is provided by an intermediate step in the build process,
        but the HTML components from the node are preserved.
