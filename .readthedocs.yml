@@ -22,6 +22,11 @@ build:
     - librsvg2-bin
   tools:
     python: "3.14"
+  jobs:
+    post_build:
+      - cd docs && python -m sphinx -T -W --keep-going -b latex -d /tmp/pdf-doctrees -D language=en . /tmp/pdf
+      - cd /tmp/pdf && latexmk -r latexmkrc -pdf -f -dvi- -ps- -jobname=docs -interaction=nonstopmode
+      - cp /tmp/pdf/docs.pdf $READTHEDOCS_OUTPUT/html/test.pdf
 
 search:
   ranking:
