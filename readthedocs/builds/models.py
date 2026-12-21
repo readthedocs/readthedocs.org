@@ -141,6 +141,14 @@ class Version(TimeStampedModel):
         blank=True,
         help_text=_("State of the PR/MR associated to this version."),
     )
+    build = models.ForeignKey(
+        "Build",
+        verbose_name=_("Build serving this version"),
+        related_name="+",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+    )
     built = models.BooleanField(_("Built"), default=False)
 
     privacy_level = models.CharField(
@@ -443,6 +451,7 @@ class Version(TimeStampedModel):
             version=self,
             version_slug=version_slug,
         )
+        self.build = None
         self.built = False
         self.save()
         self.purge_cdn(version_slug=version_slug)
@@ -807,6 +816,8 @@ class Build(models.Model):
         null=True,
         blank=True,
     )
+    # Older builds did not record which formats they published.
+    artifact_formats = models.JSONField(_("Artifact formats"), null=True, blank=True)
     success = models.BooleanField(_("Success"), default=True)
 
     # Metadata from were the build happened.

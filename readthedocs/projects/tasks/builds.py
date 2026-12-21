@@ -711,6 +711,7 @@ class UpdateDocsTask(SyncRepositoryMixin, Task):
         if "html" in valid_artifacts:
             data = {
                 "built": True,
+                "build": self.data.build_pk,
                 "documentation_type": self.data.version.documentation_type,
                 "has_pdf": "pdf" in valid_artifacts,
                 "has_epub": "epub" in valid_artifacts,
