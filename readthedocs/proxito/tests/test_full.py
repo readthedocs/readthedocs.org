@@ -1274,7 +1274,14 @@ class TestAdditionalDocViews(BaseDocServing):
                 assert response.content == b"custom 404"
             assert read_file.call_count == 1
 
-            # A new build replaces the file in the database.
+            # A build updates the version after uploading its files.
+            self.version.save()
+            read_file.return_value = b"uploaded custom 404"
+            response = self.client.get(url, headers={"host": "project.readthedocs.io"})
+            assert response.content == b"uploaded custom 404"
+            assert read_file.call_count == 2
+
+            # Indexing the build replaces the file in the database.
             html_file.delete()
             get(
                 HTMLFile,
@@ -1286,7 +1293,7 @@ class TestAdditionalDocViews(BaseDocServing):
             read_file.return_value = b"new custom 404"
             response = self.client.get(url, headers={"host": "project.readthedocs.io"})
             assert response.content == b"new custom 404"
-            assert read_file.call_count == 2
+            assert read_file.call_count == 3
 
     @mock.patch.object(BuildMediaFileSystemStorageTest, "open")
     def test_404_index_redirect_skips_not_built_versions(self, storage_open):

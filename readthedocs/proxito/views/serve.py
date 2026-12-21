@@ -371,8 +371,8 @@ class ServeDocs(SettingsOverrideObject):
 
 # Custom 404 pages are kept on local disk, so a crawl that hits thousands
 # of missing pages on one project reads its 404 page from storage once per server.
-# Each build creates a new ``HTMLFile`` for the page, and the cache key is its id,
-# so a new build is never served the old page.
+# A build updates the version after uploading its files and creates a new ``HTMLFile``
+# when it's indexed, and both are in the cache key, so nothing needs to be invalidated.
 if settings.RTD_CUSTOM_404_CACHE_DIR:
     custom_404_cache = FileBasedCache(
         settings.RTD_CUSTOM_404_CACHE_DIR,
@@ -568,7 +568,8 @@ class ServeError404Base(CDNCacheControlMixin, ServeRedirectMixin, ServeDocsMixin
                 if not html_file_id:
                     continue
 
-                content = custom_404_cache.get(html_file_id)
+                cache_key = f"{html_file_id}:{version_404.modified.isoformat()}"
+                content = custom_404_cache.get(cache_key)
                 if content is not None:
                     return HttpResponse(content, status=404)
 
@@ -589,7 +590,7 @@ class ServeError404Base(CDNCacheControlMixin, ServeRedirectMixin, ServeDocsMixin
                         file=storage_filename_path,
                     )
                     return None
-                custom_404_cache.set(html_file_id, content)
+                custom_404_cache.set(cache_key, content)
                 return HttpResponse(content, status=404)
         return None
 
