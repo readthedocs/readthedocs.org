@@ -1067,6 +1067,65 @@ Subproject create
     :statuscode 201: Subproject created successfully
 
 
+Subproject update
++++++++++++++++++
+
+.. http:patch:: /api/v3/projects/(str:project_slug)/subprojects/(str:alias_slug)/
+
+    Update the alias of a subproject.
+    The URL of the subproject changes to use the new alias,
+    and the old URL stops working, no redirect is created.
+
+    .. note::
+
+      Only the alias can be changed, a ``child`` in the body is ignored.
+      To change the child project, delete the subproject and create a new one.
+
+    **Example request**:
+
+    .. tabs::
+
+        .. code-tab:: bash
+
+            $ curl \
+              -X PATCH \
+              -H "Authorization: Token <token>" https://app.readthedocs.org/api/v3/projects/pip/subprojects/subproject-alias/ \
+              -H "Content-Type: application/json" \
+              -d @body.json
+
+        .. code-tab:: python
+
+            import requests
+            import json
+            URL = 'https://app.readthedocs.org/api/v3/projects/pip/subprojects/subproject-alias/'
+            TOKEN = '<token>'
+            HEADERS = {'Authorization': f'token {TOKEN}'}
+            data = json.load(open('body.json', 'rb'))
+            response = requests.patch(
+                URL,
+                json=data,
+                headers=HEADERS,
+            )
+            print(response.json())
+
+    The content of ``body.json`` is like,
+
+    .. sourcecode:: json
+
+        {
+            "alias": "new-subproject-alias"
+        }
+
+    **Example response**:
+
+    `See Subproject details <#subproject-details>`_
+
+    :>json string alias: slug alias to be used in the URL (e.g ``/projects/<alias>/en/latest/``).
+                         If empty, child project's slug is used as alias.
+
+    :statuscode 200: Subproject updated successfully
+
+
 Subproject delete
 +++++++++++++++++
 
