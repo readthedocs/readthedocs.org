@@ -4,20 +4,12 @@ from dataclasses import asdict
 
 import django.dispatch
 import structlog
-from django.conf import settings
-from django.db.models.signals import post_delete
 from django.db.models.signals import post_save
 from django.dispatch import receiver
 
-from readthedocs.builds.models import Version
 from readthedocs.integrations.models import GitHubAppIntegrationProviderData
 from readthedocs.integrations.models import Integration
-from readthedocs.projects.models import AddonsConfig
-from readthedocs.projects.models import Domain
-from readthedocs.projects.models import HTTPHeader
 from readthedocs.projects.models import Project
-from readthedocs.projects.models import ProjectRelationship
-from readthedocs.redirects.models import Redirect
 
 
 log = structlog.get_logger(__name__)
@@ -53,30 +45,3 @@ def create_integration_on_github_app_project(instance, *args, **kwargs):
         )
     )
     integration.save()
-
-
-@receiver([post_save, post_delete], sender=Project)
-@receiver([post_save, post_delete], sender=ProjectRelationship)
-@receiver([post_save, post_delete], sender=Version)
-@receiver([post_save, post_delete], sender=Domain)
-@receiver([post_save, post_delete], sender=HTTPHeader)
-@receiver([post_save, post_delete], sender=Redirect)
-@receiver([post_save, post_delete], sender=AddonsConfig)
-def delete_serving_records(sender, instance, origin=None, **kwargs):
-    """Delete the serving records that a change makes out of date."""
-    if not settings.RTD_PROXITO_FAST_PATH:
-        return
-    from readthedocs.proxito.records import delete_family_records
-    from readthedocs.proxito.records import delete_records
-
-    if sender is Project:
-        delete_family_records(instance)
-    elif sender is ProjectRelationship:
-        delete_records([instance.parent_id, instance.child_id])
-    elif isinstance(origin, Project):
-        # Deleted together with its project, and so was the record.
-        return
-    elif sender is HTTPHeader:
-        delete_records([instance.domain.project_id])
-    else:
-        delete_records([instance.project_id])

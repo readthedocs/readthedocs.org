@@ -1921,21 +1921,6 @@ class WebHook(Notification):
         return digest.hexdigest()
 
 
-class ServingRecord(TimeStampedModel):
-    """
-    What El Proxito's fast path needs to serve the pages of a project.
-
-    See ``readthedocs.proxito.records``.
-    """
-
-    project = models.OneToOneField(
-        "projects.Project",
-        related_name="serving_record",
-        on_delete=models.CASCADE,
-    )
-    data = models.JSONField(null=True)
-
-
 class Domain(TimeStampedModel):
     """A custom domain name for a project."""
 

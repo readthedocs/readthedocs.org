@@ -2,47 +2,34 @@
 Check the fast path against Django on every request the proxito tests make.
 
 Each request made with the test client is also given to the fast path,
-with records built from the database as it is at that moment.
+with the record Django would cache for its domain at that moment.
 When the fast path answers instead of falling back,
 its response must be the one Django gave.
 """
 
-import json
 import pprint
-from collections import Counter
+from unittest import mock
 
 import pytest
 from django.conf import settings
 from django.db import connection
 from django.test.client import Client
 
-from readthedocs.projects.models import Domain
-from readthedocs.projects.models import Project
-from readthedocs.proxito.fastpath import Fallback
-from readthedocs.proxito.fastpath import FastPath
-from readthedocs.proxito.records import build_record
+from readthedocs.proxito import fastpath
+from readthedocs.proxito.middleware import ProxitoMiddleware
 
 
-outcomes = Counter()
-
-
-class FreshRecords:
-    def by_slug(self, slug):
-        project = Project.objects.filter(slug=slug).first()
-        return json.loads(json.dumps(build_record(project))) if project else None
-
-    def by_domain(self, domain):
-        domain = Domain.objects.filter(domain=domain).first()
-        return self.by_slug(domain.project.slug) if domain else None
-
-
-def fast_path_response(environ):
+def fast_path_response(environ, unresolved_domain):
     """The fast path's answer, without its queries showing up in ``assertNumQueries``."""
     logged = len(connection.queries_log)
     try:
-        return FastPath(application=None, records=FreshRecords()).get_response(environ)
-    except Fallback as fallback:
-        outcomes[str(fallback)] += 1
+        noindex = ProxitoMiddleware(lambda request: None)._is_search_engine_denied(
+            unresolved_domain.project
+        )
+        record = fastpath.build_record(unresolved_domain, noindex=noindex)
+        with mock.patch.object(fastpath.cache, "get", return_value=record):
+            return fastpath.FastPath(application=None).get_response(environ)
+    except fastpath.Fallback:
         return None
     finally:
         while len(connection.queries_log) > logged:
@@ -56,11 +43,11 @@ def check_fast_path(monkeypatch):
     def request(self, **request):
         environ = self._base_environ(**request)
         response = django_request(self, **request)
-        if settings.PYTHON_MEDIA or not settings.ROOT_URLCONF.startswith("readthedocs.proxito"):
+        unresolved_domain = getattr(response.wsgi_request, "unresolved_domain", None)
+        if settings.PYTHON_MEDIA or not unresolved_domain:
             return response
-        fast = fast_path_response(environ)
+        fast = fast_path_response(environ, unresolved_domain)
         if fast is not None:
-            outcomes["answered"] += 1
             assert fast.status_code == response.status_code
             assert fast.content == response.content
             # nginx doesn't pass these on from a response with ``X-Accel-Redirect``.
@@ -74,8 +61,3 @@ def check_fast_path(monkeypatch):
         return response
 
     monkeypatch.setattr(Client, "request", request)
-
-
-def pytest_terminal_summary(terminalreporter):
-    if outcomes:
-        terminalreporter.write_line(f"Fast path: {dict(outcomes.most_common())}")
