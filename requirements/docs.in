@@ -27,3 +27,6 @@ sphinx-sitemap
 
 # Markdown
 myst_parser
+
+# llms.txt and a Markdown version of each page
+sphinx-llm
