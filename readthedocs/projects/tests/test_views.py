@@ -699,3 +699,28 @@ class TestProjectSearchSettingsUpdate(TestCase):
         addons.refresh_from_db()
         assert addons.search_enabled is True
         assert addons.search_show_subprojects_filter is False
+
+
+@override_settings(RTD_ALLOW_ORGANIZATIONS=False)
+class TestProjectVersionCreateView(TestCase):
+    def setUp(self):
+        self.user = get(User)
+        self.project = get(Project, users=[self.user])
+        self.url = reverse("project_version_create", args=[self.project.slug])
+        self.client.force_login(self.user)
+
+    def test_get_returns_200_for_admin(self):
+        resp = self.client.get(self.url)
+        assert resp.status_code == 200
+        assert self.client.head(self.url).status_code == 200
+
+    def test_post_not_allowed(self):
+        versions_count = self.project.versions.count()
+        resp = self.client.post(self.url, {"slug": "new", "active": True})
+        assert resp.status_code == 405
+        assert self.project.versions.count() == versions_count
+
+    def test_get_returns_404_for_non_admin(self):
+        self.client.force_login(get(User))
+        resp = self.client.get(self.url)
+        assert resp.status_code == 404
