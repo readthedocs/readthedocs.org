@@ -242,6 +242,3 @@ linkcheck_ignore = [
 extlinks = {
     "rtd-issue": ("https://github.com/readthedocs/readthedocs.org/issues/%s", "#%s"),
 }
-
-# Disable epub mimetype warnings
-suppress_warnings = ["epub.unknown_project_files"]
