@@ -242,7 +242,7 @@ def serve(records, method, host, path, secure):
             storage_path=storage_path,
             storage_backend=build_media_storage,
         )
-    except (ValueError, InvalidPathError):
+    except ValueError, InvalidPathError:
         raise Fallback("invalid path")
     response = file_server._serve_file_from_nginx(
         storage_url, root_path=build_media_storage.internal_redirect_root_path
