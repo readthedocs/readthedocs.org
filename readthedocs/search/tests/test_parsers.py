@@ -5,6 +5,7 @@ from unittest import mock
 
 import pytest
 from django_dynamic_fixture import get
+from selectolax.lexbor import LexborHTMLParser
 
 from readthedocs.builds.storage import BuildMediaFileSystemStorage
 from readthedocs.projects.constants import GENERIC, MKDOCS, SPHINX
@@ -24,6 +25,22 @@ class TestParsers:
             main_language_project=None,
         )
         self.version = self.project.versions.first()
+
+    @pytest.mark.parametrize(
+        ("selector", "expected"),
+        [
+            ("#article", "Article"),
+            ("#missing", "Default"),
+            ("[", "Default"),
+            ("", "Default"),
+            (None, "Default"),
+        ],
+    )
+    def test_project_root_selector(self, selector, expected):
+        self.version.project.addons.options_root_selector = selector
+        html = LexborHTMLParser('<main>Default</main><article id="article">Article</article>')
+        parser = GenericParser(self.version)
+        assert parser._get_main_node(html).text() == expected
 
     def _mock_open(self, content):
         @contextmanager
