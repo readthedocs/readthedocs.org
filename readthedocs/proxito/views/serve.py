@@ -4,6 +4,8 @@ from urllib.parse import urlparse
 
 import structlog
 from django.conf import settings
+from django.core.cache.backends.dummy import DummyCache
+from django.core.cache.backends.filebased import FileBasedCache
 from django.db.models import OuterRef
 from django.db.models import Subquery
 from django.http import Http404
@@ -367,6 +369,19 @@ class ServeDocs(SettingsOverrideObject):
     _default_class = ServeDocsBase
 
 
+# Custom 404 pages are kept on local disk, so a crawl that hits thousands
+# of missing pages on one project reads its 404 page from storage once per server.
+# A build updates the version after uploading its files and creates a new ``HTMLFile``
+# when it's indexed, and both are in the cache key, so nothing needs to be invalidated.
+if settings.RTD_CUSTOM_404_CACHE_DIR:
+    custom_404_cache = FileBasedCache(
+        settings.RTD_CUSTOM_404_CACHE_DIR,
+        {"TIMEOUT": 60 * 60 * 24, "OPTIONS": {"MAX_ENTRIES": 1000}},
+    )
+else:
+    custom_404_cache = DummyCache("", {})
+
+
 class ServeError404Base(CDNCacheControlMixin, ServeRedirectMixin, ServeDocsMixin, View):
     """
     Proxito handler for 404 pages.
@@ -535,11 +550,12 @@ class ServeError404Base(CDNCacheControlMixin, ServeRedirectMixin, ServeDocsMixin
             return None
 
         tryfiles = ["404.html", "404/index.html"]
-        available_404_files = list(
-            HTMLFile.objects.filter(version__in=versions_404, path__in=tryfiles).values_list(
-                "version__slug", "path"
-            )
-        )
+        available_404_files = {
+            (version_slug, path): html_file_id
+            for version_slug, path, html_file_id in HTMLFile.objects.filter(
+                version__in=versions_404, path__in=tryfiles
+            ).values_list("version__slug", "path", "id")
+        }
         if not available_404_files:
             return None
 
@@ -548,8 +564,14 @@ class ServeError404Base(CDNCacheControlMixin, ServeRedirectMixin, ServeDocsMixin
                 continue
 
             for tryfile in tryfiles:
-                if (version_404.slug, tryfile) not in available_404_files:
+                html_file_id = available_404_files.get((version_404.slug, tryfile))
+                if not html_file_id:
                     continue
+
+                cache_key = f"{html_file_id}:{version_404.modified.isoformat()}"
+                content = custom_404_cache.get(cache_key)
+                if content is not None:
+                    return HttpResponse(content, status=404)
 
                 storage_filename_path = version_404.get_storage_path(
                     media_type=MEDIA_TYPE_HTML,
@@ -562,13 +584,14 @@ class ServeError404Base(CDNCacheControlMixin, ServeRedirectMixin, ServeDocsMixin
                 )
                 try:
                     content = build_media_storage.read_file(storage_filename_path)
-                    return HttpResponse(content, status=404)
                 except FileNotFoundError:
                     log.warning(
                         "File not found in storage. File out of sync with DB.",
                         file=storage_filename_path,
                     )
                     return None
+                custom_404_cache.set(cache_key, content)
+                return HttpResponse(content, status=404)
         return None
 
     def _get_index_file_redirect(self, request, project, version, filename, full_path):
