@@ -1,10 +1,12 @@
 import os
+import tempfile
 from textwrap import dedent
 from unittest import mock
 
 import django_dynamic_fixture as fixture
 from django.conf import settings
 from django.core.cache import cache
+from django.core.cache.backends.filebased import FileBasedCache
 from django.http import HttpResponse
 from django.test.utils import override_settings
 from django.urls import reverse
@@ -1246,6 +1248,45 @@ class TestAdditionalDocViews(BaseDocServing):
         )
         self.assertEqual(response.status_code, 404)
         storage_open.assert_called_once_with("html/project/fancy-version/404.html")
+
+    @mock.patch.object(BuildMediaFileSystemStorageTest, "read_file", return_value=b"custom 404")
+    def test_404_storage_custom_404_is_cached_until_next_build(self, read_file):
+        self.project.versions.update(active=True, built=True)
+        html_file = get(
+            HTMLFile,
+            project=self.project,
+            version=self.version,
+            path="404.html",
+            name="404.html",
+        )
+        url = reverse("proxito_404_handler", kwargs={"proxito_path": "/en/latest/not-found"})
+
+        with (
+            tempfile.TemporaryDirectory() as cache_dir,
+            mock.patch(
+                "readthedocs.proxito.views.serve.custom_404_cache",
+                FileBasedCache(cache_dir, {}),
+            ),
+        ):
+            for _ in range(2):
+                response = self.client.get(url, headers={"host": "project.readthedocs.io"})
+                assert response.status_code == 404
+                assert response.content == b"custom 404"
+            assert read_file.call_count == 1
+
+            # A new build replaces the file in the database.
+            html_file.delete()
+            get(
+                HTMLFile,
+                project=self.project,
+                version=self.version,
+                path="404.html",
+                name="404.html",
+            )
+            read_file.return_value = b"new custom 404"
+            response = self.client.get(url, headers={"host": "project.readthedocs.io"})
+            assert response.content == b"new custom 404"
+            assert read_file.call_count == 2
 
     @mock.patch.object(BuildMediaFileSystemStorageTest, "open")
     def test_404_index_redirect_skips_not_built_versions(self, storage_open):
