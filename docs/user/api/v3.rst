@@ -1607,6 +1607,256 @@ Environment variable delete
     :statuscode 204: Environment variable deleted successfully
 
 
+Automation rules
+~~~~~~~~~~~~~~~~
+
+Automation rules run an action on new branches, tags, and pull requests that match a pattern.
+See :doc:`/automation-rules` for more information.
+
+
+Automation rule details
++++++++++++++++++++++++
+
+.. http:get:: /api/v3/projects/(str:project_slug)/automation-rules/(int:automation_rule_id)/
+
+    Retrieve details of a single automation rule for a project.
+
+    **Example request**
+
+    .. tabs::
+
+        .. code-tab:: bash
+
+            $ curl -H "Authorization: Token <token>" https://app.readthedocs.org/api/v3/projects/pip/automation-rules/1/
+
+        .. code-tab:: python
+
+            import requests
+            URL = 'https://app.readthedocs.org/api/v3/projects/pip/automation-rules/1/'
+            TOKEN = '<token>'
+            HEADERS = {'Authorization': f'token {TOKEN}'}
+            response = requests.get(URL, headers=HEADERS)
+            print(response.json())
+
+    **Example response**
+
+    .. sourcecode:: json
+
+        {
+            "pk": 1,
+            "created": "2019-04-29T10:00:00Z",
+            "modified": "2019-04-29T12:00:00Z",
+            "project": "pip",
+            "priority": 0,
+            "enabled": true,
+            "description": "Activate tags",
+            "version_types": ["tag"],
+            "version_predefined_match_pattern": "semver-versions",
+            "version_match_pattern": null,
+            "webhook_files_match_pattern": null,
+            "webhook_labels_match_pattern": null,
+            "webhook_commit_message_match_pattern": null,
+            "action": "activate-version",
+            "_links": {
+                "_self": "https://app.readthedocs.org/api/v3/projects/pip/automation-rules/1/",
+                "project": "https://app.readthedocs.org/api/v3/projects/pip/"
+            }
+        }
+
+Automation rules listing
+++++++++++++++++++++++++
+
+.. http:get:: /api/v3/projects/(str:project_slug)/automation-rules/
+
+    Retrieve the list of automation rules for this project, in the order they're evaluated.
+
+    **Example request**
+
+    .. tabs::
+
+        .. code-tab:: bash
+
+            $ curl -H "Authorization: Token <token>" https://app.readthedocs.org/api/v3/projects/pip/automation-rules/
+
+        .. code-tab:: python
+
+            import requests
+            URL = 'https://app.readthedocs.org/api/v3/projects/pip/automation-rules/'
+            TOKEN = '<token>'
+            HEADERS = {'Authorization': f'token {TOKEN}'}
+            response = requests.get(URL, headers=HEADERS)
+            print(response.json())
+
+    **Example response**
+
+    .. sourcecode:: json
+
+        {
+            "count": 3,
+            "next": null,
+            "previous": null,
+            "results": ["AUTOMATIONRULE"]
+        }
+
+Automation rule create
+++++++++++++++++++++++
+
+.. http:post:: /api/v3/projects/(str:project_slug)/automation-rules/
+
+    Create an automation rule for this project.
+
+    **Example request**:
+
+    .. tabs::
+
+        .. code-tab:: bash
+
+            $ curl \
+              -X POST \
+              -H "Authorization: Token <token>" https://app.readthedocs.org/api/v3/projects/pip/automation-rules/ \
+              -H "Content-Type: application/json" \
+              -d @body.json
+
+        .. code-tab:: python
+
+            import requests
+            import json
+            URL = 'https://app.readthedocs.org/api/v3/projects/pip/automation-rules/'
+            TOKEN = '<token>'
+            HEADERS = {'Authorization': f'token {TOKEN}'}
+            data = json.load(open('body.json', 'rb'))
+            response = requests.post(
+                URL,
+                json=data,
+                headers=HEADERS,
+            )
+            print(response.json())
+
+    The content of ``body.json`` is like,
+
+    .. sourcecode:: json
+
+        {
+            "description": "Build docs changes on release branches",
+            "version_types": ["branch"],
+            "version_predefined_match_pattern": "custom-match",
+            "version_match_pattern": "^release-.*$",
+            "webhook_files_match_pattern": ["docs/*.md", ".readthedocs.yaml"],
+            "action": "trigger-build"
+        }
+
+    .. note::
+
+       - ``version_types`` (required) - A list with one or more of ``tag``, ``branch``, and ``external`` (pull requests).
+       - ``version_predefined_match_pattern`` (required) - One of ``all-versions``, ``semver-versions``, or ``custom-match``.
+       - ``version_match_pattern`` - A Python regular expression matched against the version name.
+         Required when ``version_predefined_match_pattern`` is ``custom-match``.
+       - ``action`` (required) - One of ``activate-version``, ``hide-version``, ``make-version-public``,
+         ``make-version-private``, ``set-default-version``, ``delete-version``, or ``trigger-build``.
+       - ``webhook_files_match_pattern`` (optional) - A list of file patterns, like ``docs/*.md``, matched against the files changed.
+       - ``webhook_labels_match_pattern`` (optional) - A Python regular expression matched against the pull request labels.
+       - ``webhook_commit_message_match_pattern`` (optional) - A Python regular expression matched against the commit message.
+       - :ref:`automation-rules:Webhook filters` only apply to projects connected through the GitHub App,
+         and once a project has an enabled ``trigger-build`` rule, builds only run when a rule matches the webhook event
+         (see :ref:`automation-rules:Build actions`).
+       - ``priority`` (optional, default: ``0``) - Order of evaluation, starting at 0.
+         The rule is inserted at that position and the other rules are moved down.
+       - ``enabled`` (optional, default: ``true``) - Enable or disable the rule.
+       - ``description`` (optional) - A description for the rule.
+
+    **Example response**:
+
+    `See Automation rule details <#automation-rule-details>`_
+
+    :statuscode 201: Automation rule created successfully
+
+Automation rule update
+++++++++++++++++++++++
+
+.. http:put:: /api/v3/projects/(str:project_slug)/automation-rules/(int:automation_rule_id)/
+
+    Update an automation rule for this project.
+    The request body takes the same fields as `Automation rule create <#automation-rule-create>`_,
+    and all the required fields must be sent.
+
+.. http:patch:: /api/v3/projects/(str:project_slug)/automation-rules/(int:automation_rule_id)/
+
+    Update only some of the fields of an automation rule for this project.
+
+    **Example request**:
+
+    .. tabs::
+
+        .. code-tab:: bash
+
+            $ curl \
+              -X PATCH \
+              -H "Authorization: Token <token>" https://app.readthedocs.org/api/v3/projects/pip/automation-rules/1/ \
+              -H "Content-Type: application/json" \
+              -d @body.json
+
+        .. code-tab:: python
+
+            import requests
+            import json
+            URL = 'https://app.readthedocs.org/api/v3/projects/pip/automation-rules/1/'
+            TOKEN = '<token>'
+            HEADERS = {'Authorization': f'token {TOKEN}'}
+            data = json.load(open('body.json', 'rb'))
+            response = requests.patch(
+                URL,
+                json=data,
+                headers=HEADERS,
+            )
+            print(response.json())
+
+    The content of ``body.json`` is like,
+
+    .. sourcecode:: json
+
+        {
+            "priority": 2,
+            "enabled": false
+        }
+
+    .. note::
+
+       If the priority of the rule is changed,
+       it will be moved to the new position and the other rules will be reordered.
+
+    **Example response**:
+
+    `See Automation rule details <#automation-rule-details>`_
+
+Automation rule delete
+++++++++++++++++++++++
+
+.. http:delete:: /api/v3/projects/(str:project_slug)/automation-rules/(int:automation_rule_id)/
+
+    Delete an automation rule for this project.
+
+    **Example request**:
+
+    .. tabs::
+
+        .. code-tab:: bash
+
+            $ curl \
+              -X DELETE \
+              -H "Authorization: Token <token>" https://app.readthedocs.org/api/v3/projects/pip/automation-rules/1/
+
+        .. code-tab:: python
+
+            import requests
+            URL = 'https://app.readthedocs.org/api/v3/projects/pip/automation-rules/1/'
+            TOKEN = '<token>'
+            HEADERS = {'Authorization': f'token {TOKEN}'}
+            response = requests.delete(URL, headers=HEADERS)
+            print(response.json())
+
+    :statuscode 204: Automation rule deleted successfully
+
+
 Sharing methods
 ~~~~~~~~~~~~~~~
 

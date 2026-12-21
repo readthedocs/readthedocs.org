@@ -2451,6 +2451,8 @@ class AutomationRule(TimeStampedModel):
         help_text=_("Whether this rule is enabled"),
     )
 
+    objects = RelatedProjectQuerySet.as_manager()
+
     _position_manager = ProjectItemPositionManager(position_field_name="priority")
 
     class Meta:

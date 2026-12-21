@@ -1,0 +1,29 @@
+{
+    "count": 1,
+    "next": null,
+    "previous": null,
+    "results": [
+        {
+            "_links": {
+                "_self": "https://readthedocs.org/api/v3/projects/project/automation-rules/1/",
+                "project": "https://readthedocs.org/api/v3/projects/project/"
+            },
+            "action": "activate-version",
+            "created": "2019-04-29T10:00:00Z",
+            "description": "Activate tags",
+            "enabled": true,
+            "modified": "2019-04-29T12:00:00Z",
+            "pk": 1,
+            "priority": 0,
+            "project": "project",
+            "version_match_pattern": null,
+            "version_predefined_match_pattern": "semver-versions",
+            "version_types": [
+                "tag"
+            ],
+            "webhook_commit_message_match_pattern": null,
+            "webhook_files_match_pattern": null,
+            "webhook_labels_match_pattern": null
+        }
+    ]
+}
