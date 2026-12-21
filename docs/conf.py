@@ -30,6 +30,8 @@ extensions = [
     "sphinx.ext.autodoc",
     "sphinx.ext.autosectionlabel",
     "sphinx.ext.extlinks",
+    # Convert SVG and GIF images, which LaTeX doesn't support, for the PDF.
+    "sphinx.ext.imgconverter",
     "sphinx.ext.intersphinx",
     "sphinxcontrib.httpdomain",
     "sphinxemoji.sphinxemoji",
@@ -158,6 +160,17 @@ latex_documents = [
         "manual",
     ),
 ]
+# LuaLaTeX supports Unicode, and can use a second font for the emoji.
+latex_engine = "lualatex"
+# Our builders call latexmk without the options that xindy needs.
+latex_use_xindy = False
+latex_elements = {
+    "fontenc": r"""
+\usepackage{fontspec}
+\directlua{luaotfload.add_fallback("emoji", {"NotoColorEmoji:mode=harf;"})}
+\defaultfontfeatures[\rmfamily,\sffamily,\ttfamily]{RawFeature={fallback=emoji}}
+""",
+}
 man_pages = [
     (
         "index",
