@@ -29,34 +29,11 @@ To use this feature:
 
 .. note::
 
-   The ``llms.txt`` file will only be served from the root of your domain if:
+   The ``llms.txt`` file will only be served if:
 
    * Your default version is **active**
    * Your default version has been **built**
    * The ``llms.txt`` file exists in your build output
-
-One file for each version
--------------------------
-
-Each version also serves the ``llms.txt`` file from its own build output,
-at a URL like ``https://your-project.readthedocs.io/en/v2.0/llms.txt``.
-An AI agent that is reading one version can use it to find other pages in the same version.
-
-Link to pages with their full URL, including the version.
-Relative links don't work when the file is served from the root of your domain.
-The ``READTHEDOCS_CANONICAL_URL`` :doc:`environment variable </reference/environment-variables>`
-has the base URL of the version that is being built.
-If you use the `sphinx-llm`_ extension, set it in your ``conf.py`` file:
-
-.. code-block:: python
-   :caption: docs/conf.py
-
-   import os
-
-   extensions = [
-       "sphinx_llm.txt",
-   ]
-   markdown_http_base = os.environ.get("READTHEDOCS_CANONICAL_URL", "")
 
 Tool integration
 ----------------
