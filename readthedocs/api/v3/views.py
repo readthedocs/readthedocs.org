@@ -4,6 +4,7 @@ from django.contrib.contenttypes.models import ContentType
 from django.db.models import Exists
 from django.db.models import OuterRef
 from django.db.models import Prefetch
+from django.shortcuts import get_object_or_404
 from rest_flex_fields import is_expanded
 from rest_flex_fields.views import FlexFieldsMixin
 from rest_framework import status
@@ -81,6 +82,7 @@ from .serializers import SubprojectCreateSerializer
 from .serializers import SubprojectDestroySerializer
 from .serializers import SubprojectSerializer
 from .serializers import TeamSerializer
+from .serializers import TranslationCreateSerializer
 from .serializers import UserSerializer
 from .serializers import VersionSerializer
 from .serializers import VersionUpdateSerializer
@@ -329,6 +331,8 @@ class TranslationRelationshipViewSet(
     ProjectQuerySetMixin,
     FlexFieldsMixin,
     ListModelMixin,
+    CreateModelMixin,
+    DestroyModelMixin,
     GenericViewSet,
 ):
     # The main query is done via the ``NestedViewSetMixin`` using the
@@ -336,9 +340,49 @@ class TranslationRelationshipViewSet(
 
     model = Project
     lookup_field = "slug"
-    lookup_url_kwarg = "project_slug"
-    serializer_class = ProjectSerializer
+    lookup_url_kwarg = "translation_slug"
     permission_classes = [ReadOnlyPermission | (IsAuthenticated & IsProjectAdmin)]
+
+    def get_serializer_class(self):
+        if self.action == "create":
+            return TranslationCreateSerializer
+        return ProjectSerializer
+
+    def get_serializer_context(self):
+        context = super().get_serializer_context()
+        if self.action == "create":
+            context["parent"] = self._get_parent_project()
+        return context
+
+    def create(self, request, *args, **kwargs):
+        """Define an existing Project as a translation of the parent Project."""
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        translation = serializer.save()
+        # Render the translation the same way the list does.
+        serializer = ProjectSerializer(
+            instance=translation,
+            context=super().get_serializer_context(),
+        )
+        return Response(serializer.data, status=status.HTTP_201_CREATED)
+
+    def get_object(self):
+        """
+        Get the translation from all translations of the parent project.
+
+        Like in the dashboard, admins of the parent project can unlink any of its translations,
+        even the ones they don't have access to.
+        """
+        project = self._get_parent_project()
+        return get_object_or_404(
+            project.translations.all(),
+            slug=self.kwargs[self.lookup_url_kwarg],
+        )
+
+    def perform_destroy(self, instance):
+        """Unlink the translation from the parent project, without deleting it."""
+        project = self._get_parent_project()
+        project.translations.remove(instance)
 
 
 # Inherit order is important here. ``NestedViewSetMixin`` has to be on the left
