@@ -51,11 +51,11 @@ By default, the ``flat`` style is used.
 | social        | |Social Badge|      |
 +---------------+---------------------+
 
-.. |Flat Badge| image:: https://app.readthedocs.org/projects/pip/badge/?version=latest&style=flat
-.. |Flat-Square Badge| image:: https://app.readthedocs.org/projects/pip/badge/?version=latest&style=flat-square
-.. |Badge| image:: https://app.readthedocs.org/projects/pip/badge/?version=latest&style=for-the-badge
-.. |Plastic Badge| image:: https://app.readthedocs.org/projects/pip/badge/?version=latest&style=plastic
-.. |Social Badge| image:: https://app.readthedocs.org/projects/pip/badge/?version=latest&style=social
+.. |Flat Badge| image:: /../../readthedocs/projects/static/projects/badges/passing-flat.svg
+.. |Flat-Square Badge| image:: /../../readthedocs/projects/static/projects/badges/passing-flat-square.svg
+.. |Badge| image:: /../../readthedocs/projects/static/projects/badges/passing-for-the-badge.svg
+.. |Plastic Badge| image:: /../../readthedocs/projects/static/projects/badges/passing-plastic.svg
+.. |Social Badge| image:: /../../readthedocs/projects/static/projects/badges/passing-social.svg
 
 
 Version-specific badges
@@ -104,9 +104,9 @@ and ``<project-url>`` with the URL of your documentation.
          </a>
 
 .. _Read the Docs README: https://github.com/readthedocs/readthedocs.org/blob/main/README.rst
-.. |green| image:: https://assets.readthedocs.org/static/projects/badges/passing-flat.svg
-.. |red| image:: https://assets.readthedocs.org/static/projects/badges/failing-flat.svg
-.. |yellow| image:: https://assets.readthedocs.org/static/projects/badges/unknown-flat.svg
+.. |green| image:: /../../readthedocs/projects/static/projects/badges/passing-flat.svg
+.. |red| image:: /../../readthedocs/projects/static/projects/badges/failing-flat.svg
+.. |yellow| image:: /../../readthedocs/projects/static/projects/badges/unknown-flat.svg
 .. |nbsp| unicode:: 0xA0
    :trim:
 
