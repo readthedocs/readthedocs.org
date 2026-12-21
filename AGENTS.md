@@ -57,6 +57,35 @@ It supports multiple documentation tools (Sphinx, MkDocs, etc.) and automaticall
 - Focus on user benefit, not abstract positioning.
 - Don't repeat facts within a section; use standard terminology (e.g. "files changed", "pull request").
 
+## Working context
+
+Each feature keeps its working context in `.agents/context/<feature>.md`.
+The pull request description says what a change does; this file says why, and what not to undo.
+
+- Read it before changing a feature that has one.
+- Only the main agent, the one talking to people, writes it. Subagents read it and report what should change.
+- Create it when a person makes the first decision worth keeping.
+  Update it at the end of each session and whenever someone decides something in the conversation or in a review.
+- It stays in the repo after merging. Each later pull request on the feature continues it:
+  add that pull request to the list at the top, add new decisions, and move replaced ones to "Superseded".
+- Delete it only in the pull request that removes the feature.
+- Write it in English, in the present tense, for whoever comes next. Use these sections and leave out empty ones:
+  - **What it is**: one paragraph.
+  - **Decisions**: made by people, with one subsection per person, headed with their name (e.g. "### Eric"), not their username.
+    The person who owns the Claude session gets their own subsection; when someone else continues the work, their decisions go in a new subsection with their name, so each person's decisions stay clearly theirs.
+    If you don't know their name, ask.
+    Each entry gives the reason or what it replaced.
+    Never record your own suggestion as a person's decision; if they accepted it, say so.
+  - **Implementer's calls**: choices an agent made to fill gaps. Fair game to change.
+  - **Superseded**: decisions that no longer hold, with what replaced them, who decided and why.
+  - **Open questions**: waiting on a person.
+  - **Known gaps**
+  - **Map of the code**: each file and what to know about it.
+  - **Traps**: mistakes that already cost time.
+  - **How to check**: commands and manual checks.
+- A change that undoes an entry under "Decisions" waits for the person who made it.
+  Ask them; don't decide for them.
+
 ## Python
 
 These apply wherever you write Python.
