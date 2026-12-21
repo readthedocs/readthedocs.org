@@ -1238,6 +1238,12 @@ class CommunityBaseSettings(Settings):
     RTD_SPAM_MAX_SCORE = 9999
     RTD_SPAM_NOINDEX_CACHE_TIMEOUT = 60 * 60
 
+    # Answer page requests on El Proxito before they reach Django,
+    # see ``readthedocs.proxito.fastpath``.
+    # Records older than the max age (in seconds) are built again.
+    RTD_PROXITO_FAST_PATH = False
+    RTD_PROXITO_FAST_PATH_MAX_AGE = 60 * 60
+
     # Max number of builds that can be waiting to be uploaded by the user using the upload API.
     # This is to prevent users from requesting too many builds to be uploaded at once,
     # which could be because of a bug in their code or abuse of the API.

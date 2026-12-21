@@ -30,6 +30,7 @@ from readthedocs.core.unresolver import unresolver
 from readthedocs.core.utils import get_cache_tag
 from readthedocs.organizations.models import Organization
 from readthedocs.projects.models import AddonsConfig
+from readthedocs.projects.tasks.utils import build_serving_record
 from readthedocs.proxito.cache import add_cache_tags
 from readthedocs.proxito.cache import cache_response
 from readthedocs.proxito.cache import private_response
@@ -40,6 +41,9 @@ from .exceptions import ProjectHttp404
 
 
 log = structlog.get_logger(__name__)
+
+# The WSGI environ key the fast path sets when it has no record to answer from.
+MISSING_RECORD = "proxito.fastpath.missing_record"
 
 
 class ProxitoMiddleware(MiddlewareMixin):
@@ -221,7 +225,8 @@ class ProxitoMiddleware(MiddlewareMixin):
         if self._is_search_engine_denied(project):
             response["X-Robots-Tag"] = "noindex"
 
-    def _is_search_engine_denied(self, project):
+    @staticmethod
+    def _is_search_engine_denied(project):
         """
         Whether this project's documentation should be kept out of search engines.
 
@@ -427,7 +432,18 @@ class ProxitoMiddleware(MiddlewareMixin):
             header_value = escape(uri_filename)
             response["X-RTD-Resolver-Filename"] = header_value
 
+    def build_missing_serving_record(self, request):
+        """Build the record the fast path didn't find, if the request was for a project."""
+        missing = request.META.get(MISSING_RECORD)
+        if not missing or not request.unresolved_domain:
+            return
+        slug = missing if isinstance(missing, str) else request.unresolved_domain.project.slug
+        # One task per project is enough while it's on its way.
+        if cache.add(f"proxito:serving-record:{slug}", True, timeout=60):
+            build_serving_record.delay(project_slug=slug)
+
     def process_response(self, request, response):  # noqa
+        self.build_missing_serving_record(request)
         self.add_proxito_headers(request, response)
         self.add_cache_headers(request, response)
         self.add_cdn_cache_headers(request, response)

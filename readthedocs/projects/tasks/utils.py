@@ -465,3 +465,13 @@ class BuildRequest(Request):
             log.warning("Build is taking too much time. Risk to be killed soon.")
         else:
             log.warning("A timeout was enforced for task.")
+
+
+@app.task(queue="web")
+def build_serving_record(project_slug):
+    """Build the record El Proxito's fast path serves the project's pages from."""
+    from readthedocs.proxito.records import save_record
+
+    project = Project.objects.filter(slug=project_slug).first()
+    if project:
+        save_record(project)
