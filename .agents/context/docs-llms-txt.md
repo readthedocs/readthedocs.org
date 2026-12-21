@@ -1,5 +1,7 @@
 # llms.txt for our own docs
 
+Pull requests: #13631
+
 ## What it is
 
 Every version of the user docs publishes `llms.txt` and a Markdown version of each page, built by the `sphinx-llm` extension.
