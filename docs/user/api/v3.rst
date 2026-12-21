@@ -351,6 +351,9 @@ Project create
 .. http:post:: /api/v3/projects/
 
     Import a project under authenticated user.
+    Importing a project triggers its first build,
+    so you don't need to trigger one yourself.
+    List the project's builds to follow it.
 
     **Example request**:
 
@@ -473,7 +476,7 @@ Project update
             "tags" : [
                 "extension",
                 "mkdocs"
-            ]
+            ],
             "default_version": "v0.27.0",
             "default_branch": "develop",
             "analytics_code": "UA000000",
@@ -833,6 +836,7 @@ Build details
     :>json string finished: The ISO-8601 datetime when the build has finished.
     :>json integer duration: The length of the build in seconds.
     :>json string state: The state of the build (one of ``triggered``, ``building``, ``installing``, ``cloning``, ``finished`` or ``cancelled``)
+    :>json boolean success: Whether the build passed. ``null`` until the build has finished.
     :>json string error: An error message if the build was unsuccessful
     :>json object config: The configuration used by this build
     :>json array commands: The commands run by this build, with their output.
