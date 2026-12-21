@@ -7,10 +7,10 @@ from django.conf import settings
 
 from readthedocs.builds.constants import EXTERNAL
 from readthedocs.builds.constants import INTERNAL
+from readthedocs.core.url_shapes import URL_SHAPES
 from readthedocs.core.utils.objects import cached_method
 from readthedocs.core.utils.url import unsafe_join_url_path
-from readthedocs.projects.constants import MULTIPLE_VERSIONS_WITHOUT_TRANSLATIONS
-from readthedocs.projects.constants import SINGLE_VERSION_WITHOUT_TRANSLATIONS
+from readthedocs.projects.constants import MULTIPLE_VERSIONS_WITH_TRANSLATIONS
 from readthedocs.subscriptions.constants import TYPE_CNAME
 from readthedocs.subscriptions.products import get_feature
 
@@ -97,14 +97,11 @@ class Resolver:
         if custom_prefix:
             path = unsafe_join_url_path(path, custom_prefix)
 
-        if versioning_scheme == SINGLE_VERSION_WITHOUT_TRANSLATIONS:
-            path = unsafe_join_url_path(path, filename)
-        elif versioning_scheme == MULTIPLE_VERSIONS_WITHOUT_TRANSLATIONS:
-            path = unsafe_join_url_path(path, f"{version_slug}/{filename}")
-        else:
-            path = unsafe_join_url_path(path, f"{language}/{version_slug}/{filename}")
-
-        return path
+        shape = URL_SHAPES.get(versioning_scheme, URL_SHAPES[MULTIPLE_VERSIONS_WITH_TRANSLATIONS])
+        return unsafe_join_url_path(
+            path,
+            shape.build.format(language=language, version=version_slug, filename=filename),
+        )
 
     def resolve_path(
         self,

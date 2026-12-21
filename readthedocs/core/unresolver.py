@@ -1,4 +1,3 @@
-import re
 from dataclasses import dataclass
 from enum import Enum
 from enum import auto
@@ -12,10 +11,8 @@ from django.db.models.functions import Length
 from readthedocs.builds.constants import EXTERNAL
 from readthedocs.builds.constants import INTERNAL
 from readthedocs.builds.models import Version
-from readthedocs.constants import pattern_opts
+from readthedocs.core.url_shapes import URL_SHAPES
 from readthedocs.projects.constants import MULTIPLE_VERSIONS_WITH_TRANSLATIONS
-from readthedocs.projects.constants import MULTIPLE_VERSIONS_WITHOUT_TRANSLATIONS
-from readthedocs.projects.constants import SINGLE_VERSION_WITHOUT_TRANSLATIONS
 from readthedocs.projects.models import Domain
 from readthedocs.projects.models import Feature
 from readthedocs.projects.models import Project
@@ -148,44 +145,7 @@ class UnresolvedDomain:
         return self.source == DomainSourceType.external_domain
 
 
-def _expand_regex(pattern):
-    """
-    Expand a pattern with the patterns from pattern_opts.
-
-    This is used to avoid having a long regex.
-    """
-    return re.compile(
-        pattern.format(
-            language=f"(?P<language>{pattern_opts['lang_slug']})",
-            version=f"(?P<version>{pattern_opts['version_slug']})",
-            filename=f"(?P<filename>{pattern_opts['filename_slug']})",
-        )
-    )
-
-
 class Unresolver:
-    # This pattern matches:
-    # - /en
-    # - /en/
-    # - /en/latest
-    # - /en/latest/
-    # - /en/latest/file/name/
-    multiple_versions_with_translations_pattern = _expand_regex(
-        # The path must have a language slug,
-        # optionally a version slug followed by a filename.
-        "^/{language}(/({version}(/{filename})?)?)?$"
-    )
-
-    # This pattern matches:
-    # - /latest
-    # - /latest/
-    # - /latest/file/name/
-    multiple_versions_without_translations_pattern = _expand_regex(
-        # The path must have a version slug,
-        # optionally followed by a filename.
-        "^/{version}(/{filename})?$"
-    )
-
     def unresolve_url(self, url, append_indexhtml=True):
         """
         Turn a URL into the component parts that our views would use to process them.
@@ -266,11 +226,9 @@ class Unresolver:
             filename = "/" + filename
         return filename
 
-    def _match_multiple_versions_with_translations_project(
-        self, parent_project, path, external_version_slug=None
-    ):
+    def _match_project(self, parent_project, path, external_version_slug=None):
         """
-        Try to match a multiversion project.
+        Try to match the path with the URL shape of the project (see ``URL_SHAPES``).
 
         An exception is raised if we weren't able to find a matching version or language,
         this exception has the current project (useful for 404 pages).
@@ -282,82 +240,51 @@ class Unresolver:
         if custom_prefix:
             if not path.startswith(custom_prefix):
                 return None
-            # pep8 and black don't agree on having a space before :,
-            # so syntax is black with noqa for pep8.
-            path = self._normalize_filename(path[len(custom_prefix) :])  # noqa
+            path = path[len(custom_prefix) :]
 
-        match = self.multiple_versions_with_translations_pattern.match(path)
-        if not match:
-            return None
-
-        language = match.group("language")
-        # Normalize old language codes to lowercase with dashes.
-        language = language.lower().replace("_", "-")
-
-        version_slug = match.group("version")
-        filename = self._normalize_filename(match.group("filename"))
-
-        if parent_project.language == language:
-            project = parent_project
-        else:
-            project = parent_project.translations.filter(language=language).first()
-            if not project:
-                raise TranslationNotFoundError(
-                    project=parent_project,
-                    language=language,
-                    version_slug=version_slug,
-                    filename=filename,
-                )
-
-        # If only the language part was given,
-        # we can't resolve the version.
-        if version_slug is None:
-            raise TranslationWithoutVersionError(
-                project=project,
-                language=language,
-            )
-
-        if external_version_slug and external_version_slug != version_slug:
-            raise InvalidExternalVersionError(
-                project=project,
-                version_slug=version_slug,
-                external_version_slug=external_version_slug,
-            )
-
-        manager = EXTERNAL if external_version_slug else INTERNAL
-        version = project.versions(manager=manager).filter(slug=version_slug).first()
-        if not version:
-            raise VersionNotFoundError(
-                project=project, version_slug=version_slug, filename=filename
-            )
-
-        return project, version, filename
-
-    def _match_multiple_versions_without_translations_project(
-        self, parent_project, path, external_version_slug=None
-    ):
-        custom_prefix = parent_project.custom_prefix
-        if custom_prefix:
-            if not path.startswith(custom_prefix):
-                return None
-            # pep8 and black don't agree on having a space before :,
-            # so syntax is black with noqa for pep8.
-            path = self._normalize_filename(path[len(custom_prefix) :])  # noqa
-
-        match = self.multiple_versions_without_translations_pattern.match(path)
-        if not match:
-            return None
-
-        version_slug = match.group("version")
-        filename = self._normalize_filename(match.group("filename"))
         project = parent_project
+        shape = URL_SHAPES[parent_project.versioning_scheme]
+        if not shape.parse:
+            # The version isn't in the path, we use the default version,
+            # or the version from the external domain.
+            filename = self._normalize_filename(path)
+            version_slug = external_version_slug or parent_project.default_version
+        else:
+            match = shape.parse.match(self._normalize_filename(path))
+            if not match:
+                return None
 
-        if external_version_slug and external_version_slug != version_slug:
-            raise InvalidExternalVersionError(
-                project=project,
-                version_slug=version_slug,
-                external_version_slug=external_version_slug,
-            )
+            parts = match.groupdict()
+            version_slug = parts["version"]
+            filename = self._normalize_filename(parts["filename"])
+
+            if "language" in parts:
+                # Normalize old language codes to lowercase with dashes.
+                language = parts["language"].lower().replace("_", "-")
+                if parent_project.language != language:
+                    project = parent_project.translations.filter(language=language).first()
+                    if not project:
+                        raise TranslationNotFoundError(
+                            project=parent_project,
+                            language=language,
+                            version_slug=version_slug,
+                            filename=filename,
+                        )
+
+                # If only the language part was given,
+                # we can't resolve the version.
+                if version_slug is None:
+                    raise TranslationWithoutVersionError(
+                        project=project,
+                        language=language,
+                    )
+
+            if external_version_slug and external_version_slug != version_slug:
+                raise InvalidExternalVersionError(
+                    project=project,
+                    version_slug=version_slug,
+                    external_version_slug=external_version_slug,
+                )
 
         manager = EXTERNAL if external_version_slug else INTERNAL
         version = project.versions(manager=manager).filter(slug=version_slug).first()
@@ -421,48 +348,6 @@ class Unresolver:
             external_version_slug=external_version_slug,
         )
 
-    def _match_single_version_without_translations_project(
-        self, parent_project, path, external_version_slug=None
-    ):
-        """
-        Try to match a single version project.
-
-        By default any path will match. If `external_version_slug` is given,
-        that version is used instead of the project's default version.
-
-        An exception is raised if we weren't able to find a matching version,
-        this exception has the current project (useful for 404 pages).
-
-        :returns: A tuple with the current project, version and filename.
-         Returns `None` if there isn't a total or partial match.
-        """
-        custom_prefix = parent_project.custom_prefix
-        if custom_prefix:
-            if not path.startswith(custom_prefix):
-                return None
-            # pep8 and black don't agree on having a space before :,
-            # so syntax is black with noqa for pep8.
-            path = path[len(custom_prefix) :]  # noqa
-
-        # In single version projects, any path is allowed,
-        # so we don't need a regex for that.
-        filename = self._normalize_filename(path)
-
-        if external_version_slug:
-            version_slug = external_version_slug
-            manager = EXTERNAL
-        else:
-            version_slug = parent_project.default_version
-            manager = INTERNAL
-
-        version = parent_project.versions(manager=manager).filter(slug=version_slug).first()
-        if not version:
-            raise VersionNotFoundError(
-                project=parent_project, version_slug=version_slug, filename=filename
-            )
-
-        return parent_project, version, filename
-
     def _unresolve_path_with_parent_project(
         self, parent_project, path, check_subprojects=True, external_version_slug=None
     ):
@@ -475,11 +360,9 @@ class Unresolver:
 
         The checks are done in the following order:
 
-        - Check for multiple versions if the parent project
-          isn't a single version project.
-        - Check for subprojects.
-        - Check for single versions if the parent project isn't
-          a multi version project.
+        - The project itself, if it has translations.
+        - Its subprojects.
+        - The project itself, if it doesn't have translations.
 
         :param parent_project: The project that owns the path.
         :param path: The path to unresolve.
@@ -492,9 +375,11 @@ class Unresolver:
 
         :returns: A tuple with: project, version, and filename.
         """
-        # Multiversion project.
-        if parent_project.versioning_scheme == MULTIPLE_VERSIONS_WITH_TRANSLATIONS:
-            response = self._match_multiple_versions_with_translations_project(
+        # Projects with translations go before their subprojects,
+        # so a subproject can't take the path of a language.
+        with_translations = parent_project.versioning_scheme == MULTIPLE_VERSIONS_WITH_TRANSLATIONS
+        if with_translations:
+            response = self._match_project(
                 parent_project=parent_project,
                 path=path,
                 external_version_slug=external_version_slug,
@@ -502,7 +387,6 @@ class Unresolver:
             if response:
                 return response
 
-        # Subprojects.
         if check_subprojects:
             response = self._match_subproject(
                 parent_project=parent_project,
@@ -512,19 +396,8 @@ class Unresolver:
             if response:
                 return response
 
-        # Single language project.
-        if parent_project.versioning_scheme == MULTIPLE_VERSIONS_WITHOUT_TRANSLATIONS:
-            response = self._match_multiple_versions_without_translations_project(
-                parent_project=parent_project,
-                path=path,
-                external_version_slug=external_version_slug,
-            )
-            if response:
-                return response
-
-        # Single version project.
-        if parent_project.versioning_scheme == SINGLE_VERSION_WITHOUT_TRANSLATIONS:
-            response = self._match_single_version_without_translations_project(
+        if not with_translations:
+            response = self._match_project(
                 parent_project=parent_project,
                 path=path,
                 external_version_slug=external_version_slug,
