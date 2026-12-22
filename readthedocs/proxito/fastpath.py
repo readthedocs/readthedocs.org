@@ -19,7 +19,6 @@ from types import SimpleNamespace
 import structlog
 from django.conf import settings
 from django.core.cache import cache
-from django.middleware.security import SecurityMiddleware
 from django.utils.encoding import iri_to_uri
 
 from readthedocs.builds.constants import INTERNAL
@@ -45,7 +44,6 @@ NOT_A_PAGE = re.compile(
 )
 
 file_server = ServeDocsMixin()
-security_headers = SecurityMiddleware(lambda request: None)
 
 
 class Fallback(Exception):
@@ -96,15 +94,16 @@ def build_record(unresolved_domain, noindex):
             (header.name, header.value, header.only_if_secure_request)
             for header in (domain.http_headers.all() if domain else [])
         ],
-        "source": unresolved_domain.source.name,
         "noindex": noindex,
         "addons": bool(addons and addons.enabled),
     }
 
 
-def serve(record, method, host, path, secure):
+def serve(record, method, path, secure):
     """
-    Return the response to a page request.
+    Return the headers of the response to a page request.
+
+    nginx serves the file named in ``X-Accel-Redirect`` and adds the security headers.
 
     Follows ``ProxitoMiddleware`` and ``ServeDocs``,
     and raises ``Fallback`` wherever they would do anything
@@ -143,15 +142,11 @@ def serve(record, method, host, path, secure):
         storage_url, root_path=build_media_storage.internal_redirect_root_path
     )
     headers = {
-        "Content-Length": len(response.content),
+        **response.headers,
         "CDN-Cache-Control": "public",
         "Cache-Tag": f"{slug},{slug}:{version}",
-        "X-RTD-Domain": host,
         "X-RTD-Project": slug,
         "X-RTD-Version": version,
-        "X-RTD-Path": response.proxito_path,
-        "X-RTD-Project-Method": record["source"],
-        "X-RTD-Version-Method": "path",
         "X-RTD-Resolver-Filename": escape(iri_to_uri(filename)),
         "Access-Control-Allow-Origin": "*",
         "Access-Control-Allow-Methods": "HEAD, OPTIONS, GET",
@@ -165,10 +160,7 @@ def serve(record, method, host, path, secure):
     for name, value, only_if_secure_request in record["headers"]:
         if secure or not only_if_secure_request:
             headers[name] = value
-    for name, value in headers.items():
-        response[name] = value
-    security_headers.process_response(SimpleNamespace(is_secure=lambda: secure), response)
-    return response
+    return headers
 
 
 class FastPath:
@@ -179,16 +171,16 @@ class FastPath:
 
     def __call__(self, environ, start_response):
         try:
-            response = self.get_response(environ)
+            headers = self.get_headers(environ)
         except Fallback:
             return self.application(environ, start_response)
         except Exception:
             log.exception("Fast path failed, falling back to Django.")
             return self.application(environ, start_response)
-        start_response(f"{response.status_code} {response.reason_phrase}", list(response.items()))
-        return [response.content]
+        start_response("200 OK", list(headers.items()))
+        return []
 
-    def get_response(self, environ):
+    def get_headers(self, environ):
         # Same host, path and scheme as Django's ``HttpRequest`` gives the views.
         method = environ["REQUEST_METHOD"]
         host = environ.get("HTTP_HOST", "")
@@ -214,4 +206,4 @@ class FastPath:
             environ[CACHE_KEY] = cache_key
         if not record:
             raise Fallback
-        return serve(record, method, host, path, secure)
+        return serve(record, method, path, secure)

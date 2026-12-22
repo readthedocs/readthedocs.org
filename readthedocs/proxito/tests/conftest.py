@@ -19,6 +19,23 @@ from readthedocs.proxito import fastpath
 from readthedocs.proxito.middleware import ProxitoMiddleware
 
 
+NOT_COMPARED = {
+    # nginx doesn't pass these on from a response with ``X-Accel-Redirect``.
+    "content-length",
+    "content-language",
+    "vary",
+    # nginx sets these.
+    "referrer-policy",
+    "x-content-type-options",
+    "cross-origin-opener-policy",
+    # Only there to debug Django's resolver.
+    "x-rtd-domain",
+    "x-rtd-path",
+    "x-rtd-project-method",
+    "x-rtd-version-method",
+}
+
+
 def fast_path_response(environ, unresolved_domain):
     """The fast path's answer, without its queries showing up in ``assertNumQueries``."""
     logged = len(connection.queries_log)
@@ -28,7 +45,7 @@ def fast_path_response(environ, unresolved_domain):
         )
         record = fastpath.build_record(unresolved_domain, noindex=noindex)
         with mock.patch.object(fastpath.cache, "get", return_value=record):
-            return fastpath.FastPath(application=None).get_response(environ)
+            return fastpath.FastPath(application=None).get_headers(environ)
     except fastpath.Fallback:
         return None
     finally:
@@ -48,14 +65,13 @@ def check_fast_path(monkeypatch):
             return response
         fast = fast_path_response(environ, unresolved_domain)
         if fast is not None:
-            assert fast.status_code == response.status_code
-            assert fast.content == response.content
-            # nginx doesn't pass these on from a response with ``X-Accel-Redirect``.
-            ignored = {"Vary", "Content-Language"}
+            assert response.status_code == 200
+            fast = {name.lower(): value for name, value in fast.items()}
+            django = {name.lower(): value for name, value in response.items()}
             differences = {
-                name: (fast.get(name), response.get(name))
-                for name in {*fast.headers, *response.headers} - ignored
-                if fast.get(name) != response.get(name)
+                name: (fast.get(name), django.get(name))
+                for name in {*fast, *django} - NOT_COMPARED
+                if fast.get(name) != django.get(name)
             }
             assert not differences, pprint.pformat(differences)
         return response
