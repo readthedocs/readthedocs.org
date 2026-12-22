@@ -303,7 +303,6 @@ class BuildNotificationsTests(TestCase):
         email = mail.outbox[0]
         assert "A build command failed" in email.body
         assert "python -m sphinx -b html . _build/html failed with exit code 2." in email.body
-        assert "Configuration error:\nModuleNotFoundError: No module named 'six'" in email.body
         html = email.alternatives[0][0]
         assert (
             "<code>Configuration error:<br>ModuleNotFoundError: No module named &#x27;six&#x27;</code>"

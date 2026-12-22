@@ -1,6 +1,5 @@
 import datetime
 import json
-from html import unescape
 
 import requests
 import structlog
@@ -11,7 +10,6 @@ from django.db.models import Exists
 from django.db.models import OuterRef
 from django.urls import reverse
 from django.utils import timezone
-from django.utils.html import strip_tags
 from django.utils.translation import gettext_lazy as _
 
 from readthedocs import __version__
@@ -508,13 +506,9 @@ class BuildNotificationSender:
             for notification in self.build.notifications.order_by("-created"):
                 message = notification.get_message()
                 if message and message.type == ERROR:
-                    header = message.get_rendered_header()
-                    body = message.get_rendered_body()
                     return {
-                        "header": header,
-                        "body": body,
-                        "header_text": unescape(strip_tags(header)),
-                        "body_text": unescape(strip_tags(body.replace("<br>", "\n"))).strip(),
+                        "header": message.get_rendered_header(),
+                        "body": message.get_rendered_body(),
                     }
         except Exception:
             # Send the email without the error rather than not at all.
