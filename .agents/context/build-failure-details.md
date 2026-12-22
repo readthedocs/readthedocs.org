@@ -1,6 +1,6 @@
 # Build failure details
 
-Pull requests: (first one, not opened yet)
+Pull requests: readthedocs.org#13636
 
 ## What it is
 
@@ -13,6 +13,7 @@ The dashboard, the API and the build failure email all render the notification, 
 ### Eric
 
 - The failure shown in emails and dashboard notifications should more than likely be the real one, found by parsing output and exit codes (2026-12-22).
+- His request is the lead summary of the pull request (2026-12-22).
 
 ## Implementer's calls
 
