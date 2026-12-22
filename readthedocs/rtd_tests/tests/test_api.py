@@ -2029,7 +2029,7 @@ class APITests(TestCase):
     def test_add_generic_build_notification_explains_the_failure(self):
         project = get(Project)
         build = get(Build, project=project)
-        get(
+        command = get(
             BuildCommandResult,
             build=build,
             command="python -m sphinx -b html . _build/html",
@@ -2054,15 +2054,16 @@ class APITests(TestCase):
         notification = Notification.objects.get()
         assert notification.format_values == {
             "command": "python -m sphinx -b html . _build/html",
+            "command_id": command.id,
             "exit_code": 2,
-            "exit_code_meaning": "",
-            "output": "ModuleNotFoundError: No module named 'six'",
+            "line_number": 2,
+            "line": "ModuleNotFoundError: No module named 'six'",
         }
         message = notification.get_message()
         assert message.get_rendered_header() == "A build command failed"
         body = message.get_rendered_body()
         assert "<code>python -m sphinx -b html . _build/html</code> failed with exit code 2." in body
-        assert "<code>ModuleNotFoundError: No module named &#x27;six&#x27;</code>" in body
+        assert f'href="https://readthedocs.org{build.get_absolute_url()}#{command.id}--2"' in body
 
     def test_add_generic_build_notification_without_failed_command(self):
         project = get(Project)

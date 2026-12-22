@@ -24,7 +24,7 @@ We couldn't build your documentation
 {% endblock %}
 
 {% block callout %}
-  {% with callout_header=error.header callout_body=error.body %}{{ block.super }}{% endwith %}
+  {% with callout_header=error.header callout_body=error.html_body %}{{ block.super }}{% endwith %}
 {% endblock %}
 
 {% block content-after %}

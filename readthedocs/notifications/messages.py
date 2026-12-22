@@ -161,18 +161,15 @@ BUILD_MESSAGES = [
     ),
     Message(
         id=BuildUserError.GENERIC,
-        # ``command``, ``exit_code`` and ``output`` come from ``get_command_failure``.
+        # The values come from ``get_command_failure``.
+        # The link points to the line of the failed command's output in the build log.
         header=_("{% if command %}A build command failed{% else %}Unknown problem{% endif %}"),
         body=_(
             textwrap.dedent(
                 """
             {% if command %}
-            <code>{{ command }}</code> failed with exit code {{ exit_code }}{% if exit_code_meaning %}: {{ exit_code_meaning }}{% endif %}.
-            {% if output %}
-            This is the most likely cause, from the output of the command:
-            <br><br>
-            <code>{{ output|linebreaksbr }}</code>
-            {% endif %}
+            <code>{{ command|truncatechars:200 }}</code> failed with exit code {{ exit_code }}.
+            <a href="https://{{ PRODUCTION_DOMAIN }}{{ instance.get_absolute_url }}#{{ command_id }}--{{ line_number }}">See the error in the build log</a>.
             {% else %}
             We encountered a problem with a command while building your project.
             To resolve this error, double check your project configuration and installed

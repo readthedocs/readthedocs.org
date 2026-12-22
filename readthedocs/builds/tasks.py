@@ -10,6 +10,7 @@ from django.db.models import Exists
 from django.db.models import OuterRef
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.html import format_html
 from django.utils.translation import gettext_lazy as _
 
 from readthedocs import __version__
@@ -506,9 +507,15 @@ class BuildNotificationSender:
             for notification in self.build.notifications.order_by("-created"):
                 message = notification.get_message()
                 if message and message.type == ERROR:
+                    body = message.get_rendered_body()
+                    # The email can't jump to the build log, show the line of the error in it.
+                    line = (notification.format_values or {}).get("line")
                     return {
                         "header": message.get_rendered_header(),
-                        "body": message.get_rendered_body(),
+                        "body": body,
+                        "html_body": format_html("{}<br><br><code>{}</code>", body, line)
+                        if line
+                        else body,
                     }
         except Exception:
             # Send the email without the error rather than not at all.
