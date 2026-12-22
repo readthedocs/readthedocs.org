@@ -836,7 +836,7 @@ class CommunityBaseSettings(Settings):
 
     def _get_build_memory_limit(self):
         """
-        Return the buld memory limit based on available system memory.
+        Return the build memory limit based on available system memory.
 
         We subtract ~1000Mb for overhead of processes and base system, and set
         the build time as proportional to the memory limit.
