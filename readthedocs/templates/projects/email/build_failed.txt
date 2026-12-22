@@ -8,8 +8,8 @@ Version: {{ version.verbose_name }}
 Build: #{{ build.pk }}{% if build.commit %}
 Commit: {{ build.commit }}{% endif %}
 {% if error %}
-{{ error.header|striptags }}
-{{ error.body|striptags }}
+{{ error.header_text|safe }}
+{{ error.body_text|safe }}
 {% endif %}
 The build log shows the commands we ran and where the build stopped:
 {{ build_url }}

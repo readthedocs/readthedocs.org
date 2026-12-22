@@ -161,13 +161,23 @@ BUILD_MESSAGES = [
     ),
     Message(
         id=BuildUserError.GENERIC,
-        header=_("Unknown problem"),
+        # ``command``, ``exit_code`` and ``output`` come from ``get_command_failure``.
+        header=_("{% if command %}A build command failed{% else %}Unknown problem{% endif %}"),
         body=_(
             textwrap.dedent(
                 """
+            {% if command %}
+            <code>{{ command }}</code> failed with exit code {{ exit_code }}{% if exit_code_meaning %}: {{ exit_code_meaning }}{% endif %}.
+            {% if output %}
+            This is the most likely cause, from the output of the command:
+            <br><br>
+            <code>{{ output|linebreaksbr }}</code>
+            {% endif %}
+            {% else %}
             We encountered a problem with a command while building your project.
             To resolve this error, double check your project configuration and installed
             dependencies are correct and have not changed recently.
+            {% endif %}
             """
             ).strip(),
         ),
