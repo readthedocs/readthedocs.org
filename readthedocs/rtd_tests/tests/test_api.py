@@ -59,7 +59,11 @@ from readthedocs.builds.constants import (
     TAG,
 )
 from readthedocs.builds.models import APIVersion, Build, BuildCommandResult, Version
-from readthedocs.doc_builder.exceptions import BuildCancelled, BuildMaxConcurrencyError
+from readthedocs.doc_builder.exceptions import (
+    BuildCancelled,
+    BuildMaxConcurrencyError,
+    BuildUserError,
+)
 from readthedocs.integrations.models import GenericAPIWebhook, Integration
 from readthedocs.notifications.constants import READ, UNREAD
 from readthedocs.notifications.models import Notification
@@ -2021,6 +2025,62 @@ class APITests(TestCase):
         self.assertEqual(n1.state, READ)
         self.assertEqual(n2.state, UNREAD)
         self.assertNotEqual(n1.modified, n2.modified)
+
+    def test_add_generic_build_notification_explains_the_failure(self):
+        project = get(Project)
+        build = get(Build, project=project)
+        command = get(
+            BuildCommandResult,
+            build=build,
+            command="python -m sphinx -b html . _build/html",
+            exit_code=2,
+            output="Running Sphinx\nModuleNotFoundError: No module named 'six'\n",
+        )
+
+        client = APIClient()
+        _, build_api_key = BuildAPIKey.objects.create_key(project)
+        client.credentials(HTTP_AUTHORIZATION=f"Token {build_api_key}")
+        response = client.post(
+            "/api/v2/notifications/",
+            data={
+                "attached_to": f"build/{build.pk}",
+                "message_id": BuildUserError.GENERIC,
+                "format_values": {},
+            },
+            format="json",
+        )
+        assert response.status_code == 201
+
+        notification = Notification.objects.get()
+        assert notification.format_values == {
+            "command": "python -m sphinx -b html . _build/html",
+            "command_id": command.id,
+            "exit_code": 2,
+            "line_number": 2,
+            "line": "ModuleNotFoundError: No module named 'six'",
+        }
+        message = notification.get_message()
+        assert message.get_rendered_header() == "A build command failed"
+        body = message.get_rendered_body()
+        assert "<code>python -m sphinx -b html . _build/html</code> failed with exit code 2." in body
+        assert f'href="https://readthedocs.org{build.get_absolute_url()}#{command.id}--2"' in body
+
+    def test_add_generic_build_notification_without_failed_command(self):
+        project = get(Project)
+        build = get(Build, project=project)
+
+        client = APIClient()
+        _, build_api_key = BuildAPIKey.objects.create_key(project)
+        client.credentials(HTTP_AUTHORIZATION=f"Token {build_api_key}")
+        response = client.post(
+            "/api/v2/notifications/",
+            data={"attached_to": f"build/{build.pk}", "message_id": BuildUserError.GENERIC},
+        )
+        assert response.status_code == 201
+
+        message = Notification.objects.get().get_message()
+        assert message.get_rendered_header() == "Unknown problem"
+        assert "We encountered a problem with a command" in message.get_rendered_body()
 
 
 class APIImportTests(TestCase):

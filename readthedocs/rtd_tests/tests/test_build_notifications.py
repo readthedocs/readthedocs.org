@@ -13,6 +13,8 @@ from django_dynamic_fixture import get
 from readthedocs.builds.constants import EXTERNAL
 from readthedocs.builds.models import Build, Version
 from readthedocs.builds.tasks import send_build_notifications
+from readthedocs.doc_builder.exceptions import BuildUserError
+from readthedocs.notifications.models import Notification
 from readthedocs.projects.forms import WebHookForm
 from readthedocs.projects.models import EmailHook, Project, WebHook, WebHookEvent
 
@@ -279,6 +281,32 @@ class BuildNotificationsTests(TestCase):
             event=WebHookEvent.BUILD_FAILED,
         )
         self.assertEqual(len(mail.outbox), 1)
+
+    def test_email_notification_explains_the_failure(self):
+        get(EmailHook, project=self.project)
+        Notification.objects.add(
+            attached_to=self.build,
+            message_id=BuildUserError.GENERIC,
+            format_values={
+                "command": "python -m sphinx -b html . _build/html",
+                "command_id": 12,
+                "exit_code": 2,
+                "line_number": 5,
+                "line": "ModuleNotFoundError: No module named 'six'",
+            },
+        )
+        send_build_notifications(
+            version_pk=self.version.pk,
+            build_pk=self.build.pk,
+            event=WebHookEvent.BUILD_FAILED,
+        )
+
+        email = mail.outbox[0]
+        assert "A build command failed" in email.body
+        assert "python -m sphinx -b html . _build/html failed with exit code 2." in email.body
+        html = email.alternatives[0][0]
+        assert f"{self.build.get_absolute_url()}#12--5" in html
+        assert "<code>ModuleNotFoundError: No module named &#x27;six&#x27;</code>" in html
 
     def test_dont_send_email_notifications_for_external_versions(self):
         get(EmailHook, project=self.project)

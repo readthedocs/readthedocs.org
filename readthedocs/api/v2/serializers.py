@@ -8,11 +8,13 @@ from rest_framework import serializers
 
 from readthedocs.builds.constants import BUILD_FINAL_STATES
 from readthedocs.builds.constants import BUILD_STATE_ORDER
+from readthedocs.builds.failure import get_command_failure
 from readthedocs.builds.models import Build
 from readthedocs.builds.models import BuildCommandResult
 from readthedocs.builds.models import Version
 from readthedocs.builds.utils import normalize_build_command
 from readthedocs.core.resolver import Resolver
+from readthedocs.doc_builder.exceptions import BuildUserError
 from readthedocs.notifications.models import Notification
 from readthedocs.oauth.models import RemoteOrganization
 from readthedocs.oauth.models import RemoteRepository
@@ -451,4 +453,10 @@ class NotificationSerializer(serializers.ModelSerializer):
     def create(self, validated_data):
         # Override this method to allow de-duplication of notifications,
         # by calling our custom ``.add()`` method that does this.
+        attached_to = validated_data["attached_to"]
+        if validated_data["message_id"] == BuildUserError.GENERIC and isinstance(
+            attached_to, Build
+        ):
+            # Builders only say that a command failed, show which one and why.
+            validated_data["format_values"] = get_command_failure(attached_to)
         return Notification.objects.add(**validated_data)
