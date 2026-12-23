@@ -833,6 +833,18 @@ class TestFinishInactiveUploadedBuilds(TestCase):
         assert build.state == BUILD_STATE_TRIGGERED
         assert self._notification_ids(build) == []
 
+    def test_stuck_processing_older_than_three_days_is_left_alone(self):
+        build = self._uploaded_build(
+            minutes_ago=4 * 24 * 60,
+            state=BUILD_STATE_BUILDING,
+            task_id="task-id",
+        )
+
+        finish_inactive_uploaded_builds()
+
+        build.refresh_from_db()
+        assert build.state == BUILD_STATE_BUILDING
+
     @mock.patch("readthedocs.builds.tasks.app")
     def test_stuck_processing_keeps_generic_inactivity_note(self, app):
         build = self._uploaded_build(
