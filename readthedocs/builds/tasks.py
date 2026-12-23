@@ -759,7 +759,7 @@ def delete_old_build_objects(
             versions_with_builds = project.versions.filter(
                 Exists(Build.objects.filter(version=OuterRef("pk")))
             )
-            for version in versions_with_builds.only("pk").iterator():
+            for version in versions_with_builds.only("pk", "project_id").iterator():
                 builds_to_delete = version.builds.filter(date__lt=cutoff_date).order_by("-date")
                 n_builds_deleted = _delete_builds(
                     builds_to_delete, start=keep_recent, end=keep_recent + limit
