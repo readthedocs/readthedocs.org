@@ -76,7 +76,7 @@ Welcome to Read the Docs
    /reference/llms-txt
    /reference/markdown-for-agents
    /reference/agent-skills
-   /guides/ai-agents-api-access
+   Giving AI agents API access </guides/ai-agents-api-access>
    /reference/main-content-detection
 
 .. toctree::
