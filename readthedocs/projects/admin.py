@@ -242,6 +242,7 @@ class ProjectAdmin(ExtraSimpleHistoryAdmin):
     raw_id_fields = ("users", "main_language_project", "remote_repository", "latest_build")
     actions = [
         "ban_owner",
+        "mark_as_not_spam",
         "run_spam_rule_checks",
         "build_default_version",
         "reindex_active_versions",
@@ -357,6 +358,21 @@ class ProjectAdmin(ExtraSimpleHistoryAdmin):
                 messages.INFO,
                 "Banned {} user(s)".format(total),
             )
+
+    @admin.action(description="Mark project as not spam")
+    def mark_as_not_spam(self, request, queryset):
+        """Override the spam score, so the project is never treated as spam."""
+        total = 0
+        for project in queryset:
+            project.is_spam = False
+            set_change_reason(project, self.get_change_reason())
+            project.save()
+            total += 1
+        messages.add_message(
+            request,
+            messages.INFO,
+            "Marked {} project(s) as not spam".format(total),
+        )
 
     def delete_selected_and_artifacts(self, request, queryset):
         """Remove HTML/etc artifacts from storage."""

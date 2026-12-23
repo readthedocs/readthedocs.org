@@ -54,6 +54,22 @@ class ProjectAdminActionsTest(TestCase):
         self.assertFalse(self.project.users.filter(profile__banned=True).exists())
         self.assertEqual(self.project.users.filter(profile__banned=False).count(), 2)
 
+    def test_project_mark_as_not_spam(self):
+        spam_project = fixture.get(Project, is_spam=True)
+        action_data = {
+            ACTION_CHECKBOX_NAME: [self.project.pk, spam_project.pk],
+            "action": "mark_as_not_spam",
+            "index": 0,
+        }
+        self.client.post(
+            urls.reverse("admin:projects_project_changelist"),
+            action_data,
+        )
+        self.project.refresh_from_db()
+        spam_project.refresh_from_db()
+        assert self.project.is_spam is False
+        assert spam_project.is_spam is False
+
     @mock.patch("readthedocs.projects.admin.clean_project_resources")
     def test_project_delete(self, clean_project_resources):
         """Test project and artifacts are removed."""
