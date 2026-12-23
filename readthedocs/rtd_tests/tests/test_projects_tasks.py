@@ -11,6 +11,7 @@ from readthedocs.builds.constants import (
     BUILD_STATE_CLONING,
     BUILD_STATE_CANCELLED,
     BUILD_STATE_TRIGGERED,
+    BUILD_STATE_UPLOADING,
     EXTERNAL,
 )
 from readthedocs.builds.models import Build, Version
@@ -186,3 +187,28 @@ class TestFinishInactiveBuildsTask(TestCase):
 
         queued.refresh_from_db()
         assert queued.state == BUILD_STATE_TRIGGERED
+
+    def test_uploading_builds_get_a_longer_healthcheck_timeout(self):
+        project = get(Project)
+        version = get(Version, project=project)
+        uploading = get(
+            Build,
+            project=project,
+            version=version,
+            state=BUILD_STATE_UPLOADING,
+            healthcheck=timezone.now() - datetime.timedelta(minutes=5),
+        )
+        stuck = get(
+            Build,
+            project=project,
+            version=version,
+            state=BUILD_STATE_UPLOADING,
+            healthcheck=timezone.now() - datetime.timedelta(minutes=15),
+        )
+
+        finish_unhealthy_builds()
+
+        uploading.refresh_from_db()
+        stuck.refresh_from_db()
+        assert uploading.state == BUILD_STATE_UPLOADING
+        assert stuck.state == BUILD_STATE_CANCELLED
