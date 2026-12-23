@@ -130,7 +130,7 @@ class TestsFileTreeDiff(TestCase):
         assert [file.path for file in diff.added] == ["new-file.html"]
         assert [file.path for file in diff.deleted] == ["deleted.html"]
         assert [file.path for file in diff.modified] == ["tutorials/index.html"]
-        assert diff.summary == "1 added · 1 modified · 1 deleted"
+        assert diff.summary == "<code>+</code> 1 added · <code>±</code> 1 modified · <code>-</code> 1 deleted"
         assert diff.single_status is None
         assert not diff.outdated
 
@@ -143,7 +143,7 @@ class TestsFileTreeDiff(TestCase):
             _mock_manifest(self.build_b.id, files_b)(),
         ]
         diff = get_diff(self.version_a, self.version_b)
-        assert diff.summary == "1 added"
+        assert diff.summary == "<code>+</code> 1 added"
         assert diff.single_status == "added"
 
     @mock.patch.object(BuildMediaFileSystemStorageTest, "open")

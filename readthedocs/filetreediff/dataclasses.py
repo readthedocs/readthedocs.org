@@ -6,6 +6,9 @@ from enum import auto
 from functools import cached_property
 from typing import Iterator
 
+from django.utils.html import format_html
+from django.utils.safestring import mark_safe
+
 from readthedocs.builds.models import Build
 from readthedocs.builds.models import Version
 from readthedocs.core.resolver import Resolver
@@ -211,16 +214,16 @@ class FileTreeDiff:
 
     @cached_property
     def summary(self):
-        """Breakdown of the changed files, e.g. ``2 added · 8 modified · 1 deleted``."""
+        """Breakdown of the changed files, e.g. ``<code>+</code> 2 added · <code>-</code> 1 deleted``."""
         parts = []
-        for label, files in (
-            ("added", self.added),
-            ("modified", self.modified),
-            ("deleted", self.deleted),
+        for icon, label, files in (
+            ("+", "added", self.added),
+            ("±", "modified", self.modified),
+            ("-", "deleted", self.deleted),
         ):
             if files:
-                parts.append(f"{len(files)} {label}")
-        return " · ".join(parts)
+                parts.append(format_html("<code>{}</code> {} {}", icon, len(files), label))
+        return mark_safe(" · ".join(parts))
 
     @cached_property
     def single_status(self):
@@ -235,14 +238,14 @@ class FileTreeDiff:
         """
         One line that says how much changed and of what kind.
 
-        ``3 files changed · 1 added · 1 modified · 1 deleted``, or when every file
+        ``3 files changed · <code>+</code> 1 added · ...``, or when every file
         is the same kind, just ``25 files deleted``.
         """
         count = len(self.files)
         noun = "file" if count == 1 else "files"
         if self.single_status:
             return f"{count} {noun} {self.single_status}"
-        return f"{count} {noun} changed · {self.summary}"
+        return format_html("{} {} changed · {}", count, noun, self.summary)
 
     @cached_property
     def should_collapse(self):
