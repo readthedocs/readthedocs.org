@@ -123,7 +123,7 @@ class SearchAPITest(SearchTestBase):
         projects = resp.data["projects"]
         results = resp.data["results"]
         self.assertEqual(
-            projects, [{"slug": "project", "versions": [{"slug": "latest"}]}]
+            projects, [{"slug": "project", "versions": [{"slug": "latest"}], "search_indexing_enabled": True}]
         )
         self.assertEqual(len(results), 1)
         self.assertEqual(resp.data["query"], "test")
@@ -135,7 +135,7 @@ class SearchAPITest(SearchTestBase):
         projects = resp.data["projects"]
         results = resp.data["results"]
         self.assertEqual(
-            projects, [{"slug": "project", "versions": [{"slug": "latest"}]}]
+            projects, [{"slug": "project", "versions": [{"slug": "latest"}], "search_indexing_enabled": True}]
         )
         self.assertEqual(len(results), 1)
         self.assertEqual(resp.data["query"], "test")
@@ -154,7 +154,7 @@ class SearchAPITest(SearchTestBase):
         self.assertEqual(resp.status_code, 200)
         projects = resp.data["projects"]
         results = resp.data["results"]
-        self.assertEqual(projects, [{"slug": "project", "versions": [{"slug": "v2"}]}])
+        self.assertEqual(projects, [{"slug": "project", "versions": [{"slug": "v2"}], "search_indexing_enabled": True}])
         self.assertEqual(len(results), 1)
         self.assertEqual(resp.data["query"], "test")
 
@@ -184,7 +184,7 @@ class SearchAPITest(SearchTestBase):
         projects = resp.data["projects"]
         results = resp.data["results"]
         self.assertEqual(
-            projects, [{"slug": "project", "versions": [{"slug": "latest"}]}]
+            projects, [{"slug": "project", "versions": [{"slug": "latest"}], "search_indexing_enabled": True}]
         )
         self.assertEqual(len(results), 1)
         self.assertEqual(resp.data["query"], "test")
@@ -200,12 +200,30 @@ class SearchAPITest(SearchTestBase):
         self.assertEqual(
             projects,
             [
-                {"slug": "project", "versions": [{"slug": "latest"}]},
-                {"slug": "another-project", "versions": [{"slug": "latest"}]},
+                {"slug": "project", "versions": [{"slug": "latest"}], "search_indexing_enabled": True},
+                {"slug": "another-project", "versions": [{"slug": "latest"}], "search_indexing_enabled": True},
             ],
         )
         self.assertEqual(len(results), 2)
         self.assertEqual(resp.data["query"], "test")
+
+    def test_search_project_with_search_indexing_disabled(self):
+        self.another_project.search_indexing_enabled = False
+        self.another_project.save()
+
+        resp = self.get(
+            self.url, data={"q": "project:project project:another-project test"}
+        )
+
+        assert resp.status_code == 200
+        assert resp.data["projects"] == [
+            {"slug": "project", "versions": [{"slug": "latest"}], "search_indexing_enabled": True},
+            {
+                "slug": "another-project",
+                "versions": [{"slug": "latest"}],
+                "search_indexing_enabled": False,
+            },
+        ]
 
     def test_cache_tags(self):
         resp = self.get(self.url, data={"q": "project:project test"})
@@ -242,7 +260,7 @@ class SearchAPITest(SearchTestBase):
         projects = resp.data["projects"]
         results = resp.data["results"]
         self.assertEqual(
-            projects, [{"slug": "project", "versions": [{"slug": "latest"}]}]
+            projects, [{"slug": "project", "versions": [{"slug": "latest"}], "search_indexing_enabled": True}]
         )
         self.assertEqual(len(results), 1)
         self.assertEqual(resp.data["query"], "test")
@@ -252,7 +270,7 @@ class SearchAPITest(SearchTestBase):
         projects = resp.data["projects"]
         results = resp.data["results"]
         self.assertEqual(
-            projects, [{"slug": "another-project", "versions": [{"slug": "latest"}]}]
+            projects, [{"slug": "another-project", "versions": [{"slug": "latest"}], "search_indexing_enabled": True}]
         )
         self.assertEqual(len(results), 1)
         self.assertEqual(resp.data["query"], "test")
@@ -276,8 +294,8 @@ class SearchAPITest(SearchTestBase):
         self.assertEqual(
             projects,
             [
-                {"slug": "another-project", "versions": [{"slug": "latest"}]},
-                {"slug": "project", "versions": [{"slug": "latest"}]},
+                {"slug": "another-project", "versions": [{"slug": "latest"}], "search_indexing_enabled": True},
+                {"slug": "project", "versions": [{"slug": "latest"}], "search_indexing_enabled": True},
             ],
         )
         self.assertEqual(len(results), 2)
@@ -307,8 +325,8 @@ class SearchAPITest(SearchTestBase):
         self.assertEqual(
             projects,
             [
-                {"slug": "project", "versions": [{"slug": "latest"}]},
-                {"slug": "subproject", "versions": [{"slug": "latest"}]},
+                {"slug": "project", "versions": [{"slug": "latest"}], "search_indexing_enabled": True},
+                {"slug": "subproject", "versions": [{"slug": "latest"}], "search_indexing_enabled": True},
             ],
         )
         self.assertEqual(len(results), 2)
@@ -321,8 +339,8 @@ class SearchAPITest(SearchTestBase):
         self.assertEqual(
             projects,
             [
-                {"slug": "project", "versions": [{"slug": "latest"}]},
-                {"slug": "subproject", "versions": [{"slug": "latest"}]},
+                {"slug": "project", "versions": [{"slug": "latest"}], "search_indexing_enabled": True},
+                {"slug": "subproject", "versions": [{"slug": "latest"}], "search_indexing_enabled": True},
             ],
         )
         self.assertEqual(len(results), 2)
@@ -335,8 +353,8 @@ class SearchAPITest(SearchTestBase):
         self.assertEqual(
             projects,
             [
-                {"slug": "project", "versions": [{"slug": "v2"}]},
-                {"slug": "subproject", "versions": [{"slug": "v2"}]},
+                {"slug": "project", "versions": [{"slug": "v2"}], "search_indexing_enabled": True},
+                {"slug": "subproject", "versions": [{"slug": "v2"}], "search_indexing_enabled": True},
             ],
         )
         self.assertEqual(len(results), 2)
@@ -351,8 +369,8 @@ class SearchAPITest(SearchTestBase):
         self.assertEqual(
             projects,
             [
-                {"slug": "project", "versions": [{"slug": "v3"}]},
-                {"slug": "subproject", "versions": [{"slug": "latest"}]},
+                {"slug": "project", "versions": [{"slug": "v3"}], "search_indexing_enabled": True},
+                {"slug": "subproject", "versions": [{"slug": "latest"}], "search_indexing_enabled": True},
             ],
         )
         self.assertEqual(len(results), 2)
@@ -365,7 +383,7 @@ class SearchAPITest(SearchTestBase):
         projects = resp.data["projects"]
         results = resp.data["results"]
         self.assertEqual(
-            projects, [{"slug": "subproject", "versions": [{"slug": "v4"}]}]
+            projects, [{"slug": "subproject", "versions": [{"slug": "v4"}], "search_indexing_enabled": True}]
         )
         self.assertEqual(len(results), 1)
         self.assertEqual(resp.data["query"], "test")
@@ -762,7 +780,7 @@ class SearchAPIWithOrganizationsTest(SearchTestBase):
         projects = resp.data["projects"]
         self.assertEqual(len(results), 1)
         self.assertEqual(
-            projects, [{"slug": "project", "versions": [{"slug": "latest"}]}]
+            projects, [{"slug": "project", "versions": [{"slug": "latest"}], "search_indexing_enabled": True}]
         )
         self.assertEqual(resp.data["query"], "test")
 
@@ -774,7 +792,7 @@ class SearchAPIWithOrganizationsTest(SearchTestBase):
         projects = resp.data["projects"]
         self.assertEqual(len(results), 1)
         self.assertEqual(
-            projects, [{"slug": "project", "versions": [{"slug": "public"}]}]
+            projects, [{"slug": "project", "versions": [{"slug": "public"}], "search_indexing_enabled": True}]
         )
         self.assertEqual(resp.data["query"], "test")
 
@@ -810,7 +828,7 @@ class SearchAPIWithOrganizationsTest(SearchTestBase):
         projects = resp.data["projects"]
         self.assertEqual(len(results), 1)
         self.assertEqual(
-            projects, [{"slug": "project", "versions": [{"slug": "public"}]}]
+            projects, [{"slug": "project", "versions": [{"slug": "public"}], "search_indexing_enabled": True}]
         )
         self.assertEqual(resp.data["query"], "test")
 
@@ -828,8 +846,8 @@ class SearchAPIWithOrganizationsTest(SearchTestBase):
         self.assertEqual(
             projects,
             [
-                {"slug": "project", "versions": [{"slug": "latest"}]},
-                {"slug": "project-b", "versions": [{"slug": "latest"}]},
+                {"slug": "project", "versions": [{"slug": "latest"}], "search_indexing_enabled": True},
+                {"slug": "project-b", "versions": [{"slug": "latest"}], "search_indexing_enabled": True},
             ],
         )
         self.assertEqual(resp.data["query"], "test")
@@ -848,7 +866,7 @@ class SearchAPIWithOrganizationsTest(SearchTestBase):
         projects = resp.data["projects"]
         self.assertEqual(len(results), 1)
         self.assertEqual(
-            projects, [{"slug": "project-b", "versions": [{"slug": "latest"}]}]
+            projects, [{"slug": "project-b", "versions": [{"slug": "latest"}], "search_indexing_enabled": True}]
         )
         self.assertEqual(resp.data["query"], "test")
 
@@ -869,8 +887,8 @@ class SearchAPIWithOrganizationsTest(SearchTestBase):
         self.assertEqual(
             projects,
             [
-                {"slug": "project", "versions": [{"slug": "latest"}]},
-                {"slug": "project-b", "versions": [{"slug": "latest"}]},
+                {"slug": "project", "versions": [{"slug": "latest"}], "search_indexing_enabled": True},
+                {"slug": "project-b", "versions": [{"slug": "latest"}], "search_indexing_enabled": True},
             ],
         )
         self.assertEqual(len(results), 2)
@@ -881,7 +899,7 @@ class SearchAPIWithOrganizationsTest(SearchTestBase):
         projects = resp.data["projects"]
         results = resp.data["results"]
         self.assertEqual(
-            projects, [{"slug": "project-b", "versions": [{"slug": "latest"}]}]
+            projects, [{"slug": "project-b", "versions": [{"slug": "latest"}], "search_indexing_enabled": True}]
         )
         self.assertEqual(len(results), 1)
         self.assertEqual(resp.data["query"], "test")
@@ -891,7 +909,7 @@ class SearchAPIWithOrganizationsTest(SearchTestBase):
         projects = resp.data["projects"]
         results = resp.data["results"]
         self.assertEqual(
-            projects, [{"slug": "another-project", "versions": [{"slug": "latest"}]}]
+            projects, [{"slug": "another-project", "versions": [{"slug": "latest"}], "search_indexing_enabled": True}]
         )
         self.assertEqual(len(results), 1)
         self.assertEqual(resp.data["query"], "test")
@@ -906,8 +924,8 @@ class SearchAPIWithOrganizationsTest(SearchTestBase):
         self.assertEqual(
             projects,
             [
-                {"slug": "another-project", "versions": [{"slug": "public"}]},
-                {"slug": "project-b", "versions": [{"slug": "latest"}]},
+                {"slug": "another-project", "versions": [{"slug": "public"}], "search_indexing_enabled": True},
+                {"slug": "project-b", "versions": [{"slug": "latest"}], "search_indexing_enabled": True},
             ],
         )
         self.assertEqual(len(results), 2)
@@ -923,8 +941,8 @@ class SearchAPIWithOrganizationsTest(SearchTestBase):
         self.assertEqual(
             projects,
             [
-                {"slug": "project", "versions": [{"slug": "latest"}]},
-                {"slug": "project-b", "versions": [{"slug": "latest"}]},
+                {"slug": "project", "versions": [{"slug": "latest"}], "search_indexing_enabled": True},
+                {"slug": "project-b", "versions": [{"slug": "latest"}], "search_indexing_enabled": True},
             ],
         )
         self.assertEqual(len(results), 2)
@@ -937,8 +955,8 @@ class SearchAPIWithOrganizationsTest(SearchTestBase):
         self.assertEqual(
             projects,
             [
-                {"slug": "project", "versions": [{"slug": "latest"}]},
-                {"slug": "project-b", "versions": [{"slug": "latest"}]},
+                {"slug": "project", "versions": [{"slug": "latest"}], "search_indexing_enabled": True},
+                {"slug": "project-b", "versions": [{"slug": "latest"}], "search_indexing_enabled": True},
             ],
         )
         self.assertEqual(len(results), 2)
@@ -951,8 +969,8 @@ class SearchAPIWithOrganizationsTest(SearchTestBase):
         self.assertEqual(
             projects,
             [
-                {"slug": "project", "versions": [{"slug": "public"}]},
-                {"slug": "project-b", "versions": [{"slug": "public"}]},
+                {"slug": "project", "versions": [{"slug": "public"}], "search_indexing_enabled": True},
+                {"slug": "project-b", "versions": [{"slug": "public"}], "search_indexing_enabled": True},
             ],
         )
         self.assertEqual(len(results), 2)
@@ -969,7 +987,7 @@ class SearchAPIWithOrganizationsTest(SearchTestBase):
         self.assertEqual(
             projects,
             [
-                {"slug": "project-b", "versions": [{"slug": "latest"}]},
+                {"slug": "project-b", "versions": [{"slug": "latest"}], "search_indexing_enabled": True},
             ],
         )
         self.assertEqual(len(results), 1)
@@ -982,7 +1000,7 @@ class SearchAPIWithOrganizationsTest(SearchTestBase):
         self.assertEqual(
             projects,
             [
-                {"slug": "project-b", "versions": [{"slug": "latest"}]},
+                {"slug": "project-b", "versions": [{"slug": "latest"}], "search_indexing_enabled": True},
             ],
         )
         self.assertEqual(len(results), 1)
@@ -995,8 +1013,8 @@ class SearchAPIWithOrganizationsTest(SearchTestBase):
         self.assertEqual(
             projects,
             [
-                {"slug": "project", "versions": [{"slug": "public"}]},
-                {"slug": "project-b", "versions": [{"slug": "public"}]},
+                {"slug": "project", "versions": [{"slug": "public"}], "search_indexing_enabled": True},
+                {"slug": "project-b", "versions": [{"slug": "public"}], "search_indexing_enabled": True},
             ],
         )
         self.assertEqual(len(results), 2)
@@ -1035,8 +1053,8 @@ class SearchAPIWithOrganizationsTest(SearchTestBase):
         self.assertEqual(
             projects,
             [
-                {"slug": "project", "versions": [{"slug": "public"}]},
-                {"slug": "project-b", "versions": [{"slug": "public"}]},
+                {"slug": "project", "versions": [{"slug": "public"}], "search_indexing_enabled": True},
+                {"slug": "project-b", "versions": [{"slug": "public"}], "search_indexing_enabled": True},
             ],
         )
         self.assertEqual(len(results), 2)
