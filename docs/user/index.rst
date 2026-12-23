@@ -76,6 +76,7 @@ Welcome to Read the Docs
    /reference/llms-txt
    /reference/markdown-for-agents
    /reference/agent-skills
+   /guides/ai-agents-api-access
    /reference/main-content-detection
 
 .. toctree::
@@ -225,6 +226,9 @@ Make your documentation easy for AI assistants and coding agents to use:
 
 :doc:`/reference/agent-skills`
   Give your coding agent skills for the Read the Docs API and configuration file.
+
+:doc:`/guides/ai-agents-api-access`
+  Let your coding agent use the Read the Docs API without giving it your token.
 
 :doc:`/reference/main-content-detection`
   How Read the Docs finds the main content of a page for search, Markdown, and other features.
