@@ -3,6 +3,7 @@
 import structlog
 from allauth.account.adapter import DefaultAccountAdapter
 from allauth.account.adapter import get_adapter as get_account_adapter
+from allauth.account.models import EmailAddress
 from allauth.core.exceptions import ImmediateHttpResponse
 from allauth.socialaccount.adapter import DefaultSocialAccountAdapter
 from allauth.socialaccount.models import SocialAccount
@@ -47,6 +48,18 @@ class AccountAdapter(DefaultAccountAdapter):
                 send_email_from_object(self.email)
 
         return DummyEmail(email)
+
+    def can_delete_email(self, email_address):
+        """Keep the last verified email, users can't log in without one."""
+        if email_address.pk and email_address.verified:
+            has_other_verified = (
+                EmailAddress.objects.filter(user_id=email_address.user_id, verified=True)
+                .exclude(pk=email_address.pk)
+                .exists()
+            )
+            if not has_other_verified:
+                return False
+        return super().can_delete_email(email_address)
 
     def save_user(self, request, user, form, commit=True):
         """Override default account signup to redeem invitations at sign-up."""
