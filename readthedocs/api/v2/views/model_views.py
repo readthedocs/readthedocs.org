@@ -53,6 +53,7 @@ from readthedocs.projects.models import Project
 from ..serializers import BuildAdminReadOnlySerializer
 from ..serializers import BuildAdminSerializer
 from ..serializers import BuildCommandSerializer
+from ..serializers import BuildListSerializer
 from ..serializers import BuildSerializer
 from ..serializers import DomainSerializer
 from ..serializers import NotificationSerializer
@@ -110,10 +111,6 @@ class DisableListEndpoint:
     """
 
     def list(self, *args, **kwargs):
-        # Using private repos will list resources the user has access to.
-        if settings.ALLOW_PRIVATE_REPOS:
-            return super().list(*args, **kwargs)
-
         disabled = True
 
         # DRF strips whitespaces from query params, and if the final string is empty
@@ -295,6 +292,8 @@ class BuildViewSet(DisableListEndpoint, UpdateModelMixin, UserSelectViewSet):
             if self.action not in ["list", "retrieve"]:
                 return BuildAdminSerializer  # Staff write-only
             return BuildAdminReadOnlySerializer  # Staff read-only
+        if self.action == "list":
+            return BuildListSerializer
         return BuildSerializer  # Non-staff
 
     @decorators.action(

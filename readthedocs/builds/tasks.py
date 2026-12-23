@@ -6,6 +6,8 @@ import structlog
 from django.conf import settings
 from django.contrib.contenttypes.models import ContentType
 from django.core.cache import cache
+from django.db.models import Exists
+from django.db.models import OuterRef
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
@@ -35,7 +37,10 @@ from readthedocs.builds.reporting import get_build_overview
 from readthedocs.builds.utils import memcache_lock
 from readthedocs.core.utils import admit_project_builds
 from readthedocs.core.utils import send_email
+from readthedocs.core.utils import sync_running_cache_key
 from readthedocs.core.utils import trigger_build
+from readthedocs.core.utils import trigger_sync_versions_isolated
+from readthedocs.core.utils import webhook_skipped_cache_key
 from readthedocs.core.utils.db import delete_in_batches
 from readthedocs.doc_builder.exceptions import BuildAppError
 from readthedocs.doc_builder.exceptions import BuildUserError
@@ -188,6 +193,8 @@ def finish_inactive_uploaded_builds():
             # We don't have a health check for builds using the upload API,
             # so finish any builds that haven't finished after 6 hours.
             date__lt=timezone.now() - datetime.timedelta(hours=6),
+            # Limit to recent builds, so the query uses the index on ``date``.
+            date__gt=timezone.now() - datetime.timedelta(days=3),
         )
         .exclude(state__in=BUILD_FINAL_STATES)
         .select_related("project")
@@ -217,7 +224,28 @@ def sync_versions_task(project_pk, tags_data, branches_data, **kwargs):
     :returns: `True` or `False` if the task succeeded.
     """
     project = Project.objects.get(pk=project_pk)
+    # Syncs for a project run one at a time, and webhooks that arrive
+    # while one is running share a single follow-up sync:
+    #
+    # 1. A webhook arrives and no sync is running: a sync is dispatched.
+    # 2. More webhooks arrive while it runs: nothing is dispatched,
+    #    they are only noted as skipped.
+    # 3. The sync ends here. If a webhook was skipped, start again from step 1.
+    #
+    # The running sync may have read the repository before a skipped webhook's change,
+    # the follow-up sync reads it after, so the last webhook is always covered.
+    try:
+        return _sync_versions(project, tags_data, branches_data)
+    finally:
+        webhook_skipped_key = webhook_skipped_cache_key(project)
+        webhook_was_skipped = cache.get(webhook_skipped_key)
+        cache.delete(webhook_skipped_key)
+        cache.delete(sync_running_cache_key(project))
+        if webhook_was_skipped:
+            trigger_sync_versions_isolated(project)
 
+
+def _sync_versions(project, tags_data, branches_data):
     # If the currently highest non-prerelease version is active, then make
     # the new latest version active as well.
     current_stable = project.get_original_stable_version()
@@ -727,7 +755,11 @@ def delete_old_build_objects(
         for n, project in enumerate(projects, start=1):
             # Delete builds associated with versions, keeping
             # the most recent `keep_recent` builds per version.
-            for version in project.versions.exclude(builds=None).only("pk").iterator():
+            # NOTE: ``.exclude(builds=None)`` makes Postgres scan the whole builds table.
+            versions_with_builds = project.versions.filter(
+                Exists(Build.objects.filter(version=OuterRef("pk")))
+            )
+            for version in versions_with_builds.only("pk", "project_id").iterator():
                 builds_to_delete = version.builds.filter(date__lt=cutoff_date).order_by("-date")
                 n_builds_deleted = _delete_builds(
                     builds_to_delete, start=keep_recent, end=keep_recent + limit

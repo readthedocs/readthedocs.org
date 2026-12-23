@@ -6,7 +6,9 @@ from unittest import mock
 import dateutil
 from allauth.socialaccount.models import SocialAccount
 from django.contrib.auth.models import User
+from django.db import connection
 from django.test import TestCase, override_settings
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 from django_dynamic_fixture import get
@@ -72,6 +74,7 @@ from readthedocs.oauth.models import (
 from readthedocs.oauth.services import GitHubAppService
 from readthedocs.projects.constants import PUBLIC
 from readthedocs.projects.models import (
+    AddonsConfig,
     APIProject,
     Domain,
     EnvironmentVariable,
@@ -175,6 +178,7 @@ class APIBuildTests(TestCase):
             success=False,
             builder="Builder",
             cold_storage=True,
+            base_commit="base123",
         )
         command = get(
             BuildCommandResult,
@@ -205,6 +209,7 @@ class APIBuildTests(TestCase):
         self.assertTrue(build.success)
         self.assertEqual(build.builder, "")
         self.assertFalse(build.cold_storage)
+        assert build.base_commit is None
         self.assertEqual(build.commands.count(), 0)
         self.assertEqual(build.notifications.count(), 0)
 
@@ -930,30 +935,40 @@ class APIBuildTests(TestCase):
         assert r.data["commands"][0]["output"] == "Storage output"
         build_commands_storage.exists.assert_called_once_with(build.storage_path)
 
-    @override_settings(RTD_SAVE_BUILD_COMMANDS_TO_STORAGE=True)
-    @mock.patch("readthedocs.builds.utils.build_commands_storage")
-    def test_build_list_does_not_read_commands_from_cold_storage(
-        self,
-        build_commands_storage,
-    ):
+    def test_build_list_does_not_load_commands(self):
         build = get(
             Build,
             project=self.project,
             version=self.version,
             state=BUILD_STATE_FINISHED,
-            cold_storage=True,
         )
+        get(BuildCommandResult, build=build, output="Running...")
         client = APIClient()
         client.force_authenticate(user=self.user)
-        r = client.get(
-            reverse("build-list"),
-            {"project__slug": self.project.slug},
-        )
+        with CaptureQueriesContext(connection) as queries:
+            r = client.get(
+                reverse("build-list"),
+                {"project__slug": self.project.slug},
+            )
         assert r.status_code == 200
         assert len(r.data["results"]) == 1
         assert r.data["results"][0]["id"] == build.pk
-        assert r.data["results"][0]["commands"] == []
-        build_commands_storage.exists.assert_not_called()
+        assert "commands" not in r.data["results"][0]
+        commands_table = BuildCommandResult._meta.db_table
+        assert not [query for query in queries if commands_table in query["sql"]]
+
+        r = client.get(reverse("build-detail", args=(build.pk,)))
+        assert r.data["commands"][0]["output"] == "Running..."
+
+    @override_settings(ALLOW_PRIVATE_REPOS=True)
+    def test_build_list_needs_a_filter_with_private_repos(self):
+        client = APIClient()
+        client.force_authenticate(user=self.user)
+        r = client.get(reverse("build-list"))
+        assert r.status_code == 410
+
+        r = client.get(reverse("build-list"), {"project__slug": self.project.slug})
+        assert r.status_code == 200
 
 
 class APITests(TestCase):
@@ -3607,6 +3622,18 @@ class IntegrationsTests(TestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertFalse(resp.data["build_triggered"])
 
+    @override_settings(DATA_UPLOAD_MAX_MEMORY_SIZE=10)
+    def test_webhook_payload_too_large(self, trigger_build):
+        client = APIClient()
+        resp = client.post(
+            f"/api/v2/webhook/{self.project.slug}/{self.github_integration.pk}/",
+            self.github_payload,
+            format="json",
+        )
+        assert resp.status_code == 413
+        assert resp.data["detail"] == "Payload too large."
+        trigger_build.assert_not_called()
+
     def test_generic_api_respects_basic_auth(self, trigger_build):
         client = APIClient()
         user = get(User)
@@ -3878,12 +3905,32 @@ class APIVersionTests(TestCase):
             "has_pdf": False,
             "documentation_type": "sphinx",
             "machine": False,
+            "base_commit": None,
         }
 
         self.assertDictEqual(
             resp.data,
             version_data,
         )
+
+    def test_get_version_base_commit(self):
+        pip = Project.objects.get(slug="pip")
+        # Fixture projects skip ``Project.save``, which creates the addons config.
+        AddonsConfig.objects.get_or_create(project=pip)
+        latest = get(Version, project=pip, slug=LATEST, type=BRANCH, active=True, built=True)
+        get(Build, project=pip, version=latest, state=BUILD_STATE_FINISHED, success=True, commit="old")
+        get(Build, project=pip, version=latest, state=BUILD_STATE_FINISHED, success=True, commit="new")
+        get(Build, project=pip, version=latest, state=BUILD_STATE_FINISHED, success=False, commit="bad")
+        external_version = get(Version, project=pip, slug="42", type=EXTERNAL, active=True)
+        _, build_api_key = BuildAPIKey.objects.create_key(pip)
+
+        for version, base_commit in [(external_version, "new"), (latest, None)]:
+            resp = self.client.get(
+                reverse("version-detail", kwargs={"pk": version.pk}),
+                headers={"authorization": f"Token {build_api_key}"},
+            )
+            assert resp.status_code == 200
+            assert resp.data["base_commit"] == base_commit
 
     def test_get_active_versions(self):
         """Test the full response of

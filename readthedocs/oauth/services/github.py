@@ -11,6 +11,7 @@ from oauthlib.oauth2.rfc6749.errors import TokenExpiredError
 from requests.exceptions import HTTPError
 from requests.exceptions import RequestException
 
+from readthedocs.api.v2.views.integrations import GITHUB_WEBHOOK_EVENTS
 from readthedocs.builds import utils as build_utils
 from readthedocs.builds.constants import BUILD_STATUS_SUCCESS
 from readthedocs.builds.constants import SELECT_BUILD_STATUS
