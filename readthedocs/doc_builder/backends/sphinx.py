@@ -116,24 +116,18 @@ class BaseSphinx(BaseBuilder):
 
         self.config_file = self.config_file or self.project.conf_file(self.version.slug)
 
-        if not os.path.exists(self.config_file):
+        relpath = os.path.relpath(self.config_file, self.project_path)
+
+        # Check existence inside the container rather than on the host.
+        if not self.run("test", "-e", relpath, cwd=self.project_path, record=False).successful:
             raise UserFileNotFound(
                 message_id=UserFileNotFound.FILE_NOT_FOUND,
-                format_values={
-                    "filename": os.path.relpath(self.config_file, self.project_path),
-                },
+                format_values={"filename": relpath},
             )
 
         # Print the contents of conf.py in order to make the rendered
         # configfile visible in the build logs
-        self.run(
-            "cat",
-            os.path.relpath(
-                self.config_file,
-                self.project_path,
-            ),
-            cwd=self.project_path,
-        )
+        self.run("cat", relpath, cwd=self.project_path)
 
     def build(self):
         project = self.project

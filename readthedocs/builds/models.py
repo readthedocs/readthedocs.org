@@ -475,6 +475,7 @@ class Version(TimeStampedModel):
             attached_to=self.project,
             message_id=MESSAGE_PROJECT_VERSION_SLUG_CHANGED,
             dismissable=True,
+            send_email=True,
             format_values={
                 "from_slug": from_slug,
                 "to_slug": self.slug,
@@ -705,6 +706,7 @@ class APIVersion(Version):
         self.project = APIProject(**kwargs.pop("project", {}))
         self.canonical_url = kwargs.pop("canonical_url", None)
         self.git_identifier = kwargs.pop("git_identifier", None)
+        self.base_commit = kwargs.pop("base_commit", None)
         # These fields only exist on the API return, not on the model, so we'll
         # remove them to avoid throwing exceptions due to unexpected fields
         for key in ["resource_uri", "absolute_url", "downloads"]:
@@ -821,6 +823,13 @@ class Build(models.Model):
     # This is also used after the version is deleted.
     commit = models.CharField(
         _("Commit"),
+        max_length=255,
+        null=True,
+        blank=True,
+    )
+    # Set on pull request builds that contain the base version's latest built commit.
+    base_commit = models.CharField(
+        _("Base commit"),
         max_length=255,
         null=True,
         blank=True,
@@ -1211,6 +1220,8 @@ class Build(models.Model):
         self.success = True
         self.builder = ""
         self.cold_storage = False
+        # A previous attempt's answer doesn't hold for this one.
+        self.base_commit = None
         self.commands.all().delete()
         self.notifications.all().delete()
         self.save()

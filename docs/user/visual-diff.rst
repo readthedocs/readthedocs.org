@@ -14,9 +14,8 @@ Show diff menu in preview
 
 To enable or disable this feature for your project:
 
-#. Go to the :guilabel:`Settings` tab of your project.
-#. Click on :guilabel:`Addons`, and click on :guilabel:`Visual diff`.
-#. Check or uncheck the :guilabel:`Enable visual diff` option.
+#. Go to your project's :menuselection:`Settings --> Addons --> Visual diff`.
+#. Check or uncheck the :guilabel:`Visual diff enabled` option.
 #. Click on :guilabel:`Save`.
 
 When enabled, a new UI element appears at the top right of the page showing a dropdown selector containing all the files that have changed in that pull request build.
@@ -39,8 +38,7 @@ Show build overview in pull requests
 
 To enable or disable this feature for your project:
 
-#. Go to the :guilabel:`Settings` tab of your project.
-#. Click on :guilabel:`Pull request builds`.
+#. Go to your project's :menuselection:`Settings --> Pull request builds`.
 #. Check or uncheck the :guilabel:`Show build overview in a comment` option.
 #. Click on :guilabel:`Update`.
 
@@ -58,8 +56,7 @@ You can configure a list of files or patterns to be ignored when listing the fil
 This is useful when you have files that have a date in them,
 or listing/archive files that show changes without content changes in those files.
 
-#. Go to the :guilabel:`Settings` tab of your project.
-#. Click on :guilabel:`Addons`, and click on :guilabel:`File tree diff`.
+#. Go to your project's :menuselection:`Settings --> Addons --> File tree diff`.
 #. In the :guilabel:`Ignored files` field, add one or more patterns to ignore, one per line.
 #. Click on :guilabel:`Save`.
 
@@ -91,6 +88,9 @@ moment.
 This prevents unrelated files from appearing as changed when the base branch
 moves forward while the pull request is open.
 
+If you later merge the base branch (usually ``main``) into your pull request,
+the snapshot is refreshed on the next build so the diff reflects the new baseline.
+
 How main content is detected
 ----------------------------
 
@@ -103,15 +103,16 @@ see :ref:`reference/main-content-detection:detection logic`.
 
 .. tip::
 
-  If the heuristic root element picked by Visual Diff is wrong for your project theme, set the :guilabel:`CSS main content selector` under :guilabel:`Settings > Addons`. Visual Diff honors this override; other features like Server Side Search do not.
+  If the heuristic root element picked by Visual Diff is wrong for your project theme, set the :guilabel:`CSS main content selector` in your project's :menuselection:`Settings --> Addons --> Advanced`. Visual Diff honors this override; other features like Server Side Search do not.
 
 Limitations and known issues
 ----------------------------
 
 - The diff considers HTML files only.
 - The diff is done between the files from the latest successful build of the pull request and the default base version (latest by default).
-  A snapshot of the base version's manifest is saved on the first successful build of the pull request, so the diff stays stable as the base branch moves forward.
-  If the pull request is later updated against a newer base, the snapshot is not currently refreshed automatically, and the diff may show stale differences until this is addressed in a future update.
+- If the base branch has moved further than the commits you merged into your pull request,
+  a few files that only changed on the base branch can still appear in the diff.
+  The gap is small for active projects and closes when you merge the base branch in again.
 - Invisible changes. Some sections may be highlighted as changed, even when they haven't actually visually changed.
   This can happen when the underlying HTML changes without a corresponding visual change, for example, if a link's URL is updated.
 - Tables may be shown to have changes when they have not actually changed.

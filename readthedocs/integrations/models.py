@@ -12,6 +12,7 @@ from django.db import models
 from django.db import transaction
 from django.urls import reverse
 from django.utils.crypto import get_random_string
+from django.utils.html import escape
 from django.utils.safestring import mark_safe
 from django.utils.translation import gettext_lazy as _
 from django_extensions.db.models import TimeStampedModel
@@ -29,10 +30,15 @@ from .utils import normalize_request_payload
 class HttpExchangeManager(models.Manager):
     """HTTP exchange manager methods."""
 
-    # Filter rules for request headers to remove from the output
+    # Filter rules for request headers to remove from the output.
+    # Credentials are never stored: the exchange is shown to every admin of
+    # the project and the generic API webhook accepts basic and session auth.
     REQ_FILTER_RULES = [
         re.compile("^X-Forwarded-.*$", re.I),
         re.compile("^X-Real-Ip$", re.I),
+        re.compile("^Authorization$", re.I),
+        re.compile("^Proxy-Authorization$", re.I),
+        re.compile("^Cookie$", re.I),
     ]
 
     @transaction.atomic
@@ -182,8 +188,22 @@ class HttpExchange(models.Model):
         # Assume anything that isn't 2xx level status code is an error
         return not (200 <= self.status_code < 300)
 
+    @property
+    def response_detail(self):
+        """Short description of the response, if it has one."""
+        try:
+            return json.loads(self.response_body).get("detail", "")
+        except ValueError, AttributeError:
+            return ""
+
     def formatted_json(self, field):
-        """Try to return pretty printed and Pygment highlighted code."""
+        """
+        Return the field as HTML that is always safe to include.
+
+        JSON is pretty printed and Pygments highlighted; anything else is
+        returned as escaped text. Either way the result is a safe string, so
+        callers can insert it into HTML without escaping it again.
+        """
         value = getattr(self, field) or ""
         try:
             if not isinstance(value, dict):
@@ -193,7 +213,8 @@ class HttpExchange(models.Model):
             html = highlight(json_value, JsonLexer(), formatter)
             return mark_safe(html)
         except ValueError, TypeError:
-            return value
+            # Not JSON: escape the stored text so it's safe to include as HTML.
+            return escape(value)
 
     @property
     def formatted_request_body(self):

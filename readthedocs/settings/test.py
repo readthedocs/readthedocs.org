@@ -28,7 +28,7 @@ class CommunityTestSettings(CommunityBaseSettings):
 
     # No Auto Scaling calls from dispatch in tests; ``builds/tests/test_ec2.py``
     # enables them explicitly.
-    RTD_BUILD_ISOLATED_ASG_NAME = None
+    RTD_BUILD_ISOLATED_BUFFERS = {}
 
     # Skip automatic detection of Docker limits for testing
     BUILD_TIME_LIMIT = 600

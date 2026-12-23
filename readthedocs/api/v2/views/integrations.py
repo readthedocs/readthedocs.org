@@ -7,6 +7,7 @@ from functools import namedtuple
 from textwrap import dedent
 
 import structlog
+from django.core.exceptions import RequestDataTooBig
 from django.http import Http404
 from django.shortcuts import get_object_or_404
 from django.utils.crypto import constant_time_compare
@@ -14,6 +15,8 @@ from rest_framework import permissions
 from rest_framework import status
 from rest_framework.exceptions import NotFound
 from rest_framework.exceptions import ParseError
+from rest_framework.parsers import FormParser
+from rest_framework.parsers import JSONParser
 from rest_framework.renderers import JSONRenderer
 from rest_framework.response import Response
 from rest_framework.status import HTTP_400_BAD_REQUEST
@@ -53,6 +56,8 @@ GITHUB_PULL_REQUEST_REOPENED = "reopened"
 GITHUB_PULL_REQUEST_SYNC = "synchronize"
 GITHUB_CREATE = "create"
 GITHUB_DELETE = "delete"
+# Events we subscribe to when creating a GitHub webhook.
+GITHUB_WEBHOOK_EVENTS = [GITHUB_PUSH, GITHUB_PULL_REQUEST, GITHUB_CREATE, GITHUB_DELETE]
 GITLAB_MERGE_REQUEST = "merge_request"
 GITLAB_MERGE_REQUEST_CLOSE = "close"
 GITLAB_MERGE_REQUEST_MERGE = "merge"
@@ -79,6 +84,10 @@ class WebhookMixin:
 
     permission_classes = (permissions.AllowAny,)
     renderer_classes = (JSONRenderer,)
+    # Incoming webhooks are JSON or form-urlencoded. Rejecting other content types
+    # (e.g. multipart/form-data) makes ``request.data`` raise 415 before a project
+    # is resolved, so no HttpExchange is stored for the refused request.
+    parser_classes = (JSONParser, FormParser)
     integration = None
     integration_type = None
     invalid_payload_msg = "Payload not valid"
@@ -417,6 +426,12 @@ class GitHubWebhookView(WebhookMixin, APIView):
     integration_type = Integration.GITHUB_WEBHOOK
     invalid_payload_msg = "Payload not valid, invalid or missing signature"
 
+    def post(self, request, project_slug):
+        event = request.headers.get(GITHUB_EVENT_HEADER, GITHUB_PUSH)
+        if event not in (GITHUB_PING, *GITHUB_WEBHOOK_EVENTS):
+            return Response({"detail": "Unhandled webhook event"})
+        return super().post(request, project_slug)
+
     def get_data(self):
         if self.request.content_type == "application/x-www-form-urlencoded":
             try:
@@ -709,12 +724,16 @@ class GitLabWebhookView(WebhookMixin, APIView):
                 raise ParseError('Parameter "ref" is required') from exc
 
         if self.project.external_builds_enabled and event == GITLAB_MERGE_REQUEST:
+            # Update events also fire for non-code changes, such as edits to the MR title.
+            # GitLab only includes object_attributes.oldrev when the code changed.
+            # https://docs.gitlab.com/user/project/integrations/webhook_events/#merge-request-action-specific-fields
             if action in [
                 GITLAB_MERGE_REQUEST_OPEN,
                 GITLAB_MERGE_REQUEST_REOPEN,
-                GITLAB_MERGE_REQUEST_UPDATE,
-            ]:
-                # Handle open, update, reopen merge_request event.
+            ] or (
+                action == GITLAB_MERGE_REQUEST_UPDATE
+                and self.data.get("object_attributes", {}).get("oldrev")
+            ):
                 return self.get_external_version_response(self.project)
 
             if action in [GITLAB_MERGE_REQUEST_CLOSE, GITLAB_MERGE_REQUEST_MERGE]:
@@ -944,7 +963,20 @@ class WebhookView(APIView):
         # By accessing `request.body` we are able to access `request.body` and
         # `request.data` later without any problem (mostly black magic).
         # See #4940 for more background.
-        request.body  # noqa
+        try:
+            request.body  # noqa
+        except RequestDataTooBig:
+            # Usually a push with a huge number of commits.
+            # We don't handle these, so reply with a clear error instead of failing.
+            log.info(
+                "Webhook payload too large.",
+                project_slug=project_slug,
+                integration_id=integration_pk,
+            )
+            return Response(
+                {"detail": "Payload too large."},
+                status=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            )
         integration = get_object_or_404(
             Integration,
             project__slug=project_slug,

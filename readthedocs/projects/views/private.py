@@ -53,6 +53,8 @@ from readthedocs.oauth.services import GitHubService
 from readthedocs.oauth.tasks import attach_webhook
 from readthedocs.projects.filters import ProjectListFilterSet
 from readthedocs.projects.filters import RedirectListFilterSet
+from readthedocs.projects.filters import SearchAnalyticsFilterSet
+from readthedocs.projects.filters import TrafficAnalyticsFilterSet
 from readthedocs.projects.forms import AddonsConfigForm
 from readthedocs.projects.forms import AddonsConfigSearchSettingsForm
 from readthedocs.projects.forms import AutomationRuleForm
@@ -296,26 +298,13 @@ class ProjectVersionDeleteHTML(ProjectVersionMixin, GenericModelView):
         return HttpResponseRedirect(self.get_success_url())
 
 
-def direct_upload_available(request):
-    """
-    Whether the "Add project" wizard offers direct upload.
-
-    Beta gate: the wizard has to be opened with ``?direct_upload=1``.
-    """
-    return request.GET.get("direct_upload") == "1" or request.POST.get("direct_upload") == "1"
-
-
 def show_config_step(wizard):
     """
     Decide whether or not show the config step on "Add project" wizard.
 
     If the `.readthedocs.yaml` file already exist in the default branch, we
-    don't show this step, unless direct upload is available, since the user
-    still has to choose how the documentation will be built.
+    don't show this step, since the project is built on Read the Docs.
     """
-    if wizard.initial_dict.get("direct_upload"):
-        return True
-
     # Try to get the cleaned data from the "basics" step only if
     # we are in a step after it, otherwise, return True since we don't
     # have the data yet, and django-forms calls this function multiple times.
@@ -432,7 +421,6 @@ class ImportWizardView(PrivateViewMixin, ProjectImportMixin, SessionWizardView):
 
     def get_context_data(self, form, **kwargs):
         context = super().get_context_data(form=form, **kwargs)
-        context["direct_upload_available"] = bool(self.initial_dict.get("direct_upload"))
         if self.steps.current == "config":
             context["project_slug"] = self._get_project_slug_preview()
         return context
@@ -449,16 +437,14 @@ class ImportWizardView(PrivateViewMixin, ProjectImportMixin, SessionWizardView):
         return form.instance.slug or slugify(form.cleaned_data.get("name", ""))
 
     def _uses_direct_upload(self, form_list):
-        """Whether direct upload was chosen in the config step, only possible when the beta gate allows it."""
-        if not self.initial_dict.get("direct_upload"):
-            return False
+        """Whether direct upload was chosen in the config step."""
         for form in form_list:
             if isinstance(form, self.form_list.get("config")):
                 return bool(form.cleaned_data.get("is_direct_upload"))
         return False
 
     def _setup_direct_upload(self, project):
-        """Enable the upload API on a new direct upload project (beta gate)."""
+        """Enable the upload API on a new direct upload project."""
         feature, _ = Feature.objects.get_or_create(
             feature_id=Feature.ALLOW_DIRECT_ARTIFACTS_UPLOAD,
         )
@@ -519,15 +505,12 @@ class ImportView(PrivateViewMixin, TemplateView):
         initial_data["extra"] = {}
         for key in ["description", "project_url"]:
             initial_data["extra"][key] = request.POST.get(key)
-        initial_data["direct_upload"] = direct_upload_available(request)
         request.method = "GET"
         return self.wizard_class.as_view(initial_dict=initial_data)(request)
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context["view_csrf_token"] = get_token(self.request)
-        context["direct_upload_available"] = direct_upload_available(self.request)
-
         context["allow_private_repos"] = settings.ALLOW_PRIVATE_REPOS
         context["form_automatic"] = ProjectAutomaticForm(user=self.request.user)
         context["form_manual"] = ProjectManualForm(user=self.request.user)
@@ -977,6 +960,7 @@ class DomainUpdate(DomainMixin, UpdateView):
 
 
 class DomainDelete(DomainMixin, DeleteViewWithMessage):
+    http_method_names = ["post"]
     success_message = _("Domain deleted")
 
 
@@ -1056,6 +1040,11 @@ class IntegrationCreate(IntegrationMixin, CreateView):
 
 class IntegrationDetail(IntegrationMixin, DetailView):
     template_name = "projects/integration_webhook_detail.html"
+
+    def get_object(self):
+        # Remote only integrations can't be configured,
+        # but we still show their recent activity.
+        return self.get_integration()
 
 
 class IntegrationDelete(IntegrationMixin, DeleteViewWithMessage):
@@ -1344,13 +1333,19 @@ class SearchAnalytics(PrivateViewMixin, ProjectAdminMixin, TemplateView):
         if not enabled:
             return context
 
+        filterset = SearchAnalyticsFilterSet(
+            data=self.request.GET,
+            queryset=SearchQuery.objects.filter(project=project),
+        )
+        qs = filterset.qs if filterset.is_valid() else filterset.queryset.none()
+
         # data for plotting the line-chart
         query_count_of_1_month = SearchQuery.generate_queries_count_of_one_month(
             project.slug,
+            queryset=qs,
         )
 
         queries = []
-        qs = SearchQuery.objects.filter(project=project)
         if qs.exists():
             qs = (
                 qs.values("query")
@@ -1365,6 +1360,7 @@ class SearchAnalytics(PrivateViewMixin, ProjectAdminMixin, TemplateView):
         context.update(
             {
                 "queries": queries,
+                "filter": filterset,
                 "query_count_of_1_month": query_count_of_1_month,
             },
         )
@@ -1434,22 +1430,31 @@ class TrafficAnalyticsView(PrivateViewMixin, ProjectAdminMixin, TemplateView):
         if not enabled:
             return context
 
+        filterset = TrafficAnalyticsFilterSet(
+            data=self.request.GET,
+            queryset=PageView.objects.filter(project=project),
+        )
+        qs = filterset.qs if filterset.is_valid() else filterset.queryset.none()
+
         # Count of views for top pages over the month
-        top_pages_200 = PageView.top_viewed_pages(project, limit=25)
+        top_pages_200 = PageView.top_viewed_pages(project, limit=25, queryset=qs)
         top_pages_404 = PageView.top_viewed_pages(
             project,
             limit=25,
             status=404,
             per_version=True,
+            queryset=qs,
         )
 
         # Aggregate pageviews grouped by day
         page_data = PageView.page_views_by_date(
             project_slug=project.slug,
+            queryset=qs,
         )
 
         context.update(
             {
+                "filter": filterset,
                 "top_pages_200": top_pages_200,
                 "page_data": page_data,
                 "top_pages_404": top_pages_404,

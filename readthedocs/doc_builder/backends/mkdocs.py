@@ -50,18 +50,19 @@ class BaseMkdocs(BaseBuilder):
 
     def show_conf(self):
         """Show the current ``mkdocs.yaml`` being used."""
-        if not os.path.exists(self.config_file):
+        relpath = os.path.relpath(self.config_file, self.project_path)
+
+        # Check existence inside the container rather than on the host.
+        if not self.run("test", "-e", relpath, cwd=self.project_path, record=False).successful:
             raise UserFileNotFound(
                 message_id=UserFileNotFound.FILE_NOT_FOUND,
-                format_values={
-                    "filename": os.path.relpath(self.config_file, self.project_path),
-                },
+                format_values={"filename": relpath},
             )
 
         # Write the mkdocs.yml to the build logs
         self.run(
             "cat",
-            os.path.relpath(self.config_file, self.project_path),
+            relpath,
             cwd=self.project_path,
         )
 

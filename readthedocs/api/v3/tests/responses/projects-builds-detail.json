@@ -1,5 +1,8 @@
 {
     "commit": "a1b2c3",
+    "config": {
+        "property": "test value"
+    },
     "created": "2019-04-29T10:00:00Z",
     "duration": 60,
     "error": "",
@@ -14,7 +17,9 @@
     "urls": {
         "build": "https://readthedocs.org/projects/project/builds/1/",
         "project": "https://readthedocs.org/projects/project/",
-        "version": "https://readthedocs.org/dashboard/project/version/v1.0/edit/"
+        "version": "https://readthedocs.org/dashboard/project/version/v1.0/edit/",
+        "documentation": "http://project.readthedocs.io/en/v1.0/",
+        "commit": "https://github.com/rtfd/project/commit/a1b2c3"
     },
     "project": "project",
     "state": {

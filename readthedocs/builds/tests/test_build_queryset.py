@@ -3,8 +3,14 @@ from django.utils import timezone
 import django_dynamic_fixture as fixture
 import pytest
 
+from readthedocs.builds.constants import BRANCH
+from readthedocs.builds.constants import EXTERNAL
 from readthedocs.builds.models import Build
+from readthedocs.builds.models import BuildCommandResult
+from readthedocs.builds.models import Version
 from readthedocs.organizations.models import Organization
+from readthedocs.projects.constants import PRIVATE
+from readthedocs.projects.constants import PUBLIC
 from readthedocs.projects.models import Project
 from readthedocs.subscriptions.constants import TYPE_CONCURRENT_BUILDS
 from readthedocs.subscriptions.products import RTDProductFeature
@@ -201,3 +207,35 @@ class TestBuildQuerySet:
             )
         assert (True, 2, 2) == Build.objects.concurrent(project_limited)
         assert (False, 2, 10) == Build.objects.concurrent(project_not_limited)
+
+    def test_build_commands_public_same_as_builds(self):
+        public_project = fixture.get(
+            Project,
+            privacy_level=PUBLIC,
+            external_builds_privacy_level=PUBLIC,
+        )
+        private_project = fixture.get(
+            Project,
+            privacy_level=PRIVATE,
+            external_builds_privacy_level=PRIVATE,
+        )
+        for project in (public_project, private_project):
+            for version_type, privacy_level in (
+                (BRANCH, PUBLIC),
+                (BRANCH, PRIVATE),
+                (EXTERNAL, PUBLIC),
+            ):
+                version = fixture.get(
+                    Version,
+                    project=project,
+                    type=version_type,
+                    privacy_level=privacy_level,
+                )
+                build = fixture.get(Build, project=project, version=version)
+                fixture.get(BuildCommandResult, build=build)
+
+        public_builds = Build.objects.public()
+        assert public_builds.count() == 2
+        assert set(
+            BuildCommandResult.objects.public().values_list("build", flat=True)
+        ) == set(public_builds.values_list("pk", flat=True))

@@ -3,7 +3,7 @@ Contributing to Read the Docs
 
 Are you here to help on Read the Docs? Awesome! |:heart:|
 
-Read the Docs, and all of it's related projects, are all community maintained,
+Read the Docs, and all of its related projects, are all community maintained,
 open-source projects. We hope you feel welcome as you begin contributing to any
 of these projects. You'll find that development is primarily supported by our
 core team members, who all work on Read the Docs full-time.
@@ -49,6 +49,9 @@ first get the project installed locally according to the
 suggest you have a look at tickets in our issue tracker that are labelled `Good
 First Issue`_. These are meant to be a great way to get a smooth start and
 won't put you in front of the most complex parts of the system.
+
+Before you commit, :ref:`set up the pre-commit hooks <install:Set up pre-commit hooks>`
+so your changes pass the same linting checks that run in CI.
 
 If you are up to more challenging tasks with a bigger scope,
 then there are a set of tickets with a `Feature`_ or `Improvement`_ tag.

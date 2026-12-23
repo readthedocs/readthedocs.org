@@ -1,3 +1,4 @@
+import io
 import os
 import pathlib
 import textwrap
@@ -12,6 +13,7 @@ from django.conf import settings
 from django.test.utils import override_settings
 
 from readthedocs.allauth.providers.githubapp.provider import GitHubAppProvider
+from readthedocs.api.v2.serializers import VersionAdminSerializer
 from readthedocs.builds.constants import (
     BRANCH,
     BUILD_STATE_FINISHED,
@@ -36,7 +38,7 @@ from readthedocs.projects.models import EnvironmentVariable, Feature, Project, W
 from readthedocs.projects.tasks.builds import sync_repository_task, update_docs_task
 from readthedocs.telemetry.models import BuildData
 
-from .mockers import BuildEnvironmentMocker
+from .mockers import PROJECT_REPOSITORY_PATH, BuildEnvironmentMocker
 
 
 @pytest.mark.django_db(databases="__all__")
@@ -255,6 +257,53 @@ class TestBuildTask(BuildEnvironmentBase):
 
         build_docs_class.assert_called_once_with("sphinx")  # HTML builder
 
+    def _mock_external_version_with_base_commit(self, base_commit="base123"):
+        self.version.type = EXTERNAL
+        self.version.save()
+        self.requests_mock.get(
+            f"{settings.SLUMBER_API_HOST}/api/v2/version/{self.version.pk}/",
+            json={**VersionAdminSerializer(self.version).data, "base_commit": base_commit},
+            headers={"Content-Type": "application/json"},
+        )
+
+    def _build_patch_payloads(self):
+        return [
+            request.json()
+            for request in self.requests_mock.request_history
+            if request._request.method == "PATCH"
+            and request.path == f"/api/v2/build/{self.build.pk}/"
+        ]
+
+    @mock.patch("readthedocs.doc_builder.director.load_yaml_config")
+    @mock.patch("readthedocs.doc_builder.director.BuildDirector.build_docs_class")
+    def test_build_reports_the_base_commit_when_the_pr_merged_it_in(
+        self, build_docs_class, load_yaml_config
+    ):
+        load_yaml_config.return_value = get_build_config({"version": 2}, validate=True)
+        build_docs_class.return_value = True
+        self._mock_external_version_with_base_commit()
+        # ``git merge-base --is-ancestor`` exits 0: the base commit is in the PR's history.
+        self.mocker.mocks["git.Backend.run"].return_value = (0, "", "")
+
+        self._trigger_update_docs_task()
+
+        assert self._build_patch_payloads()[-1]["base_commit"] == "base123"
+
+    @mock.patch("readthedocs.doc_builder.director.load_yaml_config")
+    @mock.patch("readthedocs.doc_builder.director.BuildDirector.build_docs_class")
+    def test_build_skips_the_base_commit_when_the_pr_did_not_merge_it_in(
+        self, build_docs_class, load_yaml_config
+    ):
+        load_yaml_config.return_value = get_build_config({"version": 2}, validate=True)
+        build_docs_class.return_value = True
+        self._mock_external_version_with_base_commit()
+        # Exit 1: not an ancestor. Stay pinned.
+        self.mocker.mocks["git.Backend.run"].return_value = (1, "", "")
+
+        self._trigger_update_docs_task()
+
+        assert all("base_commit" not in payload for payload in self._build_patch_payloads())
+
     @mock.patch("readthedocs.projects.tasks.builds.UpdateDocsTask.sync_versions")
     @mock.patch("readthedocs.doc_builder.director.load_yaml_config")
     def test_sync_versions_called_for_internal_versions(self, load_yaml_config, sync_versions):
@@ -315,7 +364,7 @@ class TestBuildTask(BuildEnvironmentBase):
 
         build_docs_class.assert_called_once_with("mkdocs")  # HTML builder
 
-    @override_settings(DOCROOT="/tmp/readthedocs-tests/git-repository/")
+    @override_settings(DOCROOT=f"{PROJECT_REPOSITORY_PATH}/")
     @mock.patch("readthedocs.doc_builder.director.load_yaml_config")
     def test_build_updates_documentation_type(self, load_yaml_config):
         assert self.version.documentation_type == "sphinx"
@@ -511,7 +560,7 @@ class TestBuildTask(BuildEnvironmentBase):
         assert build_env_vars["UV_PROJECT_ENVIRONMENT"] == venv_path
 
     @override_settings(
-        DOCROOT="/tmp/readthedocs-tests/git-repository/",
+        DOCROOT=f"{PROJECT_REPOSITORY_PATH}/",
         RTD_BUILD_MEDIA_STORAGE = "readthedocs.storage.s3_storage.S3BuildMediaStorage",
         S3_MEDIA_STORAGE_BUCKET="readthedocs-test",
     )
@@ -575,26 +624,26 @@ class TestBuildTask(BuildEnvironmentBase):
             [
                 mock.call(
                     Path(
-                        f"/tmp/readthedocs-tests/git-repository/_readthedocs/htmlzip/{filename}.zip"
+                        f"{PROJECT_REPOSITORY_PATH}/_readthedocs/htmlzip/{filename}.zip"
                     ),
                     Path(
-                        f"/tmp/readthedocs-tests/git-repository/_readthedocs/htmlzip/{self.project.slug}.zip"
-                    ),
-                ),
-                mock.call(
-                    Path(
-                        f"/tmp/readthedocs-tests/git-repository/_readthedocs/pdf/{filename}.pdf"
-                    ),
-                    Path(
-                        f"/tmp/readthedocs-tests/git-repository/_readthedocs/pdf/{self.project.slug}.pdf"
+                        f"{PROJECT_REPOSITORY_PATH}/_readthedocs/htmlzip/{self.project.slug}.zip"
                     ),
                 ),
                 mock.call(
                     Path(
-                        f"/tmp/readthedocs-tests/git-repository/_readthedocs/epub/{filename}.epub"
+                        f"{PROJECT_REPOSITORY_PATH}/_readthedocs/pdf/{filename}.pdf"
                     ),
                     Path(
-                        f"/tmp/readthedocs-tests/git-repository/_readthedocs/epub/{self.project.slug}.epub"
+                        f"{PROJECT_REPOSITORY_PATH}/_readthedocs/pdf/{self.project.slug}.pdf"
+                    ),
+                ),
+                mock.call(
+                    Path(
+                        f"{PROJECT_REPOSITORY_PATH}/_readthedocs/epub/{filename}.epub"
+                    ),
+                    Path(
+                        f"{PROJECT_REPOSITORY_PATH}/_readthedocs/epub/{self.project.slug}.epub"
                     ),
                 ),
             ]
@@ -2302,10 +2351,9 @@ class TestBuildTask(BuildEnvironmentBase):
             ]
         )
 
-    @mock.patch("readthedocs.doc_builder.director.tarfile")
     @mock.patch("readthedocs.projects.tasks.storage._get_build_tools_storage_class")
     @mock.patch("readthedocs.doc_builder.director.load_yaml_config")
-    def test_build_tools_cached(self, load_yaml_config, get_build_tools_storage_class, tarfile):
+    def test_build_tools_cached(self, load_yaml_config, get_build_tools_storage_class):
         config = BuildConfigV2(
             {
                 "version": 2,
@@ -2324,9 +2372,10 @@ class TestBuildTask(BuildEnvironmentBase):
         config.validate()
         load_yaml_config.return_value = config
 
-        get_build_tools_storage_class()().open.return_value = b""
+        get_build_tools_storage_class()().open.side_effect = lambda *args, **kwargs: io.BytesIO(
+            b"data"
+        )
         get_build_tools_storage_class()().exists.return_value = True
-        tarfile.open.return_value.__enter__.return_value.extract_all.return_value = None
 
         self._trigger_update_docs_task()
 
@@ -2337,35 +2386,41 @@ class TestBuildTask(BuildEnvironmentBase):
         self.mocker.mocks["environment.run"].assert_has_calls(
             [
                 mock.call(
-                    "mv",
-                    # Use mock.ANY here because path differs when ran locally
-                    # and on CircleCI
+                    "tar",
+                    "-xzf",
                     mock.ANY,
-                    f"/home/docs/.asdf/installs/python/{python_version}",
+                    "-C",
+                    "/home/docs/.asdf/installs/python",
                     record=False,
                 ),
                 mock.call("asdf", "global", "python", python_version),
                 mock.call("asdf", "reshim", "python", record=False),
                 mock.call(
-                    "mv",
+                    "tar",
+                    "-xzf",
                     mock.ANY,
-                    f"/home/docs/.asdf/installs/nodejs/{nodejs_version}",
+                    "-C",
+                    "/home/docs/.asdf/installs/nodejs",
                     record=False,
                 ),
                 mock.call("asdf", "global", "nodejs", nodejs_version),
                 mock.call("asdf", "reshim", "nodejs", record=False),
                 mock.call(
-                    "mv",
+                    "tar",
+                    "-xzf",
                     mock.ANY,
-                    f"/home/docs/.asdf/installs/rust/{rust_version}",
+                    "-C",
+                    "/home/docs/.asdf/installs/rust",
                     record=False,
                 ),
                 mock.call("asdf", "global", "rust", rust_version),
                 mock.call("asdf", "reshim", "rust", record=False),
                 mock.call(
-                    "mv",
+                    "tar",
+                    "-xzf",
                     mock.ANY,
-                    f"/home/docs/.asdf/installs/golang/{golang_version}",
+                    "-C",
+                    "/home/docs/.asdf/installs/golang",
                     record=False,
                 ),
                 mock.call("asdf", "global", "golang", golang_version),
@@ -2560,6 +2615,19 @@ class TestBuildTask(BuildEnvironmentBase):
                 mock.call("asdf", "install", "python", python_version),
                 mock.call("asdf", "global", "python", python_version),
                 mock.call("asdf", "reshim", "python", record=False),
+                # ``_append_core_requirements`` checks the file exists, then
+                # reads it in the container before rewriting it, instead of
+                # opening it on the host.
+                mock.call("test", "-e", "environment.yaml", cwd=mock.ANY, record=False),
+                mock.call(
+                    "cat",
+                    "--",
+                    "environment.yaml",
+                    record=False,
+                    demux=True,
+                    cwd=mock.ANY,
+                    user=None,
+                ),
                 mock.call(
                     "cat",
                     "environment.yaml",
@@ -2646,6 +2714,19 @@ class TestBuildTask(BuildEnvironmentBase):
                 mock.call("asdf", "install", "python", "mambaforge-4.10.3-10"),
                 mock.call("asdf", "global", "python", "mambaforge-4.10.3-10"),
                 mock.call("asdf", "reshim", "python", record=False),
+                # ``_append_core_requirements`` checks the file exists, then
+                # reads it in the container before rewriting it, instead of
+                # opening it on the host.
+                mock.call("test", "-e", "environment.yaml", cwd=mock.ANY, record=False),
+                mock.call(
+                    "cat",
+                    "--",
+                    "environment.yaml",
+                    record=False,
+                    demux=True,
+                    cwd=mock.ANY,
+                    user=None,
+                ),
                 mock.call(
                     "cat",
                     "environment.yaml",

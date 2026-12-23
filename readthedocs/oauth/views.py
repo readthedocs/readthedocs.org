@@ -47,7 +47,7 @@ class GitHubAppWebhookView(APIView):
         )
         if event not in GitHubAppWebhookHandler(request.data, event).event_handlers:
             log.info("Unsupported event")
-            raise ValidationError(f"Unsupported event: {event}")
+            return Response({"detail": f"Unsupported event: {event}"})
 
         log.info("Handling event from view.")
         handle_github_app_webhook.delay(

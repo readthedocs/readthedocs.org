@@ -6,6 +6,8 @@ import structlog
 from django.conf import settings
 from django.contrib.contenttypes.models import ContentType
 from django.core.cache import cache
+from django.db.models import Exists
+from django.db.models import OuterRef
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
@@ -35,11 +37,15 @@ from readthedocs.builds.reporting import get_build_overview
 from readthedocs.builds.utils import memcache_lock
 from readthedocs.core.utils import admit_project_builds
 from readthedocs.core.utils import send_email
+from readthedocs.core.utils import sync_running_cache_key
 from readthedocs.core.utils import trigger_build
+from readthedocs.core.utils import trigger_sync_versions_isolated
+from readthedocs.core.utils import webhook_skipped_cache_key
 from readthedocs.core.utils.db import delete_in_batches
 from readthedocs.doc_builder.exceptions import BuildAppError
 from readthedocs.doc_builder.exceptions import BuildUserError
 from readthedocs.integrations.models import HttpExchange
+from readthedocs.notifications.constants import ERROR
 from readthedocs.notifications.models import Notification
 from readthedocs.oauth.notifications import MESSAGE_OAUTH_BUILD_STATUS_FAILURE
 from readthedocs.projects.models import Project
@@ -216,7 +222,28 @@ def sync_versions_task(project_pk, tags_data, branches_data, **kwargs):
     :returns: `True` or `False` if the task succeeded.
     """
     project = Project.objects.get(pk=project_pk)
+    # Syncs for a project run one at a time, and webhooks that arrive
+    # while one is running share a single follow-up sync:
+    #
+    # 1. A webhook arrives and no sync is running: a sync is dispatched.
+    # 2. More webhooks arrive while it runs: nothing is dispatched,
+    #    they are only noted as skipped.
+    # 3. The sync ends here. If a webhook was skipped, start again from step 1.
+    #
+    # The running sync may have read the repository before a skipped webhook's change,
+    # the follow-up sync reads it after, so the last webhook is always covered.
+    try:
+        return _sync_versions(project, tags_data, branches_data)
+    finally:
+        webhook_skipped_key = webhook_skipped_cache_key(project)
+        webhook_was_skipped = cache.get(webhook_skipped_key)
+        cache.delete(webhook_skipped_key)
+        cache.delete(sync_running_cache_key(project))
+        if webhook_was_skipped:
+            trigger_sync_versions_isolated(project)
 
+
+def _sync_versions(project, tags_data, branches_data):
     # If the currently highest non-prerelease version is active, then make
     # the new latest version active as well.
     current_stable = project.get_original_stable_version()
@@ -348,6 +375,7 @@ def send_build_status(build_pk, commit, status):
             "url_connect_account": reverse("socialaccount_connections"),
         },
         dismissable=True,
+        send_email=True,
     )
 
     log.info("No social account or repository permission available, no build status sent.")
@@ -472,6 +500,21 @@ class BuildNotificationSender:
                     build_id=self.build.id,
                 )
 
+    def _get_error(self):
+        """Return the rendered error notification attached to the build, if any."""
+        try:
+            for notification in self.build.notifications.order_by("-created"):
+                message = notification.get_message()
+                if message and message.type == ERROR:
+                    return {
+                        "header": message.get_rendered_header(),
+                        "body": message.get_rendered_body(),
+                    }
+        except Exception:
+            # Send the email without the error rather than not at all.
+            log.exception("Failed to render build error for email.", build_id=self.build.pk)
+        return None
+
     def send_email(self, email):
         """Send email notifications for build failures."""
         protocol = "http" if settings.DEBUG else "https"
@@ -484,7 +527,10 @@ class BuildNotificationSender:
             },
             "build": {
                 "pk": self.build.pk,
+                "commit": self.build.commit[:8] if self.build.commit else None,
+                "commit_url": self.build.get_commit_url() if self.build.commit else None,
             },
+            "error": self._get_error(),
             "build_url": "{}://{}{}".format(
                 protocol,
                 settings.PRODUCTION_DOMAIN,
@@ -502,13 +548,7 @@ class BuildNotificationSender:
             ),
         }
 
-        if self.build.commit:
-            title = _("Failed: {project[name]} ({commit})").format(
-                commit=self.build.commit[:8],
-                **context,
-            )
-        else:
-            title = _("Failed: {project[name]} ({version[verbose_name]})").format(**context)
+        title = _("Build failed: {project[name]} ({version[verbose_name]})").format(**context)
 
         log.info(
             "Sending email notification.",
@@ -651,6 +691,7 @@ def check_and_disable_project_for_consecutive_failed_builds(project_slug, versio
             format_values={
                 "consecutive_failed_builds": consecutive_failed_builds,
             },
+            send_email=True,
         )
 
 
@@ -712,7 +753,11 @@ def delete_old_build_objects(
         for n, project in enumerate(projects, start=1):
             # Delete builds associated with versions, keeping
             # the most recent `keep_recent` builds per version.
-            for version in project.versions.exclude(builds=None).only("pk").iterator():
+            # NOTE: ``.exclude(builds=None)`` makes Postgres scan the whole builds table.
+            versions_with_builds = project.versions.filter(
+                Exists(Build.objects.filter(version=OuterRef("pk")))
+            )
+            for version in versions_with_builds.only("pk").iterator():
                 builds_to_delete = version.builds.filter(date__lt=cutoff_date).order_by("-date")
                 n_builds_deleted = _delete_builds(
                     builds_to_delete, start=keep_recent, end=keep_recent + limit
