@@ -1,6 +1,6 @@
 # Account emails
 
-Pull requests: the one that adds this file.
+Pull requests: readthedocs.org#13639.
 
 ## What it is
 
