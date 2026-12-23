@@ -30,8 +30,8 @@ How-to guides: security and access
     Learn how to manage maintainers for your projects on |org_brand|.
 
 ⏩️ :doc:`/guides/ai-agents-api-access`
-    Let a coding agent use the Read the Docs API through a network proxy,
-    so your API token stays out of the agent's environment.
+    Let a coding agent use the Read the Docs API,
+    with your API token kept out of its environment.
 
 .. toctree::
    :maxdepth: 1
