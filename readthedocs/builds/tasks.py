@@ -193,6 +193,8 @@ def finish_inactive_uploaded_builds():
             # We don't have a health check for builds using the upload API,
             # so finish any builds that haven't finished after 6 hours.
             date__lt=timezone.now() - datetime.timedelta(hours=6),
+            # Limit to recent builds, so the query uses the index on ``date``.
+            date__gt=timezone.now() - datetime.timedelta(days=3),
         )
         .exclude(state__in=BUILD_FINAL_STATES)
         .select_related("project")
