@@ -65,8 +65,6 @@ if docset == "user":
 # Publish an ``llms.txt`` file and a Markdown version of each page with every version of the user docs.
 if docset == "user":
     extensions.append("sphinx_llm.txt")
-    # The content of ``llms.txt`` is written by hand in ``user/llms.rst``.
-    llms_txt_override_source = "llms"
     llms_txt_nested_enabled = False
     llms_txt_suffix_mode = "replace"
     llms_txt_suppress_unknown_node_warnings = True
@@ -105,7 +103,6 @@ if os.environ.get("READTHEDOCS") == "True":
         "genindex.html",
         "search.html",
         "http-routingtable.html",
-        "llms.html",
     ]
 
 master_doc = "index"
