@@ -4,7 +4,7 @@ from django.db.models import Min
 from django_safemigrate import Safe
 
 
-def forwards_func(apps, schema_editor):
+def merge_duplicates(apps, schema_editor):
     """Keep the oldest external version for each pull request and move builds to it."""
     Version = apps.get_model("builds", "Version")
     Build = apps.get_model("builds", "Build")
@@ -20,6 +20,8 @@ def forwards_func(apps, schema_editor):
             verbose_name=result["verbose_name"],
         ).exclude(id=result["keep"])
         Build.objects.filter(version__in=extra).update(version_id=result["keep"])
+        if extra.filter(state="closed").exists():
+            external.filter(id=result["keep"]).update(state="closed")
         extra.delete()
 
 
@@ -27,9 +29,9 @@ class Migration(migrations.Migration):
     safe = Safe.before_deploy()
 
     dependencies = [
-        ("builds", "0080_version_ordering_ascending"),
+        ("builds", "0081_build_base_commit"),
     ]
 
     operations = [
-        migrations.RunPython(forwards_func, migrations.RunPython.noop),
+        migrations.RunPython(merge_duplicates, migrations.RunPython.noop),
     ]
