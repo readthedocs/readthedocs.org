@@ -29,11 +29,11 @@ billiard==4.3.2
     # via
     #   -r requirements/pip.txt
     #   celery
-boto3==1.44.13
+boto3==1.44.19
     # via
     #   -r requirements/pip.txt
     #   django-storages
-botocore==1.44.13
+botocore==1.44.19
     # via
     #   -r requirements/pip.txt
     #   boto3
@@ -88,7 +88,7 @@ cron-descriptor==1.4.5
     # via
     #   -r requirements/pip.txt
     #   django-celery-beat
-cryptography==50.0.2
+cryptography==51.0.1
     # via
     #   -r requirements/pip.txt
     #   fido2
@@ -105,7 +105,7 @@ dj-pagination==2.5.0
     # via -r requirements/pip.txt
 dj-stripe==2.9.0
     # via -r requirements/pip.txt
-django==5.2.19
+django==5.2.20
     # via
     #   -r requirements/pip.txt
     #   dj-stripe
@@ -127,7 +127,7 @@ django==5.2.19
     #   djangorestframework
     #   drf-extensions
     #   jsonfield
-django-allauth[mfa,saml,socialaccount]==65.23.0
+django-allauth[mfa,saml,socialaccount]==65.23.1
     # via -r requirements/pip.txt
 django-autoslug==1.9.9
     # via -r requirements/pip.txt
@@ -153,7 +153,7 @@ django-gravatar2==1.4.5
     # via -r requirements/pip.txt
 django-impersonate==1.9.5
     # via -r requirements/pip.txt
-django-ipware==8.0.0
+django-ipware==9.0.1
     # via
     #   -r requirements/pip.txt
     #   django-structlog
@@ -206,21 +206,21 @@ fido2==2.2.1
     # via
     #   -r requirements/pip.txt
     #   django-allauth
-filelock==4.3.2
+filelock==4.3.3
     # via
     #   -r requirements/pip.txt
     #   python-discovery
     #   virtualenv
 gunicorn==27.0.1
     # via -r requirements/pip.txt
-idna==3.20
+idna==3.21
     # via
     #   -r requirements/pip.txt
     #   anyio
     #   requests
 ipython==9.19.1
     # via -r requirements/deploy.in
-ipython-pygments-lexers==1.1.1
+ipython-pygments-lexers==1.2.0
     # via ipython
 isodate==0.7.2
     # via
@@ -253,7 +253,7 @@ markdown==3.11.4
     # via -r requirements/pip.txt
 matplotlib-inline==0.2.2
     # via ipython
-newrelic==14.3.0
+newrelic==14.4.0
     # via -r requirements/deploy.in
 oauthlib==4.0.1
     # via
@@ -308,7 +308,7 @@ pydantic-core==2.50.5
     # via
     #   -r requirements/pip.txt
     #   pydantic
-pygithub==2.10.0
+pygithub==2.11.0
     # via -r requirements/pip.txt
 pygments==2.21.0
     # via
@@ -336,11 +336,11 @@ python-dateutil==2.9.0.post0
     #   botocore
     #   celery
     #   elasticsearch
-python-discovery==1.9.8
+python-discovery==1.9.10
     # via
     #   -r requirements/pip.txt
     #   virtualenv
-python-ipware==4.1.1
+python-ipware==5.0.1
     # via
     #   -r requirements/pip.txt
     #   django-ipware
@@ -358,7 +358,7 @@ qrcode==8.2
     #   django-allauth
 redis==8.2.0
     # via -r requirements/pip.txt
-regex==2026.11.25
+regex==2026.12.2
     # via -r requirements/pip.txt
 requests==2.34.2
     # via
@@ -382,7 +382,7 @@ s3transfer==0.19.3
     #   boto3
 selectolax==1.0.2
     # via -r requirements/pip.txt
-sentry-sdk==2.77.0
+sentry-sdk==3.0.2
     # via structlog-sentry
 six==1.17.0
     # via
@@ -413,7 +413,7 @@ structlog==26.1.0
     #   -r requirements/pip.txt
     #   django-structlog
     #   structlog-sentry
-structlog-sentry==2.2.2
+structlog-sentry==2.3.0
     # via -r requirements/deploy.in
 toml==0.10.2
     # via
@@ -432,7 +432,6 @@ typing-extensions==4.16.0
     #   psycopg-pool
     #   pydantic
     #   pydantic-core
-    #   pygithub
     #   stripe
     #   typing-inspection
 typing-inspection==0.4.5
@@ -478,9 +477,9 @@ vine==5.1.0
     #   amqp
     #   celery
     #   kombu
-virtualenv==21.15.14
+virtualenv==21.16.0
     # via -r requirements/pip.txt
-wcwidth==0.9.5
+wcwidth==0.9.6
     # via
     #   -r requirements/pip.txt
     #   prompt-toolkit
