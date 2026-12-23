@@ -49,7 +49,7 @@ Configurable
    :ref:`configuration file <config-file/v2:search>`.
    You can also enable or disable the search modal,
    and toggle the subprojects filter shown inside it,
-   from your project's :guilabel:`Settings`, in the left bar, under :guilabel:`Search`.
+   from your project's :menuselection:`Settings --> Search`.
 
 Ready to use
    We override the default search engine of your Sphinx project with ours
@@ -90,15 +90,30 @@ Configuring search
 
 You can configure search options for your project from the :term:`dashboard`:
 
-#. Go to the :term:`dashboard`.
-#. Click on a project name.
-#. Go to :guilabel:`Settings`.
-#. In the left bar, go to :guilabel:`Search`.
-
+Go to your project's :menuselection:`Settings --> Search`.
 From there you can toggle :guilabel:`Enable search modal`,
 which controls whether the Read the Docs search modal is shown in your documentation,
 and :guilabel:`Show subprojects filter in search modal`,
 which controls whether readers can filter search results by :doc:`subproject </subprojects>`.
+
+Search indexing for inactive projects
+-------------------------------------
+
+To save resources, we turn off search indexing for projects that aren't active.
+A project is inactive when, for the past 90 days, it hasn't received any searches,
+hasn't been built, and its settings haven't changed.
+
+When this happens, your project's existing search index is removed,
+and you see a notification on your project's dashboard.
+Your documentation stays online, but server side search won't return results for it.
+
+To turn search indexing back on:
+
+#. Go to your project's :menuselection:`Settings`.
+#. Check :guilabel:`Enable search indexing`.
+#. Click :guilabel:`Save`.
+
+Your project is re-indexed automatically after you save.
 
 How main content is detected
 ----------------------------

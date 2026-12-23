@@ -112,6 +112,8 @@ class TestsFileTreeDiff(TestCase):
         assert diff.added == []
         assert diff.deleted == []
         assert diff.modified == []
+        assert diff.summary == ""
+        assert diff.single_status is None
         assert not diff.outdated
 
     @mock.patch.object(BuildMediaFileSystemStorageTest, "open")
@@ -135,7 +137,33 @@ class TestsFileTreeDiff(TestCase):
         assert [file.path for file in diff.added] == ["new-file.html"]
         assert [file.path for file in diff.deleted] == ["deleted.html"]
         assert [file.path for file in diff.modified] == ["tutorials/index.html"]
+        assert diff.summary == "1 added · 1 modified · 1 deleted"
+        assert diff.single_status is None
         assert not diff.outdated
+
+    @mock.patch.object(BuildMediaFileSystemStorageTest, "open")
+    def test_diff_summary_omits_empty_categories(self, storage_open):
+        files_a = {"index.html": "hash1", "new-file.html": "hash-new"}
+        files_b = {"index.html": "hash1"}
+        storage_open.side_effect = [
+            _mock_manifest(self.build_a.id, files_a)(),
+            _mock_manifest(self.build_b.id, files_b)(),
+        ]
+        diff = get_diff(self.version_a, self.version_b)
+        assert diff.summary == "1 added"
+        assert diff.single_status == "added"
+
+    @mock.patch.object(BuildMediaFileSystemStorageTest, "open")
+    def test_redirect_from_url_is_the_path_readers_request(self, storage_open):
+        """MkDocs and dirhtml write ``foo/index.html``; readers ask for ``/foo/``."""
+        files_a = {}
+        files_b = {"about.html": "h1", "index.html": "h2", "guides/index.html": "h3"}
+        storage_open.side_effect = [
+            _mock_manifest(self.build_a.id, files_a)(),
+            _mock_manifest(self.build_b.id, files_b)(),
+        ]
+        diff = get_diff(self.version_a, self.version_b)
+        assert [file.redirect_from_url for file in diff.deleted] == ["/about.html", "/", "/guides/"]
 
     @mock.patch.object(BuildMediaFileSystemStorageTest, "open")
     def test_diff_manifests_without_content_hashes(self, storage_open):
@@ -330,6 +358,35 @@ class TestsBaseManifestSnapshot(TestCase):
         """snapshot_base_manifest is a no-op if a snapshot already exists."""
         snapshot_base_manifest(self.pr_version, self.base_version)
         storage_open.assert_not_called()
+
+    @mock.patch.object(BuildMediaFileSystemStorageTest, "exists", return_value=True)
+    @mock.patch.object(BuildMediaFileSystemStorageTest, "open")
+    def test_snapshot_is_refreshed_when_the_pr_contains_the_base_manifest_commit(
+        self, storage_open, storage_exists
+    ):
+        self.base_build.commit = "base123"
+        self.base_build.save()
+        storage_open.side_effect = [
+            _mock_manifest(self.base_build.id, {"index.html": "fresh-hash"})(),
+            mock.MagicMock(),
+        ]
+        snapshot_base_manifest(self.pr_version, self.base_version, base_commit="base123")
+        # Two calls: read the live base manifest, then write the snapshot.
+        assert storage_open.call_count == 2
+
+    @mock.patch.object(BuildMediaFileSystemStorageTest, "exists", return_value=True)
+    @mock.patch.object(BuildMediaFileSystemStorageTest, "open")
+    def test_snapshot_is_kept_when_the_base_was_built_again(self, storage_open, storage_exists):
+        """The base manifest is newer than the commit the PR was checked against."""
+        self.base_build.commit = "newer456"
+        self.base_build.save()
+        storage_open.side_effect = [
+            _mock_manifest(self.base_build.id, {"index.html": "fresh-hash"})(),
+            mock.MagicMock(),
+        ]
+        snapshot_base_manifest(self.pr_version, self.base_version, base_commit="base123")
+        # Only the read of the live base manifest, no write.
+        assert storage_open.call_count == 1
 
 
 class TestsGetBaseVersion(TestCase):

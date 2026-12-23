@@ -53,7 +53,7 @@ redis
 celery
 django-celery-beat
 
-django-allauth[socialaccount,saml,mfa]==65.17.0
+django-allauth[socialaccount,saml,mfa]
 
 requests-oauthlib
 
@@ -68,8 +68,6 @@ pyquery
 
 # NOTE: this dep can be removed in python 3.7 in favor of ``date.fromisoformat``
 python-dateutil
-
-orjson
 
 # Utils
 django-gravatar2

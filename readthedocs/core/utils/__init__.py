@@ -2,9 +2,11 @@
 
 import datetime
 import re
+import uuid
 
 import structlog
 from django.conf import settings
+from django.core.cache import cache
 from django.core.mail import EmailMessage
 from django.core.mail import EmailMultiAlternatives
 from django.template.loader import render_to_string
@@ -131,7 +133,8 @@ def prepare_build(
         )
 
     # Reduce overhead when doing multiple push on the same version.
-    running_builds = version.builds.exclude(state__in=BUILD_FINAL_STATES).exclude(pk=build.pk)
+    # Only older builds, so builds triggered at the same time don't cancel each other.
+    running_builds = version.builds.exclude(state__in=BUILD_FINAL_STATES).filter(pk__lt=build.pk)
     if running_builds.count() > 0:
         log.warning(
             "Canceling running builds automatically due a new one arrived.",
@@ -141,7 +144,7 @@ def prepare_build(
     # If there are builds triggered/running for this particular project and version,
     # we cancel all of them and trigger a new one for the latest commit received.
     for running_build in running_builds:
-        cancel_build(running_build)
+        cancel_build(running_build, message_id=BuildCancelled.CANCELLED_BY_NEWER_BUILD)
 
     # Start the build in X minutes and mark it as limited.
     # The build-isolated path enforces concurrency on the web side instead
@@ -210,12 +213,13 @@ def trigger_build(project, version=None, commit=None, from_webhook=False):
     task to be executed by a worker.
 
     When the project has ``Feature.USE_BUILD_ISOLATED`` enabled,
-    the build is sent directly to the ``build:isolated`` Celery queue
+    the build is sent directly to a ``build:isolated*`` Celery queue
     (via :func:`submit_to_build_isolated` below). A worker on a
-    dedicated EC2 instance picks it up, fetches build/project data from
-    the API, sparse-clones ``.readthedocs.yaml`` for ``build.os``, and
-    runs the build inside a ``readthedocs/build:<os>`` container. See
-    ``readthedocs-builder/docs/architecture.md`` for the broader design.
+    dedicated EC2 instance picks it up and fetches build/project data from
+    the API. Like the legacy builder, it runs the build code on the host and
+    ``docker exec``s each command into a build container: one to clone the
+    repository, then a ``readthedocs/build:<build.os>`` one to build the docs.
+    See the ``readthedocs-builder`` repository for the broader design.
 
     :param project: project's documentation to be built
     :param version: version of the project to be built. Default: ``latest``
@@ -279,7 +283,7 @@ def build_isolated_environment():
     }
     if settings.RTD_DOCKER_COMPOSE:
         # Local dev: rustfs endpoint for storage boto3 calls, and an
-        # API-via-nginx override so the build container can reach us on the
+        # API-via-nginx override so the worker can reach us on the
         # compose network. The build user defaults to ``docs`` (like
         # production) — the isolated builder has no bind-mounted docroot, so
         # there's no host-uid mismatch to work around.
@@ -292,14 +296,57 @@ def build_isolated_environment():
     return environment
 
 
+def sync_running_cache_key(project):
+    """Set while a sync dispatched to the builders is running."""
+    return f"sync-versions-isolated:{project.pk}:running"
+
+
+def webhook_skipped_cache_key(project):
+    """Set when a webhook didn't dispatch a sync because one was running."""
+    return f"sync-versions-isolated:{project.pk}:webhook-skipped"
+
+
+def trigger_sync_versions_isolated(project):
+    """
+    Dispatch the version sync to the build-isolated fleet.
+
+    Only one sync per project runs at a time. A webhook that arrives while
+    one is running is noted as skipped.
+
+    The sync stops counting as running in ``sync_versions_task``,
+    which the builder calls once it has collected the branch and tag names.
+    That task also dispatches the follow-up sync if a webhook was skipped.
+    """
+    # Avoid circular import
+    from readthedocs.api.v2.models import BuildAPIKey
+
+    sync_already_running = not cache.add(sync_running_cache_key(project), True, 60)
+    if sync_already_running:
+        cache.set(webhook_skipped_cache_key(project), True, 60 * 10)
+        log.info("Sync already running, skipping. It will sync again when it is done.")
+        return
+
+    _, build_api_key = BuildAPIKey.objects.create_key(project=project)
+    app.send_task(
+        settings.RTD_SYNC_REPOSITORY_ISOLATED_TASK_NAME,
+        kwargs={
+            "project_pk": project.pk,
+            "build_api_key": build_api_key,
+            "environment": build_isolated_environment(),
+        },
+        queue=settings.RTD_BUILD_ISOLATED_QUEUE,
+    )
+
+
 def submit_to_build_isolated(*, project, build):
     """
-    Dispatch a build directly to the ``build:isolated`` Celery queue.
+    Dispatch a build directly to its ``build:isolated*`` Celery queue.
 
     Called from :func:`trigger_build` when the project has
     ``USE_BUILD_ISOLATED`` set. The dispatched task runs on the
-    build-isolated EC2 fleet (worker code lives in the
-    ``readthedocs-builder`` repository under ``worker/``).
+    build-isolated EC2 fleet for the project's ``build_queue``
+    (``build:large`` -> ``build:isolated-large``). Worker code lives in the
+    ``readthedocs-builder`` repository under ``worker/``.
 
     What this function does *not* do — deliberately — is any Git
     operation, YAML parsing, or resource resolution against
@@ -309,6 +356,7 @@ def submit_to_build_isolated(*, project, build):
     """
     # Avoid circular import
     from readthedocs.api.v2.models import BuildAPIKey
+    from readthedocs.builds.ec2 import get_build_isolated_queue
     from readthedocs.projects.models import Feature
 
     # TODO: create a build API key that's scoped to the build itself,
@@ -322,7 +370,19 @@ def submit_to_build_isolated(*, project, build):
     # stays alive for inspection. Ignored in dev (no instance to keep).
     no_self_terminate = project.has_feature(Feature.KEEP_BUILD_ISOLATED_INSTANCE)
 
-    log.info("Dispatching build to build-isolated queue.")
+    queue = get_build_isolated_queue(project.build_queue)
+
+    # Save the worker task id so ``cancel_build`` can revoke it, and record the
+    # dispatch time so the reaper can spot builds no builder ever picked up.
+    #
+    # Saved before the task is sent: a builder picks the task up within
+    # milliseconds, and admission dispatches again any build it still finds
+    # without a task id.
+    build.task_id = str(uuid.uuid4())
+    build.dispatched_date = timezone.now()
+    build.save(update_fields=["task_id", "dispatched_date"])
+
+    log.info("Dispatching build to build-isolated queue.", queue=queue)
     result = app.send_task(
         settings.RTD_BUILD_ISOLATED_TASK_NAME,
         kwargs={
@@ -331,14 +391,9 @@ def submit_to_build_isolated(*, project, build):
             "environment": environment,
             "no_self_terminate": no_self_terminate,
         },
-        queue=settings.RTD_BUILD_ISOLATED_QUEUE,
+        queue=queue,
+        task_id=build.task_id,
     )
-
-    # Save the worker task id so ``cancel_build`` can revoke it, and record the
-    # dispatch time so the reaper can spot builds no builder ever picked up.
-    build.task_id = result.id
-    build.dispatched_date = timezone.now()
-    build.save()
 
     return result, build
 
@@ -426,7 +481,7 @@ def admit_project_builds(project):
                     )
 
 
-def cancel_build(build):
+def cancel_build(build, message_id=BuildCancelled.CANCELLED_BY_USER):
     """
     Cancel a triggered/running build.
 
@@ -453,7 +508,7 @@ def cancel_build(build):
 
         # Add a notification for this build
         Notification.objects.add(
-            message_id=BuildCancelled.CANCELLED_BY_USER,
+            message_id=message_id,
             attached_to=build,
             dismissable=False,
         )

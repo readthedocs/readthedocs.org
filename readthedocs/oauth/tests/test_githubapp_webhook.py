@@ -26,13 +26,18 @@ from readthedocs.builds.constants import (
     LATEST,
     TAG,
 )
+from readthedocs.builds.models import Build
 from readthedocs.builds.models import Version
+from readthedocs.integrations.models import Integration
 from readthedocs.oauth.models import (
     GitHubAccountType,
     GitHubAppInstallation,
     RemoteOrganization,
     RemoteRepository,
 )
+from readthedocs.notifications.models import Notification
+from readthedocs.oauth.constants import GITHUB_APP
+from readthedocs.oauth.notifications import MESSAGE_OAUTH_GITHUB_APP_REPOSITORY_ACCESS_LOST
 from readthedocs.oauth.services import GitHubAppService
 from readthedocs.projects.models import Project
 
@@ -90,6 +95,13 @@ class TestGitHubAppWebhook(TestCase):
         return self.client.post(
             self.url, data=payload, content_type="application/json", headers=headers
         )
+
+    @mock.patch("readthedocs.oauth.views.handle_github_app_webhook")
+    def test_unsupported_event(self, handle_github_app_webhook):
+        r = self.post_webhook("check_suite", {"action": "completed"})
+        assert r.status_code == 200
+        assert r.json() == {"detail": "Unsupported event: check_suite"}
+        handle_github_app_webhook.delay.assert_not_called()
 
     @mock.patch.object(GitHubAppService, "sync")
     def test_installation_created(self, sync):
@@ -314,7 +326,8 @@ class TestGitHubAppWebhook(TestCase):
         assert r.status_code == 200
         update_or_create_repositories.assert_called_once_with([1234, 5678])
 
-    def test_installation_repositories_removed(self):
+    @mock.patch("readthedocs.notifications.email.send_email")
+    def test_installation_repositories_removed(self, send_email):
         assert self.installation.repositories.count() == 1
         payload = {
             "action": "removed",
@@ -342,6 +355,25 @@ class TestGitHubAppWebhook(TestCase):
         r = self.post_webhook("installation_repositories", payload)
         assert r.status_code == 200
         assert self.installation.repositories.count() == 0
+
+        # The project lost its repository, and its users are told about it.
+        self.project.refresh_from_db()
+        assert not self.project.remote_repository
+        notification = Notification.objects.for_user(self.user, resource=self.project).get()
+        assert notification.message_id == MESSAGE_OAUTH_GITHUB_APP_REPOSITORY_ACCESS_LOST
+        body = notification.get_message().get_rendered_body()
+        assert "no longer has access" in body
+        assert f"https://github.com/apps/{settings.GITHUB_APP_NAME}/installations/new" in body
+        send_email.assert_called_once()
+
+        # Connecting a repository again cancels the notification.
+        self.project.remote_repository = get(
+            RemoteRepository,
+            vcs_provider=GITHUB_APP,
+            github_app_installation=self.installation,
+        )
+        self.project.save()
+        assert not Notification.objects.for_user(self.user, resource=self.project).exists()
 
     @mock.patch.object(GitHubAppService, "sync")
     def test_installation_target(self, sync):
@@ -449,7 +481,9 @@ class TestGitHubAppWebhook(TestCase):
             kwargs={"build_api_key": mock.ANY},
         )
 
-    @mock.patch("readthedocs.core.views.hooks.trigger_build")
+    @mock.patch(
+        "readthedocs.core.views.hooks.trigger_build", return_value=(None, mock.sentinel.build)
+    )
     def test_push_branch(self, trigger_build):
         payload = {
             "installation": {
@@ -475,7 +509,88 @@ class TestGitHubAppWebhook(TestCase):
             any_order=True,
         )
 
+        integration = self.project.integrations.get(integration_type=Integration.GITHUBAPP)
+        exchange = integration.exchanges.get()
+        assert exchange.request_headers["X-GitHub-Event"] == "push"
+        version_slugs = ", ".join(sorted([self.version_main.slug, self.version_latest.slug]))
+        assert exchange.response_detail == f"Build triggered for {version_slugs} after push to main."
+
+    @mock.patch("readthedocs.core.views.hooks.trigger_build", return_value=(None, None))
+    def test_push_branch_build_skipped(self, trigger_build):
+        payload = {
+            "installation": {
+                "id": self.installation.installation_id,
+                "target_id": self.installation.target_id,
+                "target_type": self.installation.target_type,
+            },
+            "created": False,
+            "deleted": False,
+            "ref": "refs/heads/main",
+            "repository": {
+                "id": self.remote_repository.remote_id,
+                "full_name": self.remote_repository.full_name,
+            },
+        }
+        r = self.post_webhook("push", payload)
+        assert r.status_code == 200
+
+        integration = self.project.integrations.get(integration_type=Integration.GITHUBAPP)
+        version_slugs = ", ".join(sorted([self.version_main.slug, self.version_latest.slug]))
+        assert (
+            integration.exchanges.get().response_detail
+            == f"Build skipped for {version_slugs} after push to main."
+        )
+
     @mock.patch("readthedocs.core.views.hooks.trigger_build")
+    def test_push_inactive_branch_is_not_recorded(self, trigger_build):
+        self.project.versions.update(active=False)
+        payload = {
+            "installation": {
+                "id": self.installation.installation_id,
+                "target_id": self.installation.target_id,
+                "target_type": self.installation.target_type,
+            },
+            "created": False,
+            "deleted": False,
+            "ref": "refs/heads/main",
+            "repository": {
+                "id": self.remote_repository.remote_id,
+                "full_name": self.remote_repository.full_name,
+            },
+        }
+        r = self.post_webhook("push", payload)
+        assert r.status_code == 200
+
+        trigger_build.assert_not_called()
+        integration = self.project.integrations.get(integration_type=Integration.GITHUBAPP)
+        assert not integration.exchanges.exists()
+
+    @mock.patch("readthedocs.core.views.hooks.trigger_build", side_effect=Exception)
+    def test_push_branch_failed(self, trigger_build):
+        payload = {
+            "installation": {
+                "id": self.installation.installation_id,
+                "target_id": self.installation.target_id,
+                "target_type": self.installation.target_type,
+            },
+            "created": False,
+            "deleted": False,
+            "ref": "refs/heads/main",
+            "repository": {
+                "id": self.remote_repository.remote_id,
+                "full_name": self.remote_repository.full_name,
+            },
+        }
+        self.post_webhook("push", payload)
+
+        integration = self.project.integrations.get(integration_type=Integration.GITHUBAPP)
+        exchange = integration.exchanges.get()
+        assert exchange.status_code == 500
+        assert exchange.response_detail == "Failed to handle push to main."
+
+    @mock.patch(
+        "readthedocs.core.views.hooks.trigger_build", return_value=(None, mock.sentinel.build)
+    )
     def test_push_tag(self, trigger_build):
         payload = {
             "installation": {
@@ -503,6 +618,8 @@ class TestGitHubAppWebhook(TestCase):
     def test_pull_request_opened(self, trigger_build):
         self.project.external_builds_enabled = True
         self.project.save()
+        build = get(Build, project=self.project)
+        trigger_build.return_value = (None, build)
         payload = {
             "installation": {
                 "id": self.installation.installation_id,
@@ -538,6 +655,12 @@ class TestGitHubAppWebhook(TestCase):
             from_webhook=True,
         )
 
+        integration = self.project.integrations.get(integration_type=Integration.GITHUBAPP)
+        exchange = integration.exchanges.get()
+        assert exchange.request_headers["X-GitHub-Event"] == "pull_request"
+        assert json.loads(exchange.request_body) == payload
+        assert exchange.response_detail == f"Build {build.pk} triggered for pull request #1."
+
     @mock.patch("readthedocs.oauth.tasks.trigger_build")
     def test_pull_request_opened_pr_previews_disabled(self, trigger_build):
         self.project.external_builds_enabled = False
@@ -568,6 +691,12 @@ class TestGitHubAppWebhook(TestCase):
         assert r.status_code == 200
         assert not self.project.versions.filter(verbose_name="1", type=EXTERNAL).exists()
         trigger_build.assert_not_called()
+
+        integration = self.project.integrations.get(integration_type=Integration.GITHUBAPP)
+        exchange = integration.exchanges.get()
+        assert (
+            exchange.response_detail == "Build skipped for pull request #1, pull request previews are disabled."
+        )
 
     @mock.patch("readthedocs.oauth.tasks.trigger_build")
     def test_pull_request_opened_direct_upload_project(self, trigger_build):
@@ -978,12 +1107,13 @@ class TestGitHubAppWebhook(TestCase):
 
     def test_organization_deleted(self):
         organization_id = 1234
-        get(
+        self.remote_repository.organization = get(
             RemoteOrganization,
             remote_id=str(organization_id),
             name="org",
             vcs_provider=GitHubAppProvider.id,
         )
+        self.remote_repository.save()
         payload = {
             "installation": {
                 "id": self.installation.installation_id,
@@ -1001,6 +1131,11 @@ class TestGitHubAppWebhook(TestCase):
         assert not RemoteOrganization.objects.filter(
             remote_id=str(organization_id)
         ).exists()
+
+        # The organization's repositories are deleted, and their projects notified.
+        assert not self.installation.repositories.exists()
+        notification = Notification.objects.for_user(self.user, resource=self.project).get()
+        assert notification.message_id == MESSAGE_OAUTH_GITHUB_APP_REPOSITORY_ACCESS_LOST
 
     def test_organization_member_invited(self):
         payload = {
@@ -1307,7 +1442,9 @@ class TestGitHubAppWebhookWithAutomationRules(TestCase):
         # Should NOT trigger because branch 'main' doesn't match '^release-.*$'
         trigger_build.assert_not_called()
 
-    @mock.patch("readthedocs.core.views.hooks.trigger_build")
+    @mock.patch(
+        "readthedocs.core.views.hooks.trigger_build", return_value=(None, mock.sentinel.build)
+    )
     def test_push_branch_without_webhook_rules(self, trigger_build):
         """Test that push triggers build normally when no AutomationRules exist."""
         # No automation rules - should trigger build as usual
@@ -1714,7 +1851,9 @@ class TestGitHubAppWebhookWithAutomationRules(TestCase):
             from_webhook=True,
         )
 
-    @mock.patch("readthedocs.core.views.hooks.trigger_build")
+    @mock.patch(
+        "readthedocs.core.views.hooks.trigger_build", return_value=(None, mock.sentinel.build)
+    )
     def test_push_branch_with_pr_only_webhook_rule(self, trigger_build):
         """Test that a rule for PRs (EXTERNAL) doesn't skip push builds for branches."""
         # Create a webhook automation rule that only matches PRs (EXTERNAL),

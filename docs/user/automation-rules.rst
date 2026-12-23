@@ -97,6 +97,7 @@ Changed files
   - ``[seq]`` matches any character in ``seq``.
 
   Example patterns:
+
   - ``docs/*`` matches any file under the ``docs/`` directory.
   - ``*.md`` matches any Markdown file.
   - ``.readthedocs.yaml`` matches the configuration file in the root of the repository.

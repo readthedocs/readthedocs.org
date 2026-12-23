@@ -205,10 +205,16 @@ def _manifest_side_effects(
     # that snapshotted base-version state instead of the base version's
     # current state. This prevents false file changes when the base branch
     # moves forward (the "stale branch" problem).
+    # The snapshot is refreshed once the PR has merged in the base branch,
+    # so the base's own changes don't show up as made by the PR.
     if version.is_external:
         base_version = get_base_version(version.project)
         if base_version:
-            snapshot_base_manifest(version, base_version)
+            snapshot_base_manifest(
+                version,
+                base_version,
+                base_commit=build.base_commit,
+            )
 
     if (
         post_build_overview_enabled

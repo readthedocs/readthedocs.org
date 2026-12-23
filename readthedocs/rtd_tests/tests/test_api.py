@@ -1,11 +1,14 @@
 import datetime
+import io
 import json
 from unittest import mock
 
 import dateutil
 from allauth.socialaccount.models import SocialAccount
 from django.contrib.auth.models import User
+from django.db import connection
 from django.test import TestCase, override_settings
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 from django_dynamic_fixture import get
@@ -14,7 +17,7 @@ from rest_framework.test import APIClient
 
 from readthedocs.allauth.providers.githubapp.provider import GitHubAppProvider
 from readthedocs.api.v2.models import BuildAPIKey
-from readthedocs.api.v2.utils import normalize_build_command
+from readthedocs.builds.utils import normalize_build_command
 from readthedocs.api.v2.views.integrations import (
     BITBUCKET_EVENT_HEADER,
     BITBUCKET_SIGNATURE_HEADER,
@@ -71,6 +74,7 @@ from readthedocs.oauth.models import (
 from readthedocs.oauth.services import GitHubAppService
 from readthedocs.projects.constants import PUBLIC
 from readthedocs.projects.models import (
+    AddonsConfig,
     APIProject,
     Domain,
     EnvironmentVariable,
@@ -124,6 +128,23 @@ class APIBuildTests(TestCase):
         self.assertEqual(r.status_code, 204)
         self.assertIsNotNone(build.healthcheck)
 
+        # A change made to the build while the healthcheck is handled is kept.
+        now = timezone.now()
+
+        def builder_updates_the_state():
+            Build.objects.filter(pk=build.pk).update(state=BUILD_STATE_BUILDING)
+            return now
+
+        with mock.patch(
+            "readthedocs.api.v2.views.model_views.timezone.now",
+            side_effect=builder_updates_the_state,
+        ):
+            r = client.post(reverse("build-healthcheck", args=(build.pk,), query={"builder": "build-a1b2c3"}))
+        build.refresh_from_db()
+
+        self.assertEqual(r.status_code, 204)
+        self.assertEqual(build.state, BUILD_STATE_BUILDING)
+
         # Build invalid builder
         build.healthcheck = None
         build.save()
@@ -157,6 +178,7 @@ class APIBuildTests(TestCase):
             success=False,
             builder="Builder",
             cold_storage=True,
+            base_commit="base123",
         )
         command = get(
             BuildCommandResult,
@@ -187,6 +209,7 @@ class APIBuildTests(TestCase):
         self.assertTrue(build.success)
         self.assertEqual(build.builder, "")
         self.assertFalse(build.cold_storage)
+        assert build.base_commit is None
         self.assertEqual(build.commands.count(), 0)
         self.assertEqual(build.notifications.count(), 0)
 
@@ -878,6 +901,74 @@ class APIBuildTests(TestCase):
         assert r.status_code == 200
         assert r.data["version"] is None
         assert r.data["commands"][0]["command"] == command
+
+    @override_settings(RTD_SAVE_BUILD_COMMANDS_TO_STORAGE=True)
+    @mock.patch("readthedocs.builds.utils.build_commands_storage")
+    def test_build_detail_reads_commands_from_storage(self, build_commands_storage):
+        build = get(
+            Build,
+            project=self.project,
+            version=self.version,
+            state=BUILD_STATE_FINISHED,
+            cold_storage=True,
+        )
+        storage_commands = [
+            {
+                "id": 10,
+                "build": build.pk,
+                "command": "storage command",
+                "description": "Build docs",
+                "output": "Storage output",
+                "exit_code": 0,
+                "start_time": None,
+                "end_time": None,
+                "run_time": 0,
+            },
+        ]
+        build_commands_storage.exists.return_value = True
+        build_commands_storage.open.return_value = io.StringIO(json.dumps(storage_commands))
+        client = APIClient()
+        client.force_authenticate(user=self.user)
+        r = client.get(reverse("build-detail", args=(build.pk,)))
+        assert r.status_code == 200
+        assert r.data["commands"][0]["command"] == "storage command"
+        assert r.data["commands"][0]["output"] == "Storage output"
+        build_commands_storage.exists.assert_called_once_with(build.storage_path)
+
+    def test_build_list_does_not_load_commands(self):
+        build = get(
+            Build,
+            project=self.project,
+            version=self.version,
+            state=BUILD_STATE_FINISHED,
+        )
+        get(BuildCommandResult, build=build, output="Running...")
+        client = APIClient()
+        client.force_authenticate(user=self.user)
+        with CaptureQueriesContext(connection) as queries:
+            r = client.get(
+                reverse("build-list"),
+                {"project__slug": self.project.slug},
+            )
+        assert r.status_code == 200
+        assert len(r.data["results"]) == 1
+        assert r.data["results"][0]["id"] == build.pk
+        assert "commands" not in r.data["results"][0]
+        commands_table = BuildCommandResult._meta.db_table
+        assert not [query for query in queries if commands_table in query["sql"]]
+
+        r = client.get(reverse("build-detail", args=(build.pk,)))
+        assert r.data["commands"][0]["output"] == "Running..."
+
+    @override_settings(ALLOW_PRIVATE_REPOS=True)
+    def test_build_list_needs_a_filter_with_private_repos(self):
+        client = APIClient()
+        client.force_authenticate(user=self.user)
+        r = client.get(reverse("build-list"))
+        assert r.status_code == 410
+
+        r = client.get(reverse("build-list"), {"project__slug": self.project.slug})
+        assert r.status_code == 200
 
 
 class APITests(TestCase):
@@ -2009,7 +2100,7 @@ class APIImportTests(TestCase):
         self.assertEqual(len(repos), 0)
 
 
-@mock.patch("readthedocs.core.views.hooks.trigger_build")
+@mock.patch("readthedocs.core.views.hooks.trigger_build", return_value=(None, mock.sentinel.build))
 class IntegrationsTests(TestCase):
 
     """Integration for webhooks, etc."""
@@ -2539,6 +2630,24 @@ class IntegrationsTests(TestCase):
         )
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(resp.data["detail"], "Unhandled webhook event")
+
+    def test_github_ignored_event_does_no_work(self, trigger_build):
+        client = APIClient()
+        payload = {"action": "completed", "repository": {"default_branch": "main"}}
+        headers = {
+            GITHUB_EVENT_HEADER: "check_run",
+            GITHUB_SIGNATURE_HEADER: get_signature(self.github_integration, payload),
+        }
+        with self.assertNumQueries(0):
+            resp = client.post(
+                "/api/v2/webhook/github/{}/".format(self.project.slug),
+                payload,
+                format="json",
+                headers=headers,
+            )
+        assert resp.status_code == 200
+        assert resp.data["detail"] == "Unhandled webhook event"
+        assert not self.github_integration.exchanges.exists()
 
     def test_github_pull_request_opened_event_invalid_payload(self, trigger_build):
         client = APIClient()
@@ -3131,10 +3240,11 @@ class IntegrationsTests(TestCase):
             identifier=prev_identifier,
         )
 
-        # Update the payload for merge request `update` webhook event
+        # Update the payload for merge request `update` webhook event with code changes
         payload = self.gitlab_merge_request_payload
         payload["object_attributes"]["action"] = GITLAB_MERGE_REQUEST_UPDATE
         payload["object_attributes"]["iid"] = merge_request_number
+        payload["object_attributes"]["oldrev"] = prev_identifier
 
         resp = client.post(
             reverse("api_webhook_gitlab", kwargs={"project_slug": self.project.slug}),
@@ -3158,6 +3268,49 @@ class IntegrationsTests(TestCase):
         )
         # `update` webhook event updated the identifier (commit hash)
         self.assertNotEqual(prev_identifier, external_version.identifier)
+
+    @mock.patch("readthedocs.api.v2.views.integrations.trigger_build")
+    def test_gitlab_merge_request_update_event_no_code_changes(
+        self, trigger_build, core_trigger_build
+    ):
+        client = APIClient()
+
+        merge_request_number = "6"
+        prev_identifier = "95790bf891e76fee5e1747ab589903a6a1f80f23"
+        # create an existing external version for merge request
+        get(
+            Version,
+            project=self.project,
+            type=EXTERNAL,
+            built=True,
+            active=True,
+            verbose_name=merge_request_number,
+            identifier=prev_identifier,
+        )
+
+        # Update the payload for merge request `update` webhook event without `oldrev`
+        # (e.g. title or description edited without pushing new commits)
+        payload = self.gitlab_merge_request_payload
+        payload["object_attributes"]["action"] = GITLAB_MERGE_REQUEST_UPDATE
+        payload["object_attributes"]["iid"] = merge_request_number
+
+        resp = client.post(
+            reverse("api_webhook_gitlab", kwargs={"project_slug": self.project.slug}),
+            payload,
+            format="json",
+            headers={
+                GITLAB_TOKEN_HEADER: self.gitlab_integration.secret,
+            },
+        )
+        external_version = self.project.versions(manager=EXTERNAL).get(
+            verbose_name=merge_request_number
+        )
+
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        self.assertEqual(resp.data["detail"], "Unhandled webhook event")
+        trigger_build.assert_not_called()
+        core_trigger_build.assert_not_called()
+        self.assertEqual(prev_identifier, external_version.identifier)
 
     @mock.patch("readthedocs.core.utils.trigger_build")
     def test_gitlab_merge_request_close_event(self, trigger_build, core_trigger_build):
@@ -3469,6 +3622,18 @@ class IntegrationsTests(TestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertFalse(resp.data["build_triggered"])
 
+    @override_settings(DATA_UPLOAD_MAX_MEMORY_SIZE=10)
+    def test_webhook_payload_too_large(self, trigger_build):
+        client = APIClient()
+        resp = client.post(
+            f"/api/v2/webhook/{self.project.slug}/{self.github_integration.pk}/",
+            self.github_payload,
+            format="json",
+        )
+        assert resp.status_code == 413
+        assert resp.data["detail"] == "Payload too large."
+        trigger_build.assert_not_called()
+
     def test_generic_api_respects_basic_auth(self, trigger_build):
         client = APIClient()
         user = get(User)
@@ -3740,12 +3905,32 @@ class APIVersionTests(TestCase):
             "has_pdf": False,
             "documentation_type": "sphinx",
             "machine": False,
+            "base_commit": None,
         }
 
         self.assertDictEqual(
             resp.data,
             version_data,
         )
+
+    def test_get_version_base_commit(self):
+        pip = Project.objects.get(slug="pip")
+        # Fixture projects skip ``Project.save``, which creates the addons config.
+        AddonsConfig.objects.get_or_create(project=pip)
+        latest = get(Version, project=pip, slug=LATEST, type=BRANCH, active=True, built=True)
+        get(Build, project=pip, version=latest, state=BUILD_STATE_FINISHED, success=True, commit="old")
+        get(Build, project=pip, version=latest, state=BUILD_STATE_FINISHED, success=True, commit="new")
+        get(Build, project=pip, version=latest, state=BUILD_STATE_FINISHED, success=False, commit="bad")
+        external_version = get(Version, project=pip, slug="42", type=EXTERNAL, active=True)
+        _, build_api_key = BuildAPIKey.objects.create_key(pip)
+
+        for version, base_commit in [(external_version, "new"), (latest, None)]:
+            resp = self.client.get(
+                reverse("version-detail", kwargs={"pk": version.pk}),
+                headers={"authorization": f"Token {build_api_key}"},
+            )
+            assert resp.status_code == 200
+            assert resp.data["base_commit"] == base_commit
 
     def test_get_active_versions(self):
         """Test the full response of

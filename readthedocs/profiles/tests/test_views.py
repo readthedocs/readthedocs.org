@@ -78,6 +78,7 @@ class TestMigrateToGitHubAppView(TestCase):
         )
         self.project_with_remote_repository = get(
             Project,
+            slug="project-a",
             users=[self.user],
             remote_repository=self.remote_repository_a,
         )
@@ -100,6 +101,7 @@ class TestMigrateToGitHubAppView(TestCase):
         )
         self.project_with_remote_repository_no_admin = get(
             Project,
+            slug="project-b",
             users=[self.user],
             remote_repository=self.remote_repository_b,
         )
@@ -122,6 +124,7 @@ class TestMigrateToGitHubAppView(TestCase):
         )
         self.project_with_remote_repository_no_member = get(
             Project,
+            slug="project-c",
             users=[self.user],
             remote_repository=self.remote_repository_c,
         )
@@ -156,6 +159,7 @@ class TestMigrateToGitHubAppView(TestCase):
         )
         self.project_with_remote_organization = get(
             Project,
+            slug="project-d",
             users=[self.user],
             remote_repository=self.remote_repository_d,
         )
@@ -169,11 +173,13 @@ class TestMigrateToGitHubAppView(TestCase):
         # Project without a remote repository.
         self.project_without_remote_repository = get(
             Project,
+            slug="project-e",
             users=[self.user],
             repo="https://github.com/user/repo-e",
         )
         self.project_without_remote_repository_bitbucket = get(
             Project,
+            slug="project-f",
             users=[self.user],
             repo="https://bitbucket.org/user/repo-f",
         )
@@ -230,19 +236,39 @@ class TestMigrateToGitHubAppView(TestCase):
             )
         return new_remote_repository
 
+    def _legacy_projects(self):
+        return Project.objects.filter(users=self.user, remote_repository__vcs_provider=GITHUB)
+
     def test_user_without_github_account(self):
         self.user.socialaccount_set.all().delete()
+        self._legacy_projects().update(remote_repository=None)
         response = self.client.get(self.url)
         assert response.status_code == 302
         response = self.client.get(reverse("projects_dashboard"))
         content = response.content.decode()
-        print(content)
         assert (
             "You don\\u0026#x27\\u003Bt have any GitHub account connected." in content
         )
 
+    def test_user_without_github_account_with_legacy_projects(self):
+        self.user.socialaccount_set.all().delete()
+        connect_url = reverse("migrate_to_github_app", query={"step": "connect"})
+
+        response = self.client.get(self.url)
+        assert response.status_code == 302
+        assert response["Location"] == connect_url
+
+        response = self.client.get(self.url, data={"step": "install"})
+        assert response.status_code == 302
+        assert response["Location"] == connect_url
+
+        response = self.client.get(connect_url)
+        assert response.status_code == 200
+        assert response.context["step_connect_completed"] is False
+
     def test_user_without_github_account_but_with_github_app_account(self):
         self.user.socialaccount_set.exclude(provider=GitHubAppProvider.id).delete()
+        self._legacy_projects().update(remote_repository=None)
         response = self.client.get(self.url)
         assert response.status_code == 302
         response = self.client.get(reverse("projects_dashboard"))
@@ -250,6 +276,36 @@ class TestMigrateToGitHubAppView(TestCase):
             "You have already migrated your account to the new GitHub App"
             in response.content.decode()
         )
+
+    def test_github_app_account_with_legacy_projects_goes_to_install(self):
+        self.user.socialaccount_set.exclude(provider=GitHubAppProvider.id).delete()
+        response = self.client.get(self.url)
+        assert response.status_code == 302
+        assert response["Location"] == reverse("migrate_to_github_app", query={"step": "install"})
+
+        response = self.client.get(self.url, data={"step": "install"})
+        assert response.status_code == 200
+        assert response.context["step_connect_completed"] is True
+
+    def test_github_app_account_with_legacy_projects_installed_goes_to_migrate(self):
+        for project in self._legacy_projects():
+            self._create_github_app_remote_repository(project.remote_repository)
+        self.user.socialaccount_set.exclude(provider=GitHubAppProvider.id).delete()
+        response = self.client.get(self.url)
+        assert response.status_code == 302
+        assert response["Location"] == reverse("migrate_to_github_app", query={"step": "migrate"})
+
+    def test_old_and_github_app_accounts_go_to_install(self):
+        response = self.client.get(self.url)
+        assert response.status_code == 302
+        assert response["Location"] == reverse("migrate_to_github_app", query={"step": "install"})
+
+    def test_old_and_github_app_accounts_installed_go_to_migrate(self):
+        for project in self._legacy_projects():
+            self._create_github_app_remote_repository(project.remote_repository)
+        response = self.client.get(self.url)
+        assert response.status_code == 302
+        assert response["Location"] == reverse("migrate_to_github_app", query={"step": "migrate"})
 
     @requests_mock.Mocker(kw="request")
     def test_migration_page_initial_state(self, request):
@@ -344,7 +400,7 @@ class TestMigrateToGitHubAppView(TestCase):
     @requests_mock.Mocker(kw="request")
     def test_migration_page_step_connect_done(self, request):
         request.get("https://api.github.com/user", status_code=200)
-        response = self.client.get(self.url)
+        response = self.client.get(self.url, data={"step": "overview"})
         assert response.status_code == 200
         context = response.context
 
@@ -437,7 +493,7 @@ class TestMigrateToGitHubAppView(TestCase):
         self._create_github_app_remote_repository(self.remote_repository_b)
         self._create_github_app_remote_repository(self.remote_repository_d)
 
-        response = self.client.get(self.url)
+        response = self.client.get(self.url, data={"step": "overview"})
         assert response.status_code == 200
         context = response.context
 
@@ -541,7 +597,7 @@ class TestMigrateToGitHubAppView(TestCase):
             self.url, data={"project": self.project_with_remote_repository.slug}
         )
         assert response.status_code == 302
-        response = self.client.get(self.url)
+        response = self.client.get(self.url, data={"step": "overview"})
         assert response.status_code == 200
         context = response.context
 
@@ -639,7 +695,7 @@ class TestMigrateToGitHubAppView(TestCase):
 
         response = self.client.post(self.url)
         assert response.status_code == 302
-        response = self.client.get(self.url)
+        response = self.client.get(self.url, data={"step": "overview"})
         context = response.context
 
         assert context["step"] == "overview"
@@ -732,7 +788,7 @@ class TestMigrateToGitHubAppView(TestCase):
             self.url, data={"project": self.project_with_remote_repository.slug}
         )
         assert response.status_code == 302
-        response = self.client.get(self.url)
+        response = self.client.get(self.url, data={"step": "overview"})
         context = response.context
 
         assert context["step"] == "overview"
@@ -824,7 +880,7 @@ class TestMigrateToGitHubAppView(TestCase):
     @requests_mock.Mocker(kw="request")
     def test_migration_page_step_revoke_done(self, request):
         request.get("https://api.github.com/user", status_code=401)
-        response = self.client.get(self.url)
+        response = self.client.get(self.url, data={"step": "overview"})
         assert response.status_code == 200
         context = response.context
 
