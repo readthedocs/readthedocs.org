@@ -398,8 +398,12 @@ To set it up, you need to define the version of Node.js to use and install the d
 Install dependencies with Poetry
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Projects managed with `Poetry <https://python-poetry.org/>`__,
-can use the ``post_create_environment`` user-defined job to use Poetry for installing Python dependencies.
+Projects managed with `Poetry <https://python-poetry.org/>`__
+can use the ``post_create_environment`` and ``post_install`` user-defined jobs to install Python dependencies with Poetry.
+
+Install Poetry in its own virtual environment, not in the one used to build your documentation.
+Otherwise ``poetry install`` can upgrade Poetry's own dependencies while it's running,
+and the build fails with errors that are hard to trace.
 Take a look at the following example:
 
 .. code-block:: yaml
@@ -408,19 +412,21 @@ Take a look at the following example:
    version: 2
 
    build:
-     os: "ubuntu-22.04"
+     os: "ubuntu-24.04"
      tools:
        python: "3.14"
      jobs:
-       post_install:
-         # Install poetry
+       post_create_environment:
+         # Install Poetry in its own virtual environment
          # https://python-poetry.org/docs/#installing-manually
-         - pip install poetry
+         - python -m venv $HOME/poetry
+         - $HOME/poetry/bin/pip install poetry
+       post_install:
          # Install dependencies with 'docs' dependency group
          # https://python-poetry.org/docs/managing-dependencies/#dependency-groups
          # VIRTUAL_ENV needs to be set manually for now.
          # See https://github.com/readthedocs/readthedocs.org/pull/11152/
-         - VIRTUAL_ENV=$READTHEDOCS_VIRTUALENV_PATH poetry install --with docs
+         - VIRTUAL_ENV=$READTHEDOCS_VIRTUALENV_PATH $HOME/poetry/bin/poetry install --with docs
 
    sphinx:
      configuration: docs/conf.py
