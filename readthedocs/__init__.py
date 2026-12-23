@@ -1,3 +1,3 @@
 """Read the Docs."""
 
-__version__ = "2026.12.15"
+__version__ = "2026.12.23"
