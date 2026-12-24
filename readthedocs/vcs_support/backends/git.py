@@ -188,6 +188,11 @@ class Backend(BaseVCS):
             parsed_url = urlparse(ssh_url)
             ssh_url = f"git@{parsed_url.netloc}:{parsed_url.path.lstrip('/')}"
 
+        # GitCode accepts ``git push --dry-run`` with read-only keys,
+        # so the check below would always report write access.
+        if ssh_url.startswith(("git@gitcode.com:", "ssh://git@gitcode.com/")):
+            return False
+
         try:
             cmd = ["git", "remote", "add", remote_name, ssh_url]
             self.run(*cmd, record=False)
@@ -467,6 +472,17 @@ class Backend(BaseVCS):
     def commit(self):
         _, stdout, _ = self.run("git", "rev-parse", "HEAD", record=False)
         return stdout.strip()
+
+    def contains_commit(self, commit):
+        """
+        Whether ``commit`` is an ancestor of ``HEAD``.
+
+        A commit missing from the shallow clone is reported as not contained.
+        """
+        exit_code, _, _ = self.run(
+            "git", "merge-base", "--is-ancestor", commit, "HEAD", record=False
+        )
+        return exit_code == 0
 
     @property
     def submodules(self) -> Iterable[str]:

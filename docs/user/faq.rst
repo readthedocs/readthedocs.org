@@ -25,7 +25,7 @@ This can be because the project is not correctly configured,
 because the contents of the Git repository cannot be built,
 or in the most rare cases because a system that Read the Docs connects to is not working.
 
-First, you should check out the :guilabel:`Builds` tab of your project.
+First, you should check out your project's :menuselection:`Builds` tab.
 By clicking on the failing step,
 you will be able to see details that can lead to resolutions to your build error.
 
@@ -65,7 +65,7 @@ the C-dependent libraries from your ``install_requires`` in the Read the Docs en
 Where do I need to put my docs for Read the Docs to find it?
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-You can put your docs wherever your want on your repository.
+You can put your docs wherever you want in your repository.
 However, you will need to tell Read the Docs where your Sphinx's (i.e. ``conf.py``)
 or MkDocs' (i.e. ``mkdocs.yml``) configuration file lives in order to build your documentation.
 
@@ -131,7 +131,6 @@ You can also set your project documentation to install your Python project itsel
      Reference for adding Debian packages with apt for the Ubuntu-based builders
 
    Other FAQ entries
-      * :ref:`faq:How do I add additional software dependencies for my documentation?`
       * :ref:`faq:Why do I get import errors from libraries depending on C modules?`
 
 
@@ -183,7 +182,7 @@ How do I change my project slug (the URL your docs are served at)?
 
 We don't support allowing folks to change the slug for their project.
 You can update the name which is shown on the site,
-but not the actual URL that documentation is served.
+but not the actual URL that documentation is served at.
 
 The main reason for this is that all existing URLs to the content will break.
 You can delete and re-create the project with the proper name to get a new slug,
@@ -194,7 +193,7 @@ Instead, you can consider *migrating your documentation to another domain*
 with :doc:`/user-defined-redirects`.
 
 If that isn't enough,
-you can request the change sending an email to support@readthedocs.org.
+you can request the change by sending an email to support@readthedocs.org.
 
 Big projects
 ------------
@@ -265,7 +264,7 @@ Yes. The most convenient way to access a Python package for example via
 ``python.install.method: pip`` (:ref:`config-file/v2:python.install`) configuration key.
 
 This configuration will tell Read the Docs to install your package in
-the virtual environment used to build your documentation so your documentation tool can access to it.
+the virtual environment used to build your documentation so your documentation tool can access it.
 
 .. _Sphinx's autoapi: https://sphinx-autoapi.readthedocs.io/en/latest/
 

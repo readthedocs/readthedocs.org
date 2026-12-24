@@ -188,7 +188,7 @@ For example, this is how a simple notebook looks like in MyST Markdown format:
 
    # Plain-text notebook formats
 
-   This is a example of a Jupyter notebook stored in MyST Markdown format.
+   This is an example of a Jupyter notebook stored in MyST Markdown format.
 
    ```{code-cell} ipython3
    import sys

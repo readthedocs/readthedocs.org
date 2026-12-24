@@ -13,7 +13,7 @@ from readthedocs.builds.constants import (
 )
 from readthedocs.builds.models import Build, Version
 from readthedocs.organizations.models import Organization
-from readthedocs.projects.constants import PUBLIC
+from readthedocs.projects.constants import PRIVATE, PUBLIC
 from readthedocs.projects.models import Project
 
 
@@ -151,3 +151,41 @@ class BuildViewsTests(TestCase):
         url = reverse("builds_detail", args=[self.project.slug, self.build.pk])
         response = self.client.get(url)
         self.assertEqual(response.status_code, 410)
+
+    @mock.patch("readthedocs.builds.views.BuildList.max_builds_anonymous", 2)
+    def test_builds_list_view_is_limited_for_anonymous_users(self):
+        url = reverse("builds_project_list", args=[self.project.slug])
+        old_version = get(Version, project=self.project, privacy_level=PUBLIC, active=True)
+        private_version = get(Version, project=self.project, privacy_level=PRIVATE, active=True)
+
+        self.build.version = old_version
+        self.build.save()
+        response = self.client.get(url)
+        assert list(response.context["build_qs"]) == [self.build]
+        assert "max_builds" not in response.context
+
+        build = get(Build, project=self.project, version=self.version)
+        private_build = get(Build, project=self.project, version=private_version)
+
+        # The private build counts towards the limit, but it isn't listed.
+        response = self.client.get(url)
+        assert list(response.context["build_qs"]) == [build]
+        assert response.context["max_builds"] == 2
+
+        # Filters only search the most recent builds.
+        response = self.client.get(url, {"version__slug": old_version.slug})
+        assert list(response.context["build_qs"]) == []
+        assert response.context["max_builds"] == 2
+
+        # Older builds still have a detail page.
+        detail_url = reverse("builds_detail", args=[self.project.slug, self.build.pk])
+        assert self.client.get(detail_url).status_code == 200
+
+        self.client.force_login(get(User))
+        response = self.client.get(url)
+        assert list(response.context["build_qs"]) == [build, self.build]
+        assert "max_builds" not in response.context
+
+        self.client.force_login(self.user)
+        response = self.client.get(url)
+        assert list(response.context["build_qs"]) == [private_build, build, self.build]

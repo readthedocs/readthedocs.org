@@ -84,6 +84,8 @@ from .serializers import TeamSerializer
 from .serializers import UserSerializer
 from .serializers import VersionSerializer
 from .serializers import VersionUpdateSerializer
+from .throttling import PollingAnonRateThrottle
+from .throttling import PollingUserRateThrottle
 
 
 class APIv3Settings:
@@ -426,14 +428,17 @@ class BuildsViewSet(
     serializer_class = BuildSerializer
     filterset_class = BuildFilter
     permission_classes = [ReadOnlyPermission | (IsAuthenticated & IsProjectAdmin)]
-    permit_list_expands = [
-        "config",
-    ]
+    throttle_classes = (PollingUserRateThrottle, PollingAnonRateThrottle)
+    # ``commands`` can only be expanded on the detail endpoint,
+    # they are too expensive to include on listings.
+    permit_list_expands = []
 
     def get_queryset(self):
-        # The serializer reads ``build.version`` and ``build.project``
-        # for every build in the list.
-        return super().get_queryset().select_related("version", "project")
+        # The serializer reads ``build.version``, ``build.project``
+        # and ``build.config`` (``readthedocs_yaml_config``) for every build in the list.
+        return (
+            super().get_queryset().select_related("version", "project", "readthedocs_yaml_config")
+        )
 
 
 class BuildsCreateViewSet(BuildsViewSet, CreateModelMixin):
@@ -564,6 +569,7 @@ class NotificationsBuildViewSet(
     # on public builds (the queryset will filter them out).
     # We allow project admins to edit notifications.
     permission_classes = [ReadOnlyPermission | (IsAuthenticated & IsProjectAdmin)]
+    throttle_classes = (PollingUserRateThrottle, PollingAnonRateThrottle)
 
     def get_queryset(self):
         build = self._get_parent_build()

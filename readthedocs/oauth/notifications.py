@@ -22,6 +22,8 @@ MESSAGE_OAUTH_WEBHOOK_NOT_REMOVED = "oauth:migration:webhook-not-removed"
 MESSAGE_OAUTH_DEPLOY_KEY_NOT_REMOVED = "oauth:migration:ssh-key-not-removed"
 MESSAGE_OAUTH_SYNCING_REMOTE_REPOSITORIES = "oauth:syncing-remote-repositories"
 MESSAGE_PROJECTS_TO_MIGRATE_TO_GITHUB_APP = "oauth:migration:projects-to-migrate-to-github-app"
+MESSAGE_OAUTH_BITBUCKET_RECONNECT = "oauth:bitbucket:reconnect"
+MESSAGE_OAUTH_GITHUB_APP_REPOSITORY_ACCESS_LOST = "oauth:github-app:repository-access-lost"
 
 messages = [
     Message(
@@ -107,6 +109,8 @@ messages = [
             ).strip(),
         ),
         type=ERROR,
+        email_action_label=_("Check your connected accounts"),
+        email_action_url="{{url_connect_account}}",
     ),
     Message(
         id=MESSAGE_OAUTH_DEPLOY_KEY_ATTACHED_FAILED,
@@ -165,15 +169,51 @@ messages = [
     ),
     Message(
         id=MESSAGE_PROJECTS_TO_MIGRATE_TO_GITHUB_APP,
-        header=_("You have projects that need to be migrated to the new GitHub App"),
+        header=_("Migrate your projects to our GitHub App"),
         body=_(
             textwrap.dedent(
                 """
+                Some of your projects still need to be migrated to use our GitHub App.
                 Migrate your projects automatically using the <a href="{% url "migrate_to_github_app" %}">migration page</a>.
                 """
             ).strip(),
         ),
         type=INFO,
+        email_action_label=_("Migrate your projects"),
+        email_action_url='{% url "migrate_to_github_app" %}',
+    ),
+    Message(
+        id=MESSAGE_OAUTH_BITBUCKET_RECONNECT,
+        header=_("Reconnect your Bitbucket account"),
+        body=_(
+            textwrap.dedent(
+                """
+                Your Bitbucket connection needs to be renewed.
+                <a href="{% url "socialaccount_connections" %}">Connect your Bitbucket account again</a>
+                to keep importing and syncing repositories.
+                """
+            ).strip(),
+        ),
+        type=WARNING,
+        email_action_label=_("Reconnect your Bitbucket account"),
+        email_action_url='{% url "socialaccount_connections" %}',
+    ),
+    Message(
+        id=MESSAGE_OAUTH_GITHUB_APP_REPOSITORY_ACCESS_LOST,
+        header=_("Repository access lost"),
+        body=_(
+            textwrap.dedent(
+                """
+                Our GitHub App no longer has access to the repository of "{{instance.name}}",
+                commits and pull requests won't trigger new builds for this project.
+                <a href="https://github.com/apps/{{GITHUB_APP_NAME}}/installations/new">Grant the app access to the repository</a>,
+                then select it as the connected repository in <a href="{% url 'projects_edit' instance.slug %}">the project settings</a>.
+                """
+            ).strip(),
+        ),
+        type=ERROR,
+        email_action_label=_("Grant access to the repository"),
+        email_action_url="https://github.com/apps/{{GITHUB_APP_NAME}}/installations/new",
     ),
 ]
 registry.add(messages)
