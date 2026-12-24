@@ -8,6 +8,7 @@ from django.test import TestCase, override_settings
 from django.utils import timezone
 from django_dynamic_fixture import get
 
+from readthedocs.builds import tasks
 from readthedocs.builds.constants import (
     BRANCH,
     BUILD_STATE_BUILDING,
@@ -326,6 +327,33 @@ class TestDeleteOldBuildObjects(TestCase):
 
         # None should be deleted since they are all recent.
         assert Build.objects.filter(version=version).count() == 5
+
+    def test_version_deleted_while_running(self):
+        """A version deleted by another task during the run doesn't stop the task."""
+        project = get(Project)
+        versions = [
+            project.versions.get(slug=LATEST),
+            get(Version, project=project, slug="one"),
+            get(Version, project=project, slug="two"),
+        ]
+        for version in versions:
+            for i in range(3):
+                self._create_old_build(project, version, days_old=400 + i)
+
+        original_delete_builds = tasks._delete_builds
+        calls = []
+
+        def delete_pending_version(builds, start, end):
+            calls.append(builds)
+            if len(calls) == 1:
+                project.versions.exclude(pk=builds.first().version_id).first().delete()
+            return original_delete_builds(builds, start=start, end=end)
+
+        with mock.patch.object(tasks, "_delete_builds", side_effect=delete_pending_version):
+            delete_old_build_objects.delay(days=365, keep_recent=2, start=0)
+
+        assert project.versions.count() == 2
+        assert [version.builds.count() for version in project.versions.all()] == [2, 2]
 
     def test_builds_within_keep_recent_are_not_deleted(self):
         """The most recent `keep_recent` builds per version are never deleted, even if old."""
@@ -832,6 +860,18 @@ class TestFinishInactiveUploadedBuilds(TestCase):
         build.refresh_from_db()
         assert build.state == BUILD_STATE_TRIGGERED
         assert self._notification_ids(build) == []
+
+    def test_stuck_processing_older_than_three_days_is_left_alone(self):
+        build = self._uploaded_build(
+            minutes_ago=4 * 24 * 60,
+            state=BUILD_STATE_BUILDING,
+            task_id="task-id",
+        )
+
+        finish_inactive_uploaded_builds()
+
+        build.refresh_from_db()
+        assert build.state == BUILD_STATE_BUILDING
 
     @mock.patch("readthedocs.builds.tasks.app")
     def test_stuck_processing_keeps_generic_inactivity_note(self, app):

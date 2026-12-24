@@ -193,6 +193,8 @@ def finish_inactive_uploaded_builds():
             # We don't have a health check for builds using the upload API,
             # so finish any builds that haven't finished after 6 hours.
             date__lt=timezone.now() - datetime.timedelta(hours=6),
+            # Limit to recent builds, so the query uses the index on ``date``.
+            date__gt=timezone.now() - datetime.timedelta(days=3),
         )
         .exclude(state__in=BUILD_FINAL_STATES)
         .select_related("project")
@@ -757,7 +759,7 @@ def delete_old_build_objects(
             versions_with_builds = project.versions.filter(
                 Exists(Build.objects.filter(version=OuterRef("pk")))
             )
-            for version in versions_with_builds.only("pk").iterator():
+            for version in versions_with_builds.only("pk", "project_id").iterator():
                 builds_to_delete = version.builds.filter(date__lt=cutoff_date).order_by("-date")
                 n_builds_deleted = _delete_builds(
                     builds_to_delete, start=keep_recent, end=keep_recent + limit
