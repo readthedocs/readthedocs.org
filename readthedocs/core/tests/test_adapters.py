@@ -14,6 +14,39 @@ from django_dynamic_fixture import get
 from readthedocs.allauth.providers.githubapp.provider import GitHubAppProvider
 
 
+class AccountAdapterTest(TestCase):
+    def setUp(self):
+        self.user = get(User, username="test", email="me@example.com")
+        self.email = get(
+            EmailAddress, user=self.user, email="me@example.com", primary=True, verified=True
+        )
+        self.client.force_login(self.user)
+
+    def _remove(self, email):
+        return self.client.post(
+            reverse("account_email"), {"action_remove": "", "email": email.email}
+        )
+
+    def test_cannot_remove_last_verified_email(self):
+        self._remove(self.email)
+        assert self.user.emailaddress_set.filter(pk=self.email.pk).exists()
+
+    def test_cannot_remove_only_verified_email_when_others_are_unverified(self):
+        self.email.primary = False
+        self.email.save()
+        get(EmailAddress, user=self.user, email="new@example.com", primary=True, verified=False)
+        self._remove(self.email)
+        assert self.user.emailaddress_set.filter(pk=self.email.pk).exists()
+
+    def test_can_remove_verified_email_when_another_is_verified(self):
+        other = get(
+            EmailAddress, user=self.user, email="other@example.com", primary=False, verified=True
+        )
+        self._remove(other)
+        assert not self.user.emailaddress_set.filter(pk=other.pk).exists()
+        assert self.user.emailaddress_set.filter(pk=self.email.pk).exists()
+
+
 class SocialAdapterTest(TestCase):
     def setUp(self):
         self.user = get(User, username="test")
