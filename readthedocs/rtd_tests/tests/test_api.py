@@ -37,7 +37,7 @@ from readthedocs.api.v2.views.integrations import (
     GITLAB_MERGE_REQUEST_MERGE,
     GITLAB_MERGE_REQUEST_REOPEN,
     GITLAB_MERGE_REQUEST_UPDATE,
-    GITLAB_NULL_HASH,
+    GITLAB_NULL_HASHES,
     GITLAB_PUSH,
     GITLAB_TAG_PUSH,
     GITLAB_TOKEN_HEADER,
@@ -2998,28 +2998,30 @@ class IntegrationsTests(TestCase):
         sync_repository_task,
         trigger_build,
     ):
-        client = APIClient()
-        self.gitlab_payload.update(
-            before=GITLAB_NULL_HASH,
-            after="95790bf891e76fee5e1747ab589903a6a1f80f22",
-        )
-        resp = client.post(
-            "/api/v2/webhook/gitlab/{}/".format(self.project.slug),
-            self.gitlab_payload,
-            format="json",
-            headers={
-                GITLAB_TOKEN_HEADER: self.gitlab_integration.secret,
-            },
-        )
-        self.assertEqual(resp.status_code, status.HTTP_200_OK)
-        self.assertFalse(resp.data["build_triggered"])
-        self.assertEqual(resp.data["project"], self.project.slug)
-        self.assertEqual(resp.data["versions"], [LATEST])
-        trigger_build.assert_not_called()
-        latest_version = self.project.versions.get(slug=LATEST)
-        sync_repository_task.apply_async.assert_called_with(
-            args=[latest_version.pk], kwargs={"build_api_key": mock.ANY}
-        )
+        for null_hash in GITLAB_NULL_HASHES:
+            sync_repository_task.reset_mock()
+            client = APIClient()
+            self.gitlab_payload.update(
+                before=null_hash,
+                after="95790bf891e76fee5e1747ab589903a6a1f80f22",
+            )
+            resp = client.post(
+                "/api/v2/webhook/gitlab/{}/".format(self.project.slug),
+                self.gitlab_payload,
+                format="json",
+                headers={
+                    GITLAB_TOKEN_HEADER: self.gitlab_integration.secret,
+                },
+            )
+            self.assertEqual(resp.status_code, status.HTTP_200_OK)
+            self.assertFalse(resp.data["build_triggered"])
+            self.assertEqual(resp.data["project"], self.project.slug)
+            self.assertEqual(resp.data["versions"], [LATEST])
+            trigger_build.assert_not_called()
+            latest_version = self.project.versions.get(slug=LATEST)
+            sync_repository_task.apply_async.assert_called_with(
+                args=[latest_version.pk], kwargs={"build_api_key": mock.ANY}
+            )
 
     @mock.patch("readthedocs.core.views.hooks.sync_repository_task")
     def test_gitlab_push_hook_deletion(
@@ -3027,28 +3029,30 @@ class IntegrationsTests(TestCase):
         sync_repository_task,
         trigger_build,
     ):
-        client = APIClient()
-        self.gitlab_payload.update(
-            before="95790bf891e76fee5e1747ab589903a6a1f80f22",
-            after=GITLAB_NULL_HASH,
-        )
-        resp = client.post(
-            "/api/v2/webhook/gitlab/{}/".format(self.project.slug),
-            self.gitlab_payload,
-            format="json",
-            headers={
-                GITLAB_TOKEN_HEADER: self.gitlab_integration.secret,
-            },
-        )
-        self.assertEqual(resp.status_code, status.HTTP_200_OK)
-        self.assertFalse(resp.data["build_triggered"])
-        self.assertEqual(resp.data["project"], self.project.slug)
-        self.assertEqual(resp.data["versions"], [LATEST])
-        trigger_build.assert_not_called()
-        latest_version = self.project.versions.get(slug=LATEST)
-        sync_repository_task.apply_async.assert_called_with(
-            args=[latest_version.pk], kwargs={"build_api_key": mock.ANY}
-        )
+        for null_hash in GITLAB_NULL_HASHES:
+            sync_repository_task.reset_mock()
+            client = APIClient()
+            self.gitlab_payload.update(
+                before="95790bf891e76fee5e1747ab589903a6a1f80f22",
+                after=null_hash,
+            )
+            resp = client.post(
+                "/api/v2/webhook/gitlab/{}/".format(self.project.slug),
+                self.gitlab_payload,
+                format="json",
+                headers={
+                    GITLAB_TOKEN_HEADER: self.gitlab_integration.secret,
+                },
+            )
+            self.assertEqual(resp.status_code, status.HTTP_200_OK)
+            self.assertFalse(resp.data["build_triggered"])
+            self.assertEqual(resp.data["project"], self.project.slug)
+            self.assertEqual(resp.data["versions"], [LATEST])
+            trigger_build.assert_not_called()
+            latest_version = self.project.versions.get(slug=LATEST)
+            sync_repository_task.apply_async.assert_called_with(
+                args=[latest_version.pk], kwargs={"build_api_key": mock.ANY}
+            )
 
     @mock.patch("readthedocs.core.views.hooks.sync_repository_task")
     def test_gitlab_tag_push_hook_creation(
@@ -3056,29 +3060,31 @@ class IntegrationsTests(TestCase):
         sync_repository_task,
         trigger_build,
     ):
-        client = APIClient()
-        self.gitlab_payload.update(
-            object_kind=GITLAB_TAG_PUSH,
-            before=GITLAB_NULL_HASH,
-            after="95790bf891e76fee5e1747ab589903a6a1f80f22",
-        )
-        resp = client.post(
-            "/api/v2/webhook/gitlab/{}/".format(self.project.slug),
-            self.gitlab_payload,
-            format="json",
-            headers={
-                GITLAB_TOKEN_HEADER: self.gitlab_integration.secret,
-            },
-        )
-        self.assertEqual(resp.status_code, status.HTTP_200_OK)
-        self.assertFalse(resp.data["build_triggered"])
-        self.assertEqual(resp.data["project"], self.project.slug)
-        self.assertEqual(resp.data["versions"], [LATEST])
-        trigger_build.assert_not_called()
-        latest_version = self.project.versions.get(slug=LATEST)
-        sync_repository_task.apply_async.assert_called_with(
-            args=[latest_version.pk], kwargs={"build_api_key": mock.ANY}
-        )
+        for null_hash in GITLAB_NULL_HASHES:
+            sync_repository_task.reset_mock()
+            client = APIClient()
+            self.gitlab_payload.update(
+                object_kind=GITLAB_TAG_PUSH,
+                before=null_hash,
+                after="95790bf891e76fee5e1747ab589903a6a1f80f22",
+            )
+            resp = client.post(
+                "/api/v2/webhook/gitlab/{}/".format(self.project.slug),
+                self.gitlab_payload,
+                format="json",
+                headers={
+                    GITLAB_TOKEN_HEADER: self.gitlab_integration.secret,
+                },
+            )
+            self.assertEqual(resp.status_code, status.HTTP_200_OK)
+            self.assertFalse(resp.data["build_triggered"])
+            self.assertEqual(resp.data["project"], self.project.slug)
+            self.assertEqual(resp.data["versions"], [LATEST])
+            trigger_build.assert_not_called()
+            latest_version = self.project.versions.get(slug=LATEST)
+            sync_repository_task.apply_async.assert_called_with(
+                args=[latest_version.pk], kwargs={"build_api_key": mock.ANY}
+            )
 
     @mock.patch("readthedocs.core.views.hooks.sync_repository_task")
     def test_gitlab_tag_push_hook_deletion(
@@ -3086,29 +3092,31 @@ class IntegrationsTests(TestCase):
         sync_repository_task,
         trigger_build,
     ):
-        client = APIClient()
-        self.gitlab_payload.update(
-            object_kind=GITLAB_TAG_PUSH,
-            before="95790bf891e76fee5e1747ab589903a6a1f80f22",
-            after=GITLAB_NULL_HASH,
-        )
-        resp = client.post(
-            "/api/v2/webhook/gitlab/{}/".format(self.project.slug),
-            self.gitlab_payload,
-            format="json",
-            headers={
-                GITLAB_TOKEN_HEADER: self.gitlab_integration.secret,
-            },
-        )
-        self.assertEqual(resp.status_code, status.HTTP_200_OK)
-        self.assertFalse(resp.data["build_triggered"])
-        self.assertEqual(resp.data["project"], self.project.slug)
-        self.assertEqual(resp.data["versions"], [LATEST])
-        trigger_build.assert_not_called()
-        latest_version = self.project.versions.get(slug=LATEST)
-        sync_repository_task.apply_async.assert_called_with(
-            args=[latest_version.pk], kwargs={"build_api_key": mock.ANY}
-        )
+        for null_hash in GITLAB_NULL_HASHES:
+            sync_repository_task.reset_mock()
+            client = APIClient()
+            self.gitlab_payload.update(
+                object_kind=GITLAB_TAG_PUSH,
+                before="95790bf891e76fee5e1747ab589903a6a1f80f22",
+                after=null_hash,
+            )
+            resp = client.post(
+                "/api/v2/webhook/gitlab/{}/".format(self.project.slug),
+                self.gitlab_payload,
+                format="json",
+                headers={
+                    GITLAB_TOKEN_HEADER: self.gitlab_integration.secret,
+                },
+            )
+            self.assertEqual(resp.status_code, status.HTTP_200_OK)
+            self.assertFalse(resp.data["build_triggered"])
+            self.assertEqual(resp.data["project"], self.project.slug)
+            self.assertEqual(resp.data["versions"], [LATEST])
+            trigger_build.assert_not_called()
+            latest_version = self.project.versions.get(slug=LATEST)
+            sync_repository_task.apply_async.assert_called_with(
+                args=[latest_version.pk], kwargs={"build_api_key": mock.ANY}
+            )
 
     def test_gitlab_invalid_webhook(self, trigger_build):
         """GitLab webhook unhandled event."""
