@@ -1,4 +1,4 @@
-from django.contrib.auth.models import User
+from django.contrib.auth.models import AnonymousUser, User
 from django.test import TestCase, override_settings
 from django_dynamic_fixture import get
 
@@ -6,6 +6,14 @@ from readthedocs.core.permissions import AdminPermission
 from readthedocs.organizations.constants import ADMIN_ACCESS, READ_ONLY_ACCESS
 from readthedocs.organizations.models import Organization, Team
 from readthedocs.projects.models import Project
+
+
+class TestPermissions(TestCase):
+    def test_anonymous_user_is_checked_without_queries(self):
+        project = get(Project, users=[get(User)])
+        with self.assertNumQueries(0):
+            assert not AdminPermission.is_admin(AnonymousUser(), project)
+            assert not AdminPermission.is_member(AnonymousUser(), project)
 
 
 @override_settings(RTD_ALLOW_ORGANIZATIONS=True)
