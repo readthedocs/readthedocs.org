@@ -46,7 +46,7 @@ class BuildBase:
         queryset = Build.objects.public(
             user=self.request.user,
             project=self.project,
-        ).select_related("project", "version")
+        ).select_related("project", "version__project")
 
         return queryset
 
