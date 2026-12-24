@@ -62,6 +62,7 @@ from readthedocs.projects.querysets import RelatedProjectQuerySet
 from readthedocs.projects.validators import validate_build_config_file
 from readthedocs.projects.validators import validate_custom_prefix
 from readthedocs.projects.validators import validate_custom_subproject_prefix
+from readthedocs.projects.validators import validate_customscript_src
 from readthedocs.projects.validators import validate_domain_name
 from readthedocs.projects.validators import validate_environment_variable_size
 from readthedocs.projects.validators import validate_no_ip
@@ -280,6 +281,7 @@ class AddonsConfig(TimeStampedModel):
         null=True,
         blank=True,
         help_text="URL to a JavaScript file to inject at serve time",
+        validators=[validate_customscript_src],
     )
 
     # Notifications

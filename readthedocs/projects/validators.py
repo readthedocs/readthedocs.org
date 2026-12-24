@@ -6,6 +6,7 @@ from urllib.parse import urlparse
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import RegexValidator
+from django.core.validators import URLValidator
 from django.db.models import Sum
 from django.db.models.functions import Length
 from django.utils.deconstruct import deconstructible
@@ -81,6 +82,30 @@ class RepositoryURLValidator:
 
 
 validate_repository_url = RepositoryURLValidator()
+
+
+def validate_customscript_src(value):
+    """
+    Validate the URL of the custom script addon.
+
+    Accept absolute ``http``/``https`` URLs and relative URLs
+    (e.g. ``/_static/custom.js``) on the documentation domain.
+    Reject any other scheme (``javascript:``, ``data:``, etc.),
+    and protocol-relative URLs (``//example.com/custom.js``).
+    """
+    message = _("Enter a URL starting with https://, or a path like /_static/custom.js.")
+    # Browsers ignore whitespace and treat backslashes as slashes when parsing a URL,
+    # which can turn an apparently relative path into a different scheme or host.
+    if "\\" in value or any(char.isspace() or not char.isprintable() for char in value):
+        raise ValidationError(message, code="invalid")
+
+    url = urlparse(value)
+    if url.scheme or url.netloc:
+        URLValidator(schemes=["http", "https"], message=message)(value)
+        return
+
+    if value.startswith("//"):
+        raise ValidationError(message, code="invalid")
 
 
 def validate_build_config_file(path):
