@@ -90,8 +90,7 @@ server {
         add_header Cache-Control $cache_control always;
         set $cache_tag $upstream_http_cache_tag;
         add_header Cache-Tag $cache_tag always;
-        set $referrer_policy $upstream_http_referrer_policy;
-        add_header Referrer-Policy $referrer_policy always;
+        add_header Referrer-Policy "no-referrer-when-downgrade" always;
         set $permissions_policy $upstream_http_permissions_policy;
         add_header Permissions-Policy $permissions_policy always;
         set $feature_policy $upstream_http_feature_policy;
@@ -117,12 +116,8 @@ server {
 
         set $x_frame_options $upstream_http_x_frame_options;
         add_header X-Frame-Options $x_frame_options always;
-        set $x_content_type_options $upstream_http_x_content_type_options;
-        add_header X-Content-Type-Options $x_content_type_options always;
-
-        # https://docs.djangoproject.com/en/4.2/ref/middleware/#cross-origin-opener-policy
-        set $cross_origin_opener_policy $upstream_http_cross_origin_opener_policy;
-        add_header Cross-Origin-Opener-Policy $cross_origin_opener_policy always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Cross-Origin-Opener-Policy "same-origin" always;
 
         # RustFS sets this header on the response, and we don't want to copy it to the response
         proxy_hide_header Content-Security-Policy;

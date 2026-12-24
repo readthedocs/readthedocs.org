@@ -33,6 +33,8 @@ from readthedocs.projects.models import AddonsConfig
 from readthedocs.proxito.cache import add_cache_tags
 from readthedocs.proxito.cache import cache_response
 from readthedocs.proxito.cache import private_response
+from readthedocs.proxito.fastpath import CACHE_KEY
+from readthedocs.proxito.fastpath import build_record
 from readthedocs.proxito.redirects import redirect_to_https
 
 from .exceptions import DomainDNSHttp404
@@ -427,7 +429,17 @@ class ProxitoMiddleware(MiddlewareMixin):
             header_value = escape(uri_filename)
             response["X-RTD-Resolver-Filename"] = header_value
 
+    def cache_fast_path_record(self, request):
+        """Cache what the fast path needs for this domain, when it asked for it."""
+        cache_key = request.META.get(CACHE_KEY)
+        unresolved_domain = request.unresolved_domain
+        if cache_key and unresolved_domain:
+            noindex = self._is_search_engine_denied(unresolved_domain.project)
+            record = build_record(unresolved_domain, noindex=noindex)
+            cache.set(cache_key, record, timeout=settings.RTD_PROXITO_FAST_PATH_CACHE_TIMEOUT)
+
     def process_response(self, request, response):  # noqa
+        self.cache_fast_path_record(request)
         self.add_proxito_headers(request, response)
         self.add_cache_headers(request, response)
         self.add_cdn_cache_headers(request, response)
