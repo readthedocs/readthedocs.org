@@ -115,6 +115,26 @@ class BuildDirector:
         if commit:
             self.data.build["commit"] = commit
 
+        self.record_base_commit()
+
+    def record_base_commit(self):
+        """
+        Report the base commit once the PR has merged it in.
+
+        The file tree diff refreshes its base snapshot from it.
+        """
+        # The build was reset before starting, which cleared the value stored
+        # by a previous attempt. Drop it from our copy too, so we don't send
+        # it back unless this attempt confirms it.
+        self.data.build.pop("base_commit", None)
+        base_commit = self.data.version.base_commit
+        if not self.data.version.is_external or not base_commit:
+            return
+        contained = self.vcs_repository.contains_commit(base_commit)
+        log.info("Checked for the base commit.", base_commit=base_commit, contained=contained)
+        if contained:
+            self.data.build["base_commit"] = base_commit
+
     def create_vcs_environment(self):
         self.vcs_environment = self.data.environment_class(
             project=self.data.project,
