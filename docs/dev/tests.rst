@@ -21,7 +21,7 @@ that match the CI pipeline:
 
 .. prompt:: bash
 
-   tox -e py312          # Core tests (no search, no proxito)
+   tox -e py314          # Core tests (no search, no proxito)
    tox -e search         # Search tests (requires Elasticsearch)
    tox -e proxito        # Proxito tests
 
@@ -29,13 +29,24 @@ To run all test suites at once:
 
 .. prompt:: bash
 
-   tox -e py312,search,proxito
+   tox -e py314,search,proxito
 
 To run a subset of tests:
 
 .. prompt:: bash
 
-   tox -e py312 -- -k test_celery
+   tox -e py314 -- -k test_celery
+
+The ``py314`` and ``proxito`` environments run tests in parallel on all CPU cores
+with `pytest-xdist`_. Pass ``-n 0`` to run them in a single process,
+for example when using a debugger:
+
+.. prompt:: bash
+
+   tox -e py314 -- -n 0 -k test_celery
+
+Test databases are created from the models, not by applying migrations.
+The ``migrations`` environment checks that all migrations apply.
 
 .. tip::
 
@@ -52,7 +63,7 @@ Tox environments
 The ``tox`` configuration has the following environments configured.
 You can target a single environment to limit the test suite:
 
-py312
+py314
     Core tests — excludes search, proxito, and embed API markers.
 
 search
@@ -65,7 +76,7 @@ pre-commit
     Run linting and formatting checks via pre-commit.
 
 migrations
-    Check for missing Django migrations.
+    Check for missing Django migrations, and that all migrations apply.
 
 docs
     Build user documentation with Sphinx.
@@ -74,6 +85,7 @@ docs-dev
     Build developer documentation with Sphinx.
 
 .. _`Tox`: https://tox.readthedocs.io/en/latest/index.html
+.. _`pytest-xdist`: https://pytest-xdist.readthedocs.io/
 
 
 Debug logging

@@ -6,12 +6,15 @@ import structlog
 from allauth.socialaccount.models import SocialAccount
 from django.conf import settings
 from django.contrib.auth.models import User
-from django.core.validators import URLValidator
 from django.db import models
 from django.urls import reverse
 from django.utils.translation import gettext_lazy as _
 from django_extensions.db.models import TimeStampedModel
 
+from readthedocs.notifications.models import Notification
+from readthedocs.oauth.notifications import MESSAGE_OAUTH_GITHUB_APP_REPOSITORY_ACCESS_LOST
+from readthedocs.oauth.validators import CloneURLValidator
+from readthedocs.oauth.validators import SshURLValidator
 from readthedocs.projects.constants import REPO_CHOICES
 from readthedocs.projects.models import Project
 
@@ -134,7 +137,18 @@ class GitHubAppInstallation(TimeStampedModel):
         # Fetch all IDs before deleting the repositories, so we can filter the organizations later.
         remote_organizations_ids = list(remote_organizations.values_list("id", flat=True))
 
+        # Projects lose their connected repository when it's deleted, let their users know.
+        # The query needs to be evaluated before deleting the repositories.
+        projects = list(Project.objects.filter(remote_repository__in=remote_repositories))
+
         count, deleted = remote_repositories.delete()
+        for project in projects:
+            Notification.objects.add(
+                message_id=MESSAGE_OAUTH_GITHUB_APP_REPOSITORY_ACCESS_LOST,
+                attached_to=project,
+                dismissable=False,
+                send_email=True,
+            )
         log.info(
             "Deleted remote repositories that our app no longer has access to",
             count=count,
@@ -159,6 +173,14 @@ class GitHubAppInstallation(TimeStampedModel):
 
     def delete_organization(self, organization_id: int):
         """Delete a remote organization and all its remote repositories and relations from the database."""
+        # Delete the repositories explicitly, so their projects are notified.
+        self.delete_repositories(
+            list(
+                self.repositories.filter(organization__remote_id=str(organization_id)).values_list(
+                    "remote_id", flat=True
+                )
+            )
+        )
         count, deleted = RemoteOrganization.objects.filter(
             remote_id=str(organization_id),
             vcs_provider=GITHUB_APP,
@@ -294,19 +316,17 @@ class RemoteRepository(TimeStampedModel):
         max_length=255,
     )
 
-    ssh_url = models.URLField(
+    ssh_url = models.CharField(
         _("SSH URL"),
         max_length=512,
         blank=True,
-        validators=[URLValidator(schemes=["ssh"])],
+        validators=[SshURLValidator()],
     )
-    clone_url = models.URLField(
+    clone_url = models.CharField(
         _("Repository clone URL"),
         max_length=512,
         blank=True,
-        validators=[
-            URLValidator(schemes=["http", "https", "ssh", "git"]),
-        ],
+        validators=[CloneURLValidator()],
     )
     html_url = models.URLField(_("HTML URL"), null=True, blank=True)
 

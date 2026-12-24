@@ -1,6 +1,7 @@
 """Tasks for OAuth services."""
 
 import datetime
+import json
 from functools import cached_property
 
 import structlog
@@ -20,13 +21,16 @@ from readthedocs.core.views.hooks import build_versions_from_names
 from readthedocs.core.views.hooks import close_external_version
 from readthedocs.core.views.hooks import get_or_create_external_version
 from readthedocs.core.views.hooks import trigger_sync_versions
+from readthedocs.integrations.models import HttpExchange
+from readthedocs.integrations.models import Integration
 from readthedocs.notifications.models import Notification
 from readthedocs.oauth.clients import get_gh_app_client
 from readthedocs.oauth.constants import GITHUB_APP
 from readthedocs.oauth.models import GitHubAppInstallation
 from readthedocs.oauth.models import RemoteRepository
 from readthedocs.oauth.notifications import MESSAGE_OAUTH_SYNCING_REMOTE_REPOSITORIES
-from readthedocs.oauth.notifications import MESSAGE_OAUTH_WEBHOOK_INVALID
+from readthedocs.oauth.notifications import MESSAGE_OAUTH_UNSUPPORTED_GIT_PROVIDER
+from readthedocs.oauth.notifications import MESSAGE_OAUTH_WEBHOOK_INTEGRATION_MISMATCH
 from readthedocs.oauth.notifications import MESSAGE_OAUTH_WEBHOOK_NO_ACCOUNT
 from readthedocs.oauth.notifications import MESSAGE_OAUTH_WEBHOOK_NO_PERMISSIONS
 from readthedocs.oauth.services import GitHubAppService
@@ -188,48 +192,57 @@ def sync_active_users_remote_repositories(self):
                 log.exception("There was a problem re-syncing RemoteRepository.")
 
 
-# TODO: remove user_pk from the signature on the next release.
 @app.task(queue="web")
-def attach_webhook(project_pk, user_pk=None, integration=None, **kwargs):
+def attach_webhook(project_pk, user_pk, integration=None, **kwargs):
     """
-    Add post-commit hook on project import.
+    Attach a webhook to the Git provider of the project's repository.
 
-    This is a brute force approach to add a webhook to a repository. We try
-    all accounts until we set up a webhook. This should remain around for legacy
-    connections -- that is, projects that do not have a remote repository them
-    and were not set up with a VCS provider.
+    The user making the request needs to have access to the repository
+    to be able to attach the webhook, otherwise it will fail. We don't
+    brute force with all the users that have access to project, since
+    a user from the same project could attach a webhook to a repository
+    that they don't have access to.
 
     :param project_pk: Project primary key
+    :param user_pk: The user making the request.
     :param integration: Integration instance. If used, this function should
      be called directly, not as a task.
     """
+    user = User.objects.filter(pk=user_pk).first()
+    if not user:
+        return False
+
     project = Project.objects.filter(pk=project_pk).first()
     if not project:
         return False
 
-    if integration:
-        service_class = SERVICE_MAP.get(integration.integration_type)
-    else:
-        # Get the service class for the project e.g: GitHubService.
-        # We fallback to guess the service from the repo,
-        # in the future we should only consider projects that have a remote repository.
-        service_class = project.get_git_service_class(fallback_to_clone_url=True)
+    if project.is_github_app_project:
+        return True
 
+    # Get the service class for the project e.g: GitHubService.
+    # We fallback to guess the service from the repo,
+    # in the future we should only consider projects that have a remote repository.
+    service_class = project.get_git_service_class(fallback_to_clone_url=True)
     if not service_class:
         Notification.objects.add(
-            message_id=MESSAGE_OAUTH_WEBHOOK_INVALID,
+            message_id=MESSAGE_OAUTH_UNSUPPORTED_GIT_PROVIDER,
             attached_to=project,
             dismissable=True,
-            format_values={
-                "url_integrations": reverse(
-                    "projects_integrations",
-                    args=[project.slug],
-                ),
-            },
         )
         return False
 
-    services = list(service_class.for_project(project))
+    if integration and SERVICE_MAP.get(integration.integration_type) != service_class:
+        # The user is trying to attach an integration to a project
+        # that is not compatible with that integration
+        # (e.g: trying to attach a GitHub integration to a GitLab project).
+        Notification.objects.add(
+            message_id=MESSAGE_OAUTH_WEBHOOK_INTEGRATION_MISMATCH,
+            attached_to=project,
+            dismissable=True,
+        )
+        return False
+
+    services = list(service_class.for_user(user))
     if not services:
         Notification.objects.add(
             message_id=MESSAGE_OAUTH_WEBHOOK_NO_ACCOUNT,
@@ -258,7 +271,7 @@ def attach_webhook(project_pk, user_pk=None, integration=None, **kwargs):
         attached_to=project,
         format_values={
             "provider_name": service_class.allauth_provider.name,
-            "url_docs_webhook": "https://docs.readthedocs.io/page/webhooks.html",
+            "url_docs_webhook": "https://docs.readthedocs.com/platform/stable/reference/git-integration.html",
         },
     )
     return False
@@ -274,9 +287,10 @@ class GitHubAppWebhookHandler:
     in case our application or GitHub were down.
     """
 
-    def __init__(self, data: dict, event: str):
+    def __init__(self, data: dict, event: str, event_id: str = "unknown"):
         self.data = data
         self.event = event
+        self.event_id = event_id
         self.event_handlers = {
             "installation": self._handle_installation_event,
             "installation_repositories": self._handle_installation_repositories_event,
@@ -307,7 +321,13 @@ class GitHubAppWebhookHandler:
             raise ValueError(f"Unsupported event: {self.event}")
 
         log.info("Handling event from GitHubAppWebhookHandler.")
-        self.event_handlers[self.event]()
+        try:
+            self.event_handlers[self.event]()
+        except Exception:
+            if self.event in ("push", "pull_request"):
+                for project in self._get_projects():
+                    self._record_event(project, "Failed to handle {event}.", status_code=500)
+            raise
 
     def _handle_installation_event(self):
         """
@@ -569,7 +589,10 @@ class GitHubAppWebhookHandler:
         deleted = self.data.get("deleted", False)
         if created or deleted:
             for project in self._get_projects():
-                trigger_sync_versions(project)
+                if trigger_sync_versions(project):
+                    self._record_event(project, "Version sync started after {event}.")
+                else:
+                    self._record_event(project, "Version sync skipped after {event}.")
             return
 
         version_name, version_type = parse_version_from_ref(self.data["ref"])
@@ -579,22 +602,25 @@ class GitHubAppWebhookHandler:
             # If none one matches, it finishes here.
             # However, if there are no webhook automation rules configured,
             # we continue with the build as usual.
-            webhook_rules = project.automation_rules.filter(
-                enabled=True,
-                action__in=AutomationRule.BUILD_ACTIONS,
-                # NOTE: we cannot use __contains on JSON field on SQLite because it's not supported.
-                # We are using `rule.match_version` below to check this instead.
-                # version_types__contains=version_type,
-            )
-            if webhook_rules.exists():
+            webhook_rules = [
+                rule
+                for rule in project.automation_rules.filter(
+                    enabled=True,
+                    action__in=AutomationRule.BUILD_ACTIONS,
+                    # NOTE: we cannot use __contains on JSON field on SQLite because it's not supported.
+                    # We are using `rule.match_version` below to check this instead.
+                    # version_types__contains=version_type,
+                )
+                if version_type in rule.version_types
+            ]
+            if webhook_rules:
                 changed_files = self._get_changed_files_from_push_event()
                 commit_message = self.data["head_commit"]["message"]
                 labels = []  # We don't have labels in push events, so we leave it empty.
 
                 rule_triggered_for_project = False
                 for version in project.versions_from_name(version_name, version_type):
-                    rule_triggered_for_version = False
-                    for rule in webhook_rules.iterator():
+                    for rule in webhook_rules:
                         if rule.match_version(version=version) and rule.match_webhook(
                             changed_files=changed_files,
                             commit_message=commit_message,
@@ -602,7 +628,6 @@ class GitHubAppWebhookHandler:
                         ):
                             log.info(
                                 "Automation rule matched, triggering build.",
-                                project_slug=project.slug,
                                 rule_id=rule.pk,
                                 rule_version_types=rule.version_types,
                                 version_slug=version.slug,
@@ -610,23 +635,40 @@ class GitHubAppWebhookHandler:
                                 version_type=version_type,
                             )
                             rule_triggered_for_project = True
-                            rule_triggered_for_version = True
                             rule.run(version)
 
-                        # We only trigger the first matching rule per version
-                        # to avoid triggering multiple builds for the same tag/branches.
-                        if rule_triggered_for_version:
+                            # We only trigger the first matching rule per version
+                            # to avoid triggering multiple builds for the same tag/branches.
                             break
 
-                if not rule_triggered_for_project:
-                    log.info(
-                        "No automation rule matched, skipping build.",
-                        project_slug=project.slug,
+                if rule_triggered_for_project:
+                    self._record_event(
+                        project, "Build triggered by an automation rule after {event}."
+                    )
+                else:
+                    self._record_event(
+                        project, "Build skipped after {event}, no automation rule matched."
                     )
             else:
-                build_versions_from_names(
+                to_build, not_building = build_versions_from_names(
                     project, [VersionInfo(name=version_name, type=version_type)]
                 )
+                if to_build:
+                    self._record_event(
+                        project,
+                        "Build triggered for {versions} after {event}.",
+                        versions=", ".join(sorted(to_build)),
+                    )
+                    continue
+                # Pushes to inactive or unknown versions are not recorded,
+                # they would push the useful events out of the list.
+                skipped = project.versions.filter(slug__in=not_building, active=True)
+                if skipped:
+                    self._record_event(
+                        project,
+                        "Build skipped for {versions} after {event}.",
+                        versions=", ".join(sorted(version.slug for version in skipped)),
+                    )
 
     def _handle_pull_request_event(self):
         """
@@ -647,7 +689,21 @@ class GitHubAppWebhookHandler:
         )
 
         if action in ("opened", "reopened", "synchronize"):
-            for project in self._get_projects().filter(external_builds_enabled=True):
+            # Direct upload projects get their pull request previews from the upload API,
+            # creating the version here would leave it empty until the upload arrives.
+            # Closed events are still handled below, so uploaded previews get cleaned up.
+            for project in self._get_projects():
+                if project.is_direct_upload:
+                    self._record_event(
+                        project, "Build skipped for {event}, the project uses direct upload."
+                    )
+                    continue
+                if not project.external_builds_enabled:
+                    self._record_event(
+                        project, "Build skipped for {event}, pull request previews are disabled."
+                    )
+                    continue
+
                 external_version = get_or_create_external_version(
                     project=project,
                     version_data=external_version_data,
@@ -659,14 +715,18 @@ class GitHubAppWebhookHandler:
                 # If none one matches, it finishes here.
                 # However, if there are no webhook automation rules configured,
                 # we continue with the build as usual.
-                webhook_rules = project.automation_rules.filter(
-                    enabled=True,
-                    action__in=AutomationRule.BUILD_ACTIONS,
-                    # NOTE: we cannot use __contains on JSON field on SQLite because it's not supported.
-                    # We are using `rule.match_version` below to check this instead.
-                    # version_types__contains=EXTERNAL,
-                )
-                if webhook_rules.exists():
+                webhook_rules = [
+                    rule
+                    for rule in project.automation_rules.filter(
+                        enabled=True,
+                        action__in=AutomationRule.BUILD_ACTIONS,
+                        # NOTE: we cannot use __contains on JSON field on SQLite because it's not supported.
+                        # We are using `rule.match_version` below to check this instead.
+                        # version_types__contains=EXTERNAL,
+                    )
+                    if EXTERNAL in rule.version_types
+                ]
+                if webhook_rules:
                     rule_triggered = False
                     changed_files = self._get_changed_files_from_pull_request_event(
                         project,
@@ -675,7 +735,7 @@ class GitHubAppWebhookHandler:
                     commit_message = self._get_commit_message_from_pull_request_event(project)
                     labels = self._get_labels_from_pull_request_event()
 
-                    for rule in webhook_rules.iterator():
+                    for rule in webhook_rules:
                         if rule.match_version(version=external_version) and rule.match_webhook(
                             changed_files=changed_files,
                             commit_message=commit_message,
@@ -683,42 +743,51 @@ class GitHubAppWebhookHandler:
                         ):
                             log.info(
                                 "Automation rule matched, triggering build.",
-                                project_slug=project.slug,
                                 rule_id=rule.pk,
                                 rule_version_types=rule.version_types,
                                 version_slug=external_version.slug,
                                 version_type=EXTERNAL,
                             )
                             rule_triggered = True
-                            rule.run(external_version)
+                            rule.run(external_version, commit=external_version.identifier)
 
                             # We only trigger the first matching rule, to avoid triggering multiple builds for the same PR.
                             break
 
-                    if not rule_triggered:
-                        log.info(
-                            "No automation rule matched, skipping build.",
-                            project_slug=project.slug,
+                    if rule_triggered:
+                        self._record_event(
+                            project, "Build triggered by an automation rule for {event}."
+                        )
+                    else:
+                        self._record_event(
+                            project, "Build skipped for {event}, no automation rule matched."
                         )
                 else:
-                    trigger_build(
+                    _, build = trigger_build(
                         project=project,
                         version=external_version,
                         commit=external_version.identifier,
                         from_webhook=True,
                     )
+                    if build:
+                        self._record_event(
+                            project, "Build {build_id} triggered for {event}.", build_id=build.pk
+                        )
+                    else:
+                        self._record_event(project, "Build skipped for {event}.")
             return
 
         if action == "closed":
             # Queue the external version for deletion.
             for project in self._get_projects():
-                close_external_version(
-                    project=project,
-                    version_data=external_version_data,
-                )
+                if close_external_version(project=project, version_data=external_version_data):
+                    self._record_event(project, "Version deleted for closed {event}.")
+                else:
+                    self._record_event(project, "No version to delete for closed {event}.")
             return
 
         # We don't care about the other actions.
+        log.debug("Ignoring pull request action.", pr_action=action)
         return
 
     def _handle_organization_event(self):
@@ -806,9 +875,38 @@ class GitHubAppWebhookHandler:
         # A GitHub App receives this webhook by default and cannot unsubscribe from this event.
         # We don't need to do anything here for now.
 
+    def _record_event(self, project, detail, status_code=200, **context):
+        """
+        Log what we did with the event, and save it on the project's GitHub App integration.
+
+        ``detail`` is a sentence where ``{event}`` is replaced by the event's description,
+        like "pull request #42" or "push to main".
+        """
+        if self.event == "pull_request":
+            event = f"pull request #{self.data['pull_request']['number']}"
+        else:
+            version_name, _ = parse_version_from_ref(self.data["ref"])
+            event = f"push to {version_name}"
+        detail = detail.format(event=event, **context)
+        log.info("Recorded GitHub App event.", event_detail=detail)
+        integration = project.integrations.filter(integration_type=Integration.GITHUBAPP).first()
+        if integration:
+            # Only these two headers reach the task,
+            # and the signature must not be saved, so the payload can't be replayed.
+            HttpExchange.objects.create(
+                related_object=integration,
+                request_headers={"X-GitHub-Event": self.event, "X-GitHub-Delivery": self.event_id},
+                request_body=json.dumps(self.data),
+                response_body=json.dumps({"detail": detail}),
+                status_code=status_code,
+            )
+            HttpExchange.objects.delete_limit(integration, limit=25)
+
     def _get_projects(self):
         """
         Get all projects linked to the repository that triggered the event.
+
+        Each project's slug is bound to the logger while it's being handled.
 
         .. note::
 
@@ -816,8 +914,17 @@ class GitHubAppWebhookHandler:
         """
         remote_repository = self._get_remote_repository()
         if not remote_repository:
-            return Project.objects.none()
-        return remote_repository.projects.all()
+            # Debug only: the app is installed org-wide, so this fires for
+            # every event on every repository without a project.
+            log.debug(
+                "Repository not found in installation, skipping event.",
+                repository_id=self.data.get("repository", {}).get("id"),
+            )
+            return
+        for project in remote_repository.projects.all():
+            structlog.contextvars.bind_contextvars(project_slug=project.slug)
+            yield project
+        structlog.contextvars.unbind_contextvars("project_slug")
 
     def _get_remote_repository(self):
         """
@@ -900,7 +1007,6 @@ class GitHubAppWebhookHandler:
 
         gh_repository = installation.service.installation_client.get_repo(
             int(project.remote_repository.remote_id),
-            lazy=True,
         )
 
         if action == "synchronize":
@@ -931,7 +1037,6 @@ class GitHubAppWebhookHandler:
 
         gh_repository = installation.service.installation_client.get_repo(
             int(project.remote_repository.remote_id),
-            lazy=True,
         )
 
         gh_commit = gh_repository.get_commit(
@@ -965,5 +1070,5 @@ def handle_github_app_webhook(data: dict, event: str, event_id: str = "unknown")
         event_id=event_id,
     )
     log.info("Handling GitHub App webhook from Celery task.")
-    handler = GitHubAppWebhookHandler(data, event)
+    handler = GitHubAppWebhookHandler(data, event, event_id)
     handler.handle()

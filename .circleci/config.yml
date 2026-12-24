@@ -1,7 +1,7 @@
 # CI Pipeline
 #
 # Stage 1 (parallel):   checks, tests, tests-proxito
-# Stage 2 (parallel):   tests-search (needs ES), tests-embedapi (6 Sphinx versions)
+# Stage 2 (parallel):   tests-search (needs ES), tests-embedapi (4 Sphinx versions)
 # Stage 3:              coverage-report (combines and uploads to codecov)
 #
 # Stage 2 runs after tests and tests-proxito pass (but not checks,
@@ -16,8 +16,8 @@
 # Caching strategy:
 #   Each test job caches ~/.local/lib (tox packages) and .tox (virtualenvs
 #   with all deps). Both save_cache and restore_cache use an exact checksum
-#   key — on a cache miss (requirements changed), a full install runs and
-#   a new cache is saved. CircleCI keys are immutable (never overwritten).
+#   key — on a cache miss (requirements or the image's Python version changed),
+#   a full install runs and a new cache is saved. CircleCI keys are immutable (never overwritten).
 #   Bump "v1" in key names to bust all caches.
 #   See: https://circleci.com/docs/guides/optimize/caching/
 #
@@ -26,8 +26,6 @@
 #     both "search" and "proxito" (e.g. test_proxied_api.py). These need
 #     the ES sidecar AND proxito Django settings, so they run in
 #     tests-search with --ds=readthedocs.settings.proxito.test.
-#   - tests-embedapi uses tox<4 (tox.embedapi.ini isn't compatible with
-#     tox 4), so it can't use tox-uv.
 #   - Coverage files are copied to unique names (cp .coverage .coverage.tests)
 #     after each tox run because tox doesn't pass COVERAGE_FILE through to
 #     the test env. The coverage-report job combines them.
@@ -37,7 +35,7 @@
 version: 2.1
 
 orbs:
-  codecov: codecov/codecov@5.4.3
+  codecov: codecov/codecov@6.0.0
 
 commands:
   setup-checkout:
@@ -53,6 +51,23 @@ commands:
           name: Include ext-theme commit hash in cache key
           command: |
             git ls-remote https://github.com/readthedocs/ext-theme.git HEAD >> requirements-cache-key.txt
+      - run:
+          # The cached tox scripts and virtualenvs point to the image's Python,
+          # so a new Python release in the image needs a new cache.
+          name: Include Python version in cache key
+          command: python --version >> requirements-cache-key.txt
+
+  install-rclone:
+    description: Install the rclone version from the Ubuntu package production uses
+    steps:
+      # A pinned binary skips `apt update`, which took up to a minute.
+      - run:
+          name: Install rclone
+          command: |
+            curl -sSfL -o /tmp/rclone.zip https://downloads.rclone.org/v1.60.1/rclone-v1.60.1-linux-amd64.zip
+            unzip -qj /tmp/rclone.zip '*/rclone' -d /tmp
+            sudo install /tmp/rclone /usr/local/bin/rclone
+            rclone version
 
   skip-if-docs-only:
     description: Halt the job if only docs/ files changed
@@ -83,9 +98,12 @@ jobs:
     # Core tests — excludes search, proxito, and embed_api markers.
     # No Elasticsearch sidecar needed.
     docker:
-      - image: 'cimg/python:3.12'
+      - image: 'cimg/python:3.14'
         environment:
           PYTEST_COVERAGE: --cov-config .coveragerc --cov --no-cov-on-fail
+          # Docker reports the host's CPUs, so pytest-xdist's `-n auto` needs
+          # the job's vCPU count.
+          PYTEST_XDIST_AUTO_NUM_WORKERS: 4
     resource_class: large.gen2
     steps:
       - setup-checkout
@@ -93,11 +111,10 @@ jobs:
       - restore_cache:
           keys:
             - pip-tests-v2-{{ checksum "requirements-cache-key.txt" }}
-      - run: sudo apt update
-      - run: sudo apt install -y rclone
+      - install-rclone
       # tox-uv makes tox use uv for virtualenv creation and dep resolution.
       - run: pip install --user tox tox-uv
-      - run: tox -e py312
+      - run: tox -e py314
       - run: cp .coverage .coverage.tests
       - save_cache:
           key: pip-tests-v2-{{ checksum "requirements-cache-key.txt" }}
@@ -114,7 +131,7 @@ jobs:
     # Search tests — needs Elasticsearch sidecar.
     # Runs in Stage 2 to avoid starting ES on broken builds.
     docker:
-      - image: 'cimg/python:3.12'
+      - image: 'cimg/python:3.14'
         environment:
           PYTEST_COVERAGE: --cov-config .coveragerc --cov --no-cov-on-fail
       - image: 'docker.elastic.co/elasticsearch/elasticsearch:9.3.1'
@@ -131,8 +148,7 @@ jobs:
       - restore_cache:
           keys:
             - pip-search-v2-{{ checksum "requirements-cache-key.txt" }}
-      - run: sudo apt update
-      - run: sudo apt install -y rclone
+      - install-rclone
       - run: pip install --user tox tox-uv
       - run: tox -e search
       - run: cp .coverage .coverage.search
@@ -151,9 +167,10 @@ jobs:
     # Proxito tests — uses readthedocs.settings.proxito.test Django settings.
     # No Elasticsearch sidecar needed.
     docker:
-      - image: 'cimg/python:3.12'
+      - image: 'cimg/python:3.14'
         environment:
           PYTEST_COVERAGE: --cov-config .coveragerc --cov --no-cov-on-fail
+          PYTEST_XDIST_AUTO_NUM_WORKERS: 4
     resource_class: large.gen2
     steps:
       - setup-checkout
@@ -176,21 +193,19 @@ jobs:
             - .coverage.proxito
 
   tests-embedapi:
-    # Embed API tests — tests against 6 Sphinx versions.
-    # Requires tox<4 (tox.embedapi.ini is not compatible with tox 4).
+    # Embed API tests — tests against 4 Sphinx versions.
     docker:
-      - image: 'cimg/python:3.12'
+      - image: 'cimg/python:3.14'
     steps:
       - setup-checkout
       - skip-if-docs-only
       - restore_cache:
           keys:
-            - pip-embedapi-v2-{{ checksum "requirements-cache-key.txt" }}
-      - run: pip install --user 'tox<4'
-      - run: tox --version
+            - pip-embedapi-v3-{{ checksum "requirements-cache-key.txt" }}
+      - run: pip install --user tox tox-uv
       - run: tox -c tox.embedapi.ini
       - save_cache:
-          key: pip-embedapi-v2-{{ checksum "requirements-cache-key.txt" }}
+          key: pip-embedapi-v3-{{ checksum "requirements-cache-key.txt" }}
           paths:
             - ~/.local/lib
             - ~/.local/bin
@@ -200,7 +215,7 @@ jobs:
     # Combines coverage from tests, tests-search, and tests-proxito,
     # then uploads a single unified report to codecov.
     docker:
-      - image: 'cimg/python:3.12'
+      - image: 'cimg/python:3.14'
     steps:
       - checkout
       - attach_workspace:
@@ -220,7 +235,7 @@ jobs:
 
   checks:
     docker:
-      - image: 'cimg/python:3.12'
+      - image: 'cimg/python:3.14'
     steps:
       - setup-checkout
       # Recipe: https://pre-commit.com/#managing-ci-caches

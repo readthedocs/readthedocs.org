@@ -58,10 +58,10 @@ Setting the custom build configuration file
 -------------------------------------------
 
 Once you have added a Git repository to a project that needs a custom configuration file path,
-navigate to :menuselection:`Admin --> Settings` and add the path to the :guilabel:`Build configuration file` field.
+go to your project's :menuselection:`Settings` and add the path to the :guilabel:`Path for .readthedocs.yaml` field.
 
 .. image:: /img/screenshot-howto-build-configuration-file.png
-   :alt: Screenshot of where to find the :guilabel:`Build configuration file` setting.
+   :alt: Screenshot of where to find the :guilabel:`Path for .readthedocs.yaml` setting.
 
 After pressing :guilabel:`Save`,
 you need to ensure that relevant versions of your documentation are built again.
@@ -105,6 +105,6 @@ For a monorepo,
 it's not desirable to have changes in unrelated sub-folders trigger new builds.
 
 Therefore,
-you should consider setting up :doc:`conditional build cancellation rules </guides/build/skip-build>`.
+you should consider setting up :doc:`conditional build cancellation rules </guides/build/skip-or-cancel-builds>`.
 The configuration is added in each ``.readthedocs.yaml``,
 making it possible to write one conditional build rules per documentation project in the Monorepo 💯️

@@ -1,37 +1,51 @@
+import datetime
 import json
 
 import requests
 import structlog
 from django.conf import settings
+from django.contrib.contenttypes.models import ContentType
 from django.core.cache import cache
+from django.db.models import Exists
+from django.db.models import OuterRef
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
-from oauthlib.oauth2.rfc6749.errors import InvalidGrantError
-from oauthlib.oauth2.rfc6749.errors import TokenExpiredError
 
 from readthedocs import __version__
 from readthedocs.api.v2.utils import delete_versions_from_db
 from readthedocs.api.v2.utils import get_deleted_active_versions
 from readthedocs.api.v2.utils import run_version_automation_rules
 from readthedocs.api.v2.utils import sync_versions_to_db
+from readthedocs.builds.constants import ADMIT_LOCK_EXPIRE
+from readthedocs.builds.constants import ARCHIVE_LOCK_EXPIRE
 from readthedocs.builds.constants import BRANCH
+from readthedocs.builds.constants import BUILD_FINAL_STATES
+from readthedocs.builds.constants import BUILD_STATE_CANCELLED
+from readthedocs.builds.constants import BUILD_STATE_TRIGGERED
 from readthedocs.builds.constants import BUILD_STATUS_FAILURE
-from readthedocs.builds.constants import BUILD_STATUS_PENDING
+from readthedocs.builds.constants import BUILD_STATUS_SKIPPED
 from readthedocs.builds.constants import BUILD_STATUS_SUCCESS
 from readthedocs.builds.constants import EXTERNAL
 from readthedocs.builds.constants import EXTERNAL_VERSION_STATE_CLOSED
-from readthedocs.builds.constants import LOCK_EXPIRE
 from readthedocs.builds.constants import TAG
+from readthedocs.builds.ec2 import ensure_warm_buffer
 from readthedocs.builds.models import Build
 from readthedocs.builds.models import BuildConfig
 from readthedocs.builds.models import Version
 from readthedocs.builds.reporting import get_build_overview
 from readthedocs.builds.utils import memcache_lock
+from readthedocs.core.utils import admit_project_builds
 from readthedocs.core.utils import send_email
+from readthedocs.core.utils import sync_running_cache_key
 from readthedocs.core.utils import trigger_build
+from readthedocs.core.utils import trigger_sync_versions_isolated
+from readthedocs.core.utils import webhook_skipped_cache_key
 from readthedocs.core.utils.db import delete_in_batches
+from readthedocs.doc_builder.exceptions import BuildAppError
+from readthedocs.doc_builder.exceptions import BuildUserError
 from readthedocs.integrations.models import HttpExchange
+from readthedocs.notifications.constants import ERROR
 from readthedocs.notifications.models import Notification
 from readthedocs.oauth.notifications import MESSAGE_OAUTH_BUILD_STATUS_FAILURE
 from readthedocs.projects.models import Project
@@ -41,6 +55,22 @@ from readthedocs.worker import app
 
 
 log = structlog.get_logger(__name__)
+
+
+@app.task(queue="autoscaling", bind=True)
+def set_build_isolated_desired_capacity(self):
+    """
+    Keep the build-isolated fleet's desired capacity at "dispatched builds + buffer".
+
+    Runs every few seconds from beat.
+    """
+    lock_id = f"{self.name}-lock"
+    with memcache_lock(lock_id, lock_expire=10, app_identifier=self.app.oid) as acquired:
+        if not acquired:
+            log.warning("Build-isolated desired capacity task still locked.")
+            return False
+        ensure_warm_buffer()
+    return True
 
 
 @app.task(queue="web", bind=True)
@@ -55,7 +85,7 @@ def archive_builds_task(self, days=14, limit=200):
         return
 
     lock_id = "{0}-lock".format(self.name)
-    with memcache_lock(lock_id, LOCK_EXPIRE, self.app.oid) as acquired:
+    with memcache_lock(lock_id, ARCHIVE_LOCK_EXPIRE, self.app.oid) as acquired:
         if not acquired:
             log.warning("Archive Builds Task still locked")
             return False
@@ -79,7 +109,12 @@ def delete_closed_external_versions(limit=200, days=30 * 3):
     """
     Delete external versions that have been marked as closed after ``days``.
 
-    The commit status is updated to link to the build page, as the docs are removed.
+    The commit status is not re-sent. GitHub statuses belong to the commit, not
+    the PR, and are immutable once created, so the original one stays after the
+    PR is closed. Re-sending it months later only re-triggers other integrations.
+
+    See https://github.com/readthedocs/readthedocs.org/issues/13372 and
+    https://github.blog/news-insights/the-library/commit-status-api/
     """
     days_ago = timezone.now() - timezone.timedelta(days=days)
     queryset = Version.external.filter(
@@ -87,32 +122,85 @@ def delete_closed_external_versions(limit=200, days=30 * 3):
         modified__lte=days_ago,
     ).order_by("modified")[:limit]
     for version in queryset:
-        try:
-            last_build = version.last_build
-            if last_build:
-                status = BUILD_STATUS_PENDING
-                if last_build.finished:
-                    status = BUILD_STATUS_SUCCESS if last_build.success else BUILD_STATUS_FAILURE
-                send_build_status(
-                    build_pk=last_build.pk,
-                    commit=last_build.commit,
-                    status=status,
-                )
-        except (TokenExpiredError, InvalidGrantError):
-            log.info("Failed to send status due to expired/invalid token.")
-        except Exception:
-            log.exception(
-                "Failed to send status",
-                project_slug=version.project.slug,
-                version_slug=version.slug,
-            )
-        else:
-            log.info(
-                "Removing external version.",
-                project_slug=version.project.slug,
-                version_slug=version.slug,
-            )
-            version.delete()
+        log.info(
+            "Removing external version.",
+            project_slug=version.project.slug,
+            version_slug=version.slug,
+        )
+        version.delete()
+
+
+def finish_inactive_build(build):
+    """
+    Finish a build that has been detected as inactive.
+
+    The state of the build is set to cancelled, and a notification is attached
+    to the build to inform the user why it was terminated.
+
+    In case the build is still running, we also revoke the Celery task to cancel it.
+    """
+    # Decide the message before touching the build, since cancelling changes its state.
+    # An uploaded build still in the triggered state with no task is one whose
+    # complete call never came (see ``BuildQuerySet.pending_upload``),
+    # so the upload is what went missing, not the build.
+    message_id = BuildAppError.BUILD_TERMINATED_DUE_INACTIVITY
+    if build.is_uploaded and build.state == BUILD_STATE_TRIGGERED and not build.task_id:
+        message_id = BuildUserError.BUILD_ARTIFACTS_ZIP_NEVER_UPLOADED
+    log.info(
+        "Finishing inactive build.",
+        build_id=build.pk,
+        project_slug=build.project.slug,
+        version_slug=build.version_slug,
+    )
+    build.success = False
+    build.state = BUILD_STATE_CANCELLED
+    build.save()
+
+    # Tell Celery to cancel this task in case it's in a zombie state.
+    if build.task_id:
+        app.control.revoke(build.task_id, signal="SIGINT", terminate=True)
+
+    Notification.objects.add(
+        message_id=message_id,
+        attached_to=build,
+    )
+
+
+@app.task(queue="web")
+def finish_inactive_uploaded_builds():
+    """
+    Finish builds created using the upload API that are inactive.
+
+    - Finish builds that were never uploaded, and have been inactive past the expiration time.
+    - Finish builds where a post-upload task was triggered, but never finished.
+    """
+    expired = timezone.now() - datetime.timedelta(
+        seconds=settings.RTD_UPLOAD_API_UPLOAD_URL_EXPIRATION_TIME
+    )
+    # Finish builds where the upload was never completed.
+    # NOTE: select related on project, since finish_inactive_build uses it for logging.
+    expired_builds = (
+        Build.objects.pending_upload().filter(date__lt=expired).select_related("project")
+    )
+    for build in expired_builds:
+        finish_inactive_build(build)
+
+    # Finish builds that were uploaded, but didn't finish.
+    # NOTE: select related on project, since finish_inactive_build uses it for logging.
+    inactive_builds = (
+        Build.objects.filter(
+            is_uploaded=True,
+            # We don't have a health check for builds using the upload API,
+            # so finish any builds that haven't finished after 6 hours.
+            date__lt=timezone.now() - datetime.timedelta(hours=6),
+            # Limit to recent builds, so the query uses the index on ``date``.
+            date__gt=timezone.now() - datetime.timedelta(days=3),
+        )
+        .exclude(state__in=BUILD_FINAL_STATES)
+        .select_related("project")
+    )
+    for build in inactive_builds:
+        finish_inactive_build(build)
 
 
 @app.task(max_retries=1, default_retry_delay=60, queue="web")
@@ -136,7 +224,28 @@ def sync_versions_task(project_pk, tags_data, branches_data, **kwargs):
     :returns: `True` or `False` if the task succeeded.
     """
     project = Project.objects.get(pk=project_pk)
+    # Syncs for a project run one at a time, and webhooks that arrive
+    # while one is running share a single follow-up sync:
+    #
+    # 1. A webhook arrives and no sync is running: a sync is dispatched.
+    # 2. More webhooks arrive while it runs: nothing is dispatched,
+    #    they are only noted as skipped.
+    # 3. The sync ends here. If a webhook was skipped, start again from step 1.
+    #
+    # The running sync may have read the repository before a skipped webhook's change,
+    # the follow-up sync reads it after, so the last webhook is always covered.
+    try:
+        return _sync_versions(project, tags_data, branches_data)
+    finally:
+        webhook_skipped_key = webhook_skipped_cache_key(project)
+        webhook_was_skipped = cache.get(webhook_skipped_key)
+        cache.delete(webhook_skipped_key)
+        cache.delete(sync_running_cache_key(project))
+        if webhook_was_skipped:
+            trigger_sync_versions_isolated(project)
 
+
+def _sync_versions(project, tags_data, branches_data):
     # If the currently highest non-prerelease version is active, then make
     # the new latest version active as well.
     current_stable = project.get_original_stable_version()
@@ -219,12 +328,14 @@ def send_build_status(build_pk, commit, status):
 
     :param build_pk: Build primary key
     :param commit: commit sha of the pull/merge request
-    :param status: build status failed, pending, or success to be sent.
+    :param status: build status failed, pending, success, or skipped to be sent.
     """
     build = Build.objects.filter(pk=build_pk).select_related("version").first()
-    # Bulds without a verion shouldn't send status, it can happen when
+    # Builds without a version shouldn't send status, it can happen when
     # a build from a deleted version is being processed (race condition).
-    if not build or not build.version:
+    # Builds without a commit failed before checking out the repository,
+    # so there is no commit to report the status on.
+    if not build or not build.version or not commit:
         return
 
     structlog.contextvars.bind_contextvars(
@@ -266,6 +377,7 @@ def send_build_status(build_pk, commit, status):
             "url_connect_account": reverse("socialaccount_connections"),
         },
         dismissable=True,
+        send_email=True,
     )
 
     log.info("No social account or repository permission available, no build status sent.")
@@ -390,6 +502,21 @@ class BuildNotificationSender:
                     build_id=self.build.id,
                 )
 
+    def _get_error(self):
+        """Return the rendered error notification attached to the build, if any."""
+        try:
+            for notification in self.build.notifications.order_by("-created"):
+                message = notification.get_message()
+                if message and message.type == ERROR:
+                    return {
+                        "header": message.get_rendered_header(),
+                        "body": message.get_rendered_body(),
+                    }
+        except Exception:
+            # Send the email without the error rather than not at all.
+            log.exception("Failed to render build error for email.", build_id=self.build.pk)
+        return None
+
     def send_email(self, email):
         """Send email notifications for build failures."""
         protocol = "http" if settings.DEBUG else "https"
@@ -402,7 +529,10 @@ class BuildNotificationSender:
             },
             "build": {
                 "pk": self.build.pk,
+                "commit": self.build.commit[:8] if self.build.commit else None,
+                "commit_url": self.build.get_commit_url() if self.build.commit else None,
             },
+            "error": self._get_error(),
             "build_url": "{}://{}{}".format(
                 protocol,
                 settings.PRODUCTION_DOMAIN,
@@ -420,13 +550,7 @@ class BuildNotificationSender:
             ),
         }
 
-        if self.build.commit:
-            title = _("Failed: {project[name]} ({commit})").format(
-                commit=self.build.commit[:8],
-                **context,
-            )
-        else:
-            title = _("Failed: {project[name]} ({version[verbose_name]})").format(**context)
+        title = _("Build failed: {project[name]} ({version[verbose_name]})").format(**context)
 
         log.info(
             "Sending email notification.",
@@ -569,6 +693,7 @@ def check_and_disable_project_for_consecutive_failed_builds(project_slug, versio
             format_values={
                 "consecutive_failed_builds": consecutive_failed_builds,
             },
+            send_email=True,
         )
 
 
@@ -630,7 +755,11 @@ def delete_old_build_objects(
         for n, project in enumerate(projects, start=1):
             # Delete builds associated with versions, keeping
             # the most recent `keep_recent` builds per version.
-            for version in project.versions.exclude(builds=None).only("pk").iterator():
+            # NOTE: ``.exclude(builds=None)`` makes Postgres scan the whole builds table.
+            versions_with_builds = project.versions.filter(
+                Exists(Build.objects.filter(version=OuterRef("pk")))
+            )
+            for version in versions_with_builds.only("pk", "project_id").iterator():
                 builds_to_delete = version.builds.filter(date__lt=cutoff_date).order_by("-date")
                 n_builds_deleted = _delete_builds(
                     builds_to_delete, start=keep_recent, end=keep_recent + limit
@@ -693,3 +822,137 @@ def remove_build_commands_storage_paths(paths):
         build_commands_storage.delete_paths(paths)
     except Exception:
         log.info("Failed to delete build commands from storage.", exc_info=True)
+
+
+@app.task(queue="web")
+def run_post_build_tasks(build_pk):
+    """
+    Run the post-build work for a build from the build-isolated fleet.
+
+    Triggered from ``BuildViewSet`` when a build reaches a final state —
+    see ``perform_update`` there for the gating.
+
+    The Version is *not* updated here: ``built``, ``has_pdf`` and friends are
+    derived from the artifacts the build produced, which only the runner can see.
+    It PATCHes them itself before finishing.
+    """
+    # Avoid circular imports: readthedocs.projects.tasks imports from this module.
+    from readthedocs.doc_builder.exceptions import BuildCancelled
+    from readthedocs.projects.tasks.search import index_build
+    from readthedocs.projects.tasks.utils import purge_docs_cdn
+    from readthedocs.projects.tasks.utils import send_external_build_status
+
+    build = Build.objects.filter(pk=build_pk).select_related("project", "version").first()
+    if not build:
+        log.warning("Build not found; skipping post-build tasks.", build_id=build_pk)
+        return
+
+    structlog.contextvars.bind_contextvars(
+        build_id=build.pk,
+        project_slug=build.project.slug,
+        version_slug=build.version.slug if build.version else None,
+    )
+
+    if build.success:
+        if build.is_uploaded and build.version:
+            version = build.version
+            version.is_uploaded = True
+            version.save(update_fields=["is_uploaded"])
+
+        purge_docs_cdn.delay(version_id=build.version_id)
+        index_build.delay(build_id=build.pk)
+
+        if "readthedocsext.spamfighting" in settings.INSTALLED_APPS:
+            from readthedocsext.spamfighting.tasks import spam_check_after_build_complete  # noqa
+
+            spam_check_after_build_complete.delay(build_id=build.pk)
+
+        send_build_notifications.delay(
+            version_pk=build.version_id,
+            build_pk=build.pk,
+            event=WebHookEvent.BUILD_PASSED,
+        )
+
+        if build.commit and build.version:
+            send_external_build_status(
+                version_type=build.version.type,
+                build_pk=build.pk,
+                commit=build.commit,
+                status=BUILD_STATUS_SUCCESS,
+            )
+    else:
+        notification = (
+            Notification.objects.filter(
+                attached_to_content_type=ContentType.objects.get_for_model(Build),
+                attached_to_id=build.pk,
+            )
+            .order_by("-modified")
+            .first()
+        )
+        message_id = notification.message_id if notification else None
+
+        cancelled = message_id in (
+            BuildCancelled.CANCELLED_BY_USER,
+            BuildCancelled.SKIPPED_EXIT_CODE_183,
+        )
+        if not cancelled:
+            send_build_notifications.delay(
+                version_pk=build.version_id,
+                build_pk=build.pk,
+                event=WebHookEvent.BUILD_FAILED,
+            )
+
+        if build.commit and build.version:
+            status = BUILD_STATUS_FAILURE
+            if message_id == BuildCancelled.SKIPPED_EXIT_CODE_183:
+                # A build skipped via the magic exit code is reported to the Git
+                # provider as a success, so it doesn't block the pull request.
+                status = BUILD_STATUS_SKIPPED
+            send_external_build_status(
+                version_type=build.version.type,
+                build_pk=build.pk,
+                commit=build.commit,
+                status=status,
+            )
+
+        # Only community disables projects for repeated failures.
+        if not settings.ALLOW_PRIVATE_REPOS and build.version:
+            check_and_disable_project_for_consecutive_failed_builds.delay(
+                project_slug=build.project.slug,
+                version_slug=build.version.slug,
+            )
+
+
+@app.task(queue="web", bind=True)
+def admit_queued_builds(self):
+    """
+    Admit queued isolated builds as concurrency slots free up.
+
+    Runs periodically (every 5s; see the ``admit-queued-builds`` beat schedule).
+    For every project with builds waiting in ``triggered``, it runs the admission routine
+    (:func:`readthedocs.core.utils.admit_project_builds`), which dispatches as
+    many as there are free concurrency slots.
+    """
+    lock_id = "{0}-lock".format(self.name)
+    # Short expiry: a sweep killed mid-run (instance terminated, OOM) must not
+    # block admission for long.
+    with memcache_lock(lock_id, ADMIT_LOCK_EXPIRE, self.app.oid) as acquired:
+        if not acquired:
+            # A previous sweep is still running; skip this tick.
+            log.warning("Admit queued builds task still locked")
+            return
+
+        # Only projects with recently-triggered builds; the ``date`` index keeps
+        # this query fast even though it runs every few seconds.
+        project_ids = (
+            Build.objects.filter(
+                state=BUILD_STATE_TRIGGERED,
+                task_id__isnull=True,
+                is_uploaded=False,
+                date__gt=timezone.now() - timezone.timedelta(days=1),
+            )
+            .values_list("project_id", flat=True)
+            .distinct()
+        )
+        for project in Project.objects.filter(pk__in=project_ids):
+            admit_project_builds(project)

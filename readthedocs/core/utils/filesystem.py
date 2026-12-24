@@ -3,6 +3,20 @@ File system utilities.
 
 Provides wrappers around common path operations
 with some security checks in place.
+
+.. danger::
+
+   These helpers touch the user's checkout **from the host** and are **not
+   TOCTOU-safe**: a build command can swap a path for a symlink between the
+   check and the real ``open`` / ``rmtree`` and escape the docroot, crossing
+   the container → host boundary. **Never** use them on the checkout while the
+   user's build commands can be running -- use
+   :meth:`readthedocs.doc_builder.environments.BaseBuildEnvironment.read_file`
+   / :meth:`~readthedocs.doc_builder.environments.BaseBuildEnvironment.write_file`,
+   which run inside the container. The only sound host-side uses run when no
+   user code can: parsing the config before the build (:func:`safe_open`) and
+   clearing the checkout before the clone or after the container is gone
+   (:func:`safe_rmtree`).
 """
 
 import shutil
@@ -68,10 +82,14 @@ def safe_open(
 
     The extra *args and **kwargs will be passed to the open() method.
 
-    .. warning::
+    .. danger::
 
-       This operation isn't safe to TocTou (Time-of-check to Time-of-use) attacks.
-       Users shouldn't be able to change files while this operation is done.
+       Host-side and not TOCTOU-safe: a build command can swap the path for a
+       symlink between the checks and the open and escape the docroot. **Never**
+       use it on the checkout while the user's build commands can run; read
+       through the container with
+       :meth:`readthedocs.doc_builder.environments.BaseBuildEnvironment.read_file`
+       instead.
     """
     if allow_symlinks and not base_path:
         raise ValueError("base_path must be given if symlinks are allowed.")
@@ -162,6 +180,12 @@ def safe_rmtree(path, *args, **kwargs):
     https://docs.python.org/3/library/shutil.html#shutil.rmtree
 
     The extra *args and **kwargs will be passed to the rmtree() function.
+
+    .. danger::
+
+       Host-side and not TOCTOU-safe, like :func:`safe_open`. **Never** use it
+       while the user's build commands can run; only clear the checkout before
+       the clone or after the container is gone.
     """
     path = Path(path)
     if path.is_symlink():

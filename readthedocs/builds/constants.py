@@ -30,6 +30,15 @@ BUILD_FINAL_STATES = (
     BUILD_STATE_CANCELLED,
 )
 
+# Order a build moves through before reaching a final state.
+BUILD_STATE_ORDER = (
+    BUILD_STATE_TRIGGERED,
+    BUILD_STATE_CLONING,
+    BUILD_STATE_INSTALLING,
+    BUILD_STATE_BUILDING,
+    BUILD_STATE_UPLOADING,
+)
+
 BUILD_TYPES = (
     ("html", _("HTML")),
     ("pdf", _("PDF")),
@@ -47,7 +56,7 @@ INTERNAL = "internal"
 # Manager name for External Versions or Builds.
 # ie: Only pull request/merge request Versions and Builds.
 EXTERNAL = "external"
-EXTERNAL_TEXT = _("External")
+EXTERNAL_TEXT = _("Pull request")
 
 BRANCH = "branch"
 BRANCH_TEXT = _("Branch")
@@ -88,6 +97,10 @@ NON_REPOSITORY_VERSIONS = (
 BUILD_STATUS_FAILURE = "failed"
 BUILD_STATUS_PENDING = "pending"
 BUILD_STATUS_SUCCESS = "success"
+# Reported as success to the Git provider (so the pull request can merge),
+# but communicates in the description that the build was intentionally
+# skipped via exit code 183.
+BUILD_STATUS_SKIPPED = "skipped"
 
 # GitHub Build Statuses
 GITHUB_BUILD_STATUS_FAILURE = "failure"
@@ -115,6 +128,11 @@ SELECT_BUILD_STATUS = {
         "github": GITHUB_BUILD_STATUS_SUCCESS,
         "gitlab": GITLAB_BUILD_STATUS_SUCCESS,
         "description": "Read the Docs build succeeded!",
+    },
+    BUILD_STATUS_SKIPPED: {
+        "github": GITHUB_BUILD_STATUS_SUCCESS,
+        "gitlab": GITLAB_BUILD_STATUS_SUCCESS,
+        "description": "Read the Docs build skipped.",
     },
 }
 
@@ -159,7 +177,8 @@ BUILD_STATUS_CHOICES = ((BUILD_STATUS_NORMAL, "Normal"),)
 
 MAX_BUILD_COMMAND_SIZE = 1000000  # This keeps us under Azure's upload limit
 
-LOCK_EXPIRE = 60 * 180  # Lock expires in 3 hours
+ARCHIVE_LOCK_EXPIRE = 60 * 180  # Lock for the 15-minute build-archiving task (3hs)
+ADMIT_LOCK_EXPIRE = 30  # Lock for the 5-second admission sweep (30s)
 
 # All artifact types supported by Read the Docs.
 # They match the output directory (`_readthedocs/<artifact type>`)

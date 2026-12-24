@@ -19,12 +19,12 @@ def pretty_json_field(field, description, include_styles=False):
         if include_styles:
             formatter = HtmlFormatter(style="colorful")
             styles = "<style>" + formatter.get_style_defs() + "</style>"
-        return mark_safe(
-            '<div style="{}">{}</div>{}'.format(
-                "float: left;",
-                obj.formatted_json(field),
-                styles,
-            ),
+        # ``formatted_json`` already returns HTML-safe output, and ``styles``
+        # is generated, so both are inserted without double-escaping.
+        return format_html(
+            '<div style="float: left;">{}</div>{}',
+            obj.formatted_json(field),
+            mark_safe(styles),
         )
 
     inner.short_description = description
@@ -109,11 +109,10 @@ class IntegrationAdmin(admin.ModelAdmin):
                 HttpExchange._meta.app_label,
                 HttpExchange._meta.model_name,
             ),
+            query={"integrations__pk": obj.pk},
         )
         return format_html(
-            '<a href="{}?{}={}">{} HTTP transactions</a>',
+            '<a href="{}">{} HTTP transactions</a>',
             url,
-            "integrations__pk",
-            obj.pk,
             obj.exchanges.count(),
         )

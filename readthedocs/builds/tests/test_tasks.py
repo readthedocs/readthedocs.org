@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from textwrap import dedent
 from unittest import mock
 
@@ -8,8 +8,11 @@ from django.test import TestCase, override_settings
 from django.utils import timezone
 from django_dynamic_fixture import get
 
+from readthedocs.builds import tasks
 from readthedocs.builds.constants import (
     BRANCH,
+    BUILD_STATE_BUILDING,
+    BUILD_STATE_CANCELLED,
     BUILD_STATE_FINISHED,
     BUILD_STATE_TRIGGERED,
     EXTERNAL,
@@ -24,9 +27,12 @@ from readthedocs.builds.tasks import (
     check_and_disable_project_for_consecutive_failed_builds,
     delete_closed_external_versions,
     delete_old_build_objects,
+    finish_inactive_uploaded_builds,
     post_build_overview,
     remove_orphan_build_config,
+    run_post_build_tasks,
 )
+from readthedocs.doc_builder.exceptions import BuildAppError, BuildUserError
 from readthedocs.filetreediff.dataclasses import FileTreeDiff, FileTreeDiffFileStatus
 from readthedocs.notifications.models import Notification
 from readthedocs.oauth.constants import GITHUB_APP
@@ -209,7 +215,7 @@ class TestTasks(TestCase):
         version = project.versions.get(slug=LATEST)
 
         # Create BuildConfig objects
-        config_with_build = get(BuildConfig, data={"version": 2, "build": {"os": "ubuntu-20.04"}})
+        config_with_build = get(BuildConfig, data={"version": 2, "build": {"os": "ubuntu-24.04"}})
         orphan_config_1 = get(BuildConfig, data={"version": 2, "build": {"os": "ubuntu-22.04"}})
         orphan_config_2 = get(BuildConfig, data={"version": 2, "build": {"os": "ubuntu-24.04"}})
 
@@ -245,7 +251,7 @@ class TestTasks(TestCase):
         version = project.versions.get(slug=LATEST)
 
         # Create BuildConfig objects
-        config_1 = get(BuildConfig, data={"version": 2, "build": {"os": "ubuntu-20.04"}})
+        config_1 = get(BuildConfig, data={"version": 2, "build": {"os": "ubuntu-24.04"}})
         config_2 = get(BuildConfig, data={"version": 2, "build": {"os": "ubuntu-22.04"}})
 
         # Create Builds and manually assign the BuildConfig objects
@@ -321,6 +327,33 @@ class TestDeleteOldBuildObjects(TestCase):
 
         # None should be deleted since they are all recent.
         assert Build.objects.filter(version=version).count() == 5
+
+    def test_version_deleted_while_running(self):
+        """A version deleted by another task during the run doesn't stop the task."""
+        project = get(Project)
+        versions = [
+            project.versions.get(slug=LATEST),
+            get(Version, project=project, slug="one"),
+            get(Version, project=project, slug="two"),
+        ]
+        for version in versions:
+            for i in range(3):
+                self._create_old_build(project, version, days_old=400 + i)
+
+        original_delete_builds = tasks._delete_builds
+        calls = []
+
+        def delete_pending_version(builds, start, end):
+            calls.append(builds)
+            if len(calls) == 1:
+                project.versions.exclude(pk=builds.first().version_id).first().delete()
+            return original_delete_builds(builds, start=start, end=end)
+
+        with mock.patch.object(tasks, "_delete_builds", side_effect=delete_pending_version):
+            delete_old_build_objects.delay(days=365, keep_recent=2, start=0)
+
+        assert project.versions.count() == 2
+        assert [version.builds.count() for version in project.versions.all()] == [2, 2]
 
     def test_builds_within_keep_recent_are_not_deleted(self):
         """The most recent `keep_recent` builds per version are never deleted, even if old."""
@@ -507,6 +540,12 @@ class TestPostBuildOverview(TestCase):
             state=BUILD_STATE_FINISHED,
             success=True,
         )
+        get(
+            BuildCommandResult,
+            build=self.current_version_build,
+            start_time=datetime(2026, 9, 17, 8, 50, tzinfo=UTC),
+            end_time=datetime(2026, 9, 17, 8, 53, tzinfo=UTC),
+        )
 
     @mock.patch.object(GitHubAppService, "post_comment")
     @mock.patch("readthedocs.builds.reporting.get_diff")
@@ -526,21 +565,14 @@ class TestPostBuildOverview(TestCase):
         post_build_overview(build_pk=self.current_version_build.pk)
         expected_comment = dedent(
             f"""
-            ### Documentation build overview
+            📖 3 files changed · 1 added · 1 modified · 1 deleted
 
-            > 📚 [My project](https://readthedocs.org/projects/my-project/) | 🛠️ Build [#{self.current_version_build.id}](https://readthedocs.org/projects/my-project/builds/{self.current_version_build.id}/) | 📁 Comparing 5678abcd against [latest](http://my-project.readthedocs.io/en/latest/) (1234abcd)
+            - `+` [`changes.html`](http://my-project--1.readthedocs.build/en/1/changes.html)
+            - `±` [`index.html`](http://my-project--1.readthedocs.build/en/1/index.html)
+            - `-` `deleteme.html` · [add redirect](https://readthedocs.org/dashboard/my-project/redirects/create/?redirect_type=page&from_url=/deleteme.html)
 
-            [<kbd> &nbsp; 🔍 Preview build &nbsp; </kbd>](http://my-project--1.readthedocs.build/en/1/)
-
-
-            <details open>
-            <summary>3 files changed</summary>
-            <br>
-            <code>+</code> <a href="http://my-project--1.readthedocs.build/en/1/changes.html"><code>changes.html</code></a><br>
-            <code>±</code> <a href="http://my-project--1.readthedocs.build/en/1/index.html"><code>index.html</code></a><br>
-            <code>-</code> <a href="http://my-project--1.readthedocs.build/en/1/deleteme.html"><code>deleteme.html</code></a><br>
-            </details>
-
+            ---
+            [Preview](http://my-project--1.readthedocs.build/en/1/) · [build overview](https://readthedocs.org/projects/my-project/builds/{self.current_version_build.id}/) · My project · built Sept. 17, 2026, 8:53 a.m. UTC
             """
         )
         post_comment.assert_called_once_with(
@@ -551,7 +583,7 @@ class TestPostBuildOverview(TestCase):
 
     @mock.patch.object(GitHubAppService, "post_comment")
     @mock.patch("readthedocs.builds.reporting.get_diff")
-    def test_post_build_overview_more_than_5_files(self, get_diff, post_comment):
+    def test_post_build_overview_more_than_10_files(self, get_diff, post_comment):
         get_diff.return_value = FileTreeDiff(
             current_version=self.current_version,
             current_version_build=self.current_version_build,
@@ -559,42 +591,40 @@ class TestPostBuildOverview(TestCase):
             base_version_build=self.base_version_build,
             files=[
                 ("index.html", FileTreeDiffFileStatus.modified),
+                ("one.html", FileTreeDiffFileStatus.modified),
+                ("two.html", FileTreeDiffFileStatus.modified),
+                ("three.html", FileTreeDiffFileStatus.modified),
+                ("four.html", FileTreeDiffFileStatus.modified),
+                ("five.html", FileTreeDiffFileStatus.modified),
+                ("six.html", FileTreeDiffFileStatus.modified),
+                ("seven.html", FileTreeDiffFileStatus.modified),
+                ("eight.html", FileTreeDiffFileStatus.modified),
                 ("changes.html", FileTreeDiffFileStatus.added),
                 ("deleteme.html", FileTreeDiffFileStatus.deleted),
-                ("one.html", FileTreeDiffFileStatus.modified),
-                ("three.html", FileTreeDiffFileStatus.modified),
-                ("two.html", FileTreeDiffFileStatus.modified),
             ],
             outdated=False,
         )
         post_build_overview(build_pk=self.current_version_build.pk)
         expected_comment = dedent(
             f"""
-            ### Documentation build overview
-
-            > 📚 [My project](https://readthedocs.org/projects/my-project/) | 🛠️ Build [#{self.current_version_build.id}](https://readthedocs.org/projects/my-project/builds/{self.current_version_build.id}/) | 📁 Comparing 5678abcd against [latest](http://my-project.readthedocs.io/en/latest/) (1234abcd)
-
-            [<kbd> &nbsp; 🔍 Preview build &nbsp; </kbd>](http://my-project--1.readthedocs.build/en/1/)
-
-
             <details>
-            <summary>6 files changed · <code>+</code> 1 added · <code>±</code> 4 modified · <code>-</code> 1 deleted</summary>
-            <br>
+            <summary>📖 11 files changed · 1 added · 9 modified · 1 deleted</summary>
 
-            `+` **Added**
-            - [`changes.html`](http://my-project--1.readthedocs.build/en/1/changes.html)
-
-            `±` **Modified**
-            - [`index.html`](http://my-project--1.readthedocs.build/en/1/index.html)
-            - [`one.html`](http://my-project--1.readthedocs.build/en/1/one.html)
-            - [`three.html`](http://my-project--1.readthedocs.build/en/1/three.html)
-            - [`two.html`](http://my-project--1.readthedocs.build/en/1/two.html)
-
-            `-` **Deleted**
-            - [`deleteme.html`](http://my-project--1.readthedocs.build/en/1/deleteme.html)
-
+            - `+` [`changes.html`](http://my-project--1.readthedocs.build/en/1/changes.html)
+            - `±` [`eight.html`](http://my-project--1.readthedocs.build/en/1/eight.html)
+            - `±` [`five.html`](http://my-project--1.readthedocs.build/en/1/five.html)
+            - `±` [`four.html`](http://my-project--1.readthedocs.build/en/1/four.html)
+            - `±` [`index.html`](http://my-project--1.readthedocs.build/en/1/index.html)
+            - `±` [`one.html`](http://my-project--1.readthedocs.build/en/1/one.html)
+            - `±` [`seven.html`](http://my-project--1.readthedocs.build/en/1/seven.html)
+            - `±` [`six.html`](http://my-project--1.readthedocs.build/en/1/six.html)
+            - `±` [`three.html`](http://my-project--1.readthedocs.build/en/1/three.html)
+            - `±` [`two.html`](http://my-project--1.readthedocs.build/en/1/two.html)
+            - `-` `deleteme.html` · [add redirect](https://readthedocs.org/dashboard/my-project/redirects/create/?redirect_type=page&from_url=/deleteme.html)
             </details>
 
+            ---
+            [Preview](http://my-project--1.readthedocs.build/en/1/) · [build overview](https://readthedocs.org/projects/my-project/builds/{self.current_version_build.id}/) · My project · built Sept. 17, 2026, 8:53 a.m. UTC
             """
         )
 
@@ -603,6 +633,24 @@ class TestPostBuildOverview(TestCase):
             comment=expected_comment,
             create_new=True,
         )
+
+    @mock.patch.object(GitHubAppService, "post_comment")
+    @mock.patch("readthedocs.builds.reporting.get_diff")
+    def test_post_build_overview_without_commands_uses_build_date(self, get_diff, post_comment):
+        self.current_version_build.commands.all().delete()
+        self.current_version_build.date = datetime(2026, 9, 17, 9, 12, tzinfo=UTC)
+        self.current_version_build.save()
+        get_diff.return_value = FileTreeDiff(
+            current_version=self.current_version,
+            current_version_build=self.current_version_build,
+            base_version=self.base_version,
+            base_version_build=self.base_version_build,
+            files=[("index.html", FileTreeDiffFileStatus.modified)],
+            outdated=False,
+        )
+        post_build_overview(build_pk=self.current_version_build.pk)
+        comment = post_comment.call_args.kwargs["comment"]
+        assert comment.endswith("· My project · built Sept. 17, 2026, 9:12 a.m. UTC\n")
 
     @mock.patch.object(GitHubAppService, "post_comment")
     @mock.patch("readthedocs.builds.reporting.get_diff")
@@ -618,15 +666,10 @@ class TestPostBuildOverview(TestCase):
         post_build_overview(build_pk=self.current_version_build.pk)
         expected_comment = dedent(
             f"""
-            ### Documentation build overview
+            📖 No files changed
 
-            > 📚 [My project](https://readthedocs.org/projects/my-project/) | 🛠️ Build [#{self.current_version_build.id}](https://readthedocs.org/projects/my-project/builds/{self.current_version_build.id}/) | 📁 Comparing 5678abcd against [latest](http://my-project.readthedocs.io/en/latest/) (1234abcd)
-
-            [<kbd> &nbsp; 🔍 Preview build &nbsp; </kbd>](http://my-project--1.readthedocs.build/en/1/)
-
-
-            No files changed.
-
+            ---
+            [Preview](http://my-project--1.readthedocs.build/en/1/) · [build overview](https://readthedocs.org/projects/my-project/builds/{self.current_version_build.id}/) · My project · built Sept. 17, 2026, 8:53 a.m. UTC
             """
         )
 
@@ -634,6 +677,92 @@ class TestPostBuildOverview(TestCase):
             build=self.current_version_build,
             comment=expected_comment,
             create_new=False,
+        )
+
+    @mock.patch.object(GitHubAppService, "post_comment")
+    @mock.patch("readthedocs.builds.reporting.get_diff")
+    def test_post_build_overview_single_kind_truncated(self, get_diff, post_comment):
+        get_diff.return_value = FileTreeDiff(
+            current_version=self.current_version,
+            current_version_build=self.current_version_build,
+            base_version=self.base_version,
+            base_version_build=self.base_version_build,
+            files=[
+                ("page-01.html", FileTreeDiffFileStatus.modified),
+                ("page-02.html", FileTreeDiffFileStatus.modified),
+                ("page-03.html", FileTreeDiffFileStatus.modified),
+                ("page-04.html", FileTreeDiffFileStatus.modified),
+                ("page-05.html", FileTreeDiffFileStatus.modified),
+                ("page-06.html", FileTreeDiffFileStatus.modified),
+                ("page-07.html", FileTreeDiffFileStatus.modified),
+                ("page-08.html", FileTreeDiffFileStatus.modified),
+                ("page-09.html", FileTreeDiffFileStatus.modified),
+                ("page-10.html", FileTreeDiffFileStatus.modified),
+                ("page-11.html", FileTreeDiffFileStatus.modified),
+                ("page-12.html", FileTreeDiffFileStatus.modified),
+            ],
+            outdated=False,
+        )
+        post_build_overview(build_pk=self.current_version_build.pk)
+        expected_comment = dedent(
+            f"""
+            <details>
+            <summary>📖 12 files modified</summary>
+
+            - `±` [`page-01.html`](http://my-project--1.readthedocs.build/en/1/page-01.html)
+            - `±` [`page-02.html`](http://my-project--1.readthedocs.build/en/1/page-02.html)
+            - `±` [`page-03.html`](http://my-project--1.readthedocs.build/en/1/page-03.html)
+            - `±` [`page-04.html`](http://my-project--1.readthedocs.build/en/1/page-04.html)
+            - `±` [`page-05.html`](http://my-project--1.readthedocs.build/en/1/page-05.html)
+            - `±` [`page-06.html`](http://my-project--1.readthedocs.build/en/1/page-06.html)
+            - `±` [`page-07.html`](http://my-project--1.readthedocs.build/en/1/page-07.html)
+            - `±` [`page-08.html`](http://my-project--1.readthedocs.build/en/1/page-08.html)
+            - `±` [`page-09.html`](http://my-project--1.readthedocs.build/en/1/page-09.html)
+            - `±` [`page-10.html`](http://my-project--1.readthedocs.build/en/1/page-10.html)
+            - *and 2 more modified*
+            </details>
+
+            ---
+            [Preview](http://my-project--1.readthedocs.build/en/1/) · [build overview](https://readthedocs.org/projects/my-project/builds/{self.current_version_build.id}/) · My project · built Sept. 17, 2026, 8:53 a.m. UTC
+            """
+        )
+        post_comment.assert_called_once_with(
+            build=self.current_version_build,
+            comment=expected_comment,
+            create_new=True,
+        )
+
+    @mock.patch.object(GitHubAppService, "post_comment")
+    @mock.patch("readthedocs.builds.reporting.get_diff")
+    def test_post_build_overview_single_kind_inline(self, get_diff, post_comment):
+        """One kind of change under the limit: the headline names it, rows stay unwrapped."""
+        get_diff.return_value = FileTreeDiff(
+            current_version=self.current_version,
+            current_version_build=self.current_version_build,
+            base_version=self.base_version,
+            base_version_build=self.base_version_build,
+            files=[
+                ("legacy/old.html", FileTreeDiffFileStatus.deleted),
+                ("legacy/older.html", FileTreeDiffFileStatus.deleted),
+            ],
+            outdated=False,
+        )
+        post_build_overview(build_pk=self.current_version_build.pk)
+        expected_comment = dedent(
+            f"""
+            📖 2 files deleted
+
+            - `-` `legacy/old.html` · [add redirect](https://readthedocs.org/dashboard/my-project/redirects/create/?redirect_type=page&from_url=/legacy/old.html)
+            - `-` `legacy/older.html` · [add redirect](https://readthedocs.org/dashboard/my-project/redirects/create/?redirect_type=page&from_url=/legacy/older.html)
+
+            ---
+            [Preview](http://my-project--1.readthedocs.build/en/1/) · [build overview](https://readthedocs.org/projects/my-project/builds/{self.current_version_build.id}/) · My project · built Sept. 17, 2026, 8:53 a.m. UTC
+            """
+        )
+        post_comment.assert_called_once_with(
+            build=self.current_version_build,
+            comment=expected_comment,
+            create_new=True,
         )
 
     @mock.patch.object(GitHubAppService, "post_comment")
@@ -659,3 +788,104 @@ class TestPostBuildOverview(TestCase):
         assert self.current_version.is_external
         post_build_overview(build_pk=self.current_version_build.pk)
         post_comment.assert_not_called()
+
+
+@mock.patch("readthedocs.builds.tasks.send_build_notifications")
+@mock.patch("readthedocs.projects.tasks.utils.purge_docs_cdn")
+@mock.patch("readthedocs.projects.tasks.search.index_build")
+class TestRunPostBuildTasks(TestCase):
+    def setUp(self):
+        self.project = get(Project)
+        self.version = get(Version, project=self.project)
+
+    def test_successful_build_purges_cdn(self, index_build, purge_docs_cdn, send_build_notifications):
+        build = get(Build, project=self.project, version=self.version, success=True)
+
+        run_post_build_tasks(build_pk=build.pk)
+
+        purge_docs_cdn.delay.assert_called_once_with(version_id=self.version.pk)
+        index_build.delay.assert_called_once_with(build_id=build.pk)
+
+    def test_failed_build_does_not_purge_cdn(self, index_build, purge_docs_cdn, send_build_notifications):
+        build = get(Build, project=self.project, version=self.version, success=False)
+
+        run_post_build_tasks(build_pk=build.pk)
+
+        purge_docs_cdn.delay.assert_not_called()
+        index_build.delay.assert_not_called()
+
+
+class TestFinishInactiveUploadedBuilds(TestCase):
+    def setUp(self):
+        self.project = get(Project)
+        self.version = get(Version, project=self.project)
+
+    def _uploaded_build(self, *, minutes_ago, state=BUILD_STATE_TRIGGERED, task_id=None):
+        build = get(
+            Build,
+            project=self.project,
+            version=self.version,
+            state=state,
+            is_uploaded=True,
+            task_id=task_id,
+        )
+        Build.objects.filter(pk=build.pk).update(
+            date=timezone.now() - timedelta(minutes=minutes_ago),
+        )
+        build.refresh_from_db()
+        return build
+
+    def _notification_ids(self, build):
+        return list(build.notifications.values_list("message_id", flat=True))
+
+    @override_settings(RTD_UPLOAD_API_UPLOAD_URL_EXPIRATION_TIME=30 * 60)
+    def test_expired_pending_upload_is_cancelled_with_upload_note(self):
+        build = self._uploaded_build(minutes_ago=31)
+
+        finish_inactive_uploaded_builds()
+
+        build.refresh_from_db()
+        assert build.state == BUILD_STATE_CANCELLED
+        assert not build.success
+        assert self._notification_ids(build) == [
+            BuildUserError.BUILD_ARTIFACTS_ZIP_NEVER_UPLOADED
+        ]
+
+    @override_settings(RTD_UPLOAD_API_UPLOAD_URL_EXPIRATION_TIME=30 * 60)
+    def test_recent_pending_upload_is_left_alone(self):
+        build = self._uploaded_build(minutes_ago=5)
+
+        finish_inactive_uploaded_builds()
+
+        build.refresh_from_db()
+        assert build.state == BUILD_STATE_TRIGGERED
+        assert self._notification_ids(build) == []
+
+    def test_stuck_processing_older_than_three_days_is_left_alone(self):
+        build = self._uploaded_build(
+            minutes_ago=4 * 24 * 60,
+            state=BUILD_STATE_BUILDING,
+            task_id="task-id",
+        )
+
+        finish_inactive_uploaded_builds()
+
+        build.refresh_from_db()
+        assert build.state == BUILD_STATE_BUILDING
+
+    @mock.patch("readthedocs.builds.tasks.app")
+    def test_stuck_processing_keeps_generic_inactivity_note(self, app):
+        build = self._uploaded_build(
+            minutes_ago=7 * 60,
+            state=BUILD_STATE_BUILDING,
+            task_id="task-id",
+        )
+
+        finish_inactive_uploaded_builds()
+
+        build.refresh_from_db()
+        assert build.state == BUILD_STATE_CANCELLED
+        assert self._notification_ids(build) == [
+            BuildAppError.BUILD_TERMINATED_DUE_INACTIVITY
+        ]
+        app.control.revoke.assert_called_once()

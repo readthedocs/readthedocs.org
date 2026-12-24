@@ -12,6 +12,7 @@ from django_dynamic_fixture import get
 from readthedocs.builds.constants import EXTERNAL, LATEST, LATEST_VERBOSE_NAME, STABLE, TAG, BRANCH
 from readthedocs.builds.models import Version
 from readthedocs.core.forms import RichValidationError
+from readthedocs.core.permissions import AdminPermission
 from readthedocs.oauth.models import RemoteRepository, RemoteRepositoryRelation
 from readthedocs.organizations.models import Organization, Team
 from readthedocs.projects.constants import (
@@ -43,6 +44,7 @@ from readthedocs.projects.models import (
     WebHookEvent,
 )
 from readthedocs.projects.validators import MAX_SIZE_ENV_VARS_PER_PROJECT
+from readthedocs.sso.models import SSOIntegration
 
 
 class TestProjectForms(TestCase):
@@ -61,8 +63,8 @@ class TestProjectForms(TestCase):
             ("github.com/humitos/foo", False),
             ("https://github.com/|/foo", False),
             ("git://github.com/&&/foo", False),
+            ("git://github.com/humitos/foo", False),
             # Valid
-            ("git://github.com/humitos/foo", True),
             ("http://github.com/humitos/foo", True),
             ("https://github.com/humitos/foo", True),
             ("http://gitlab.com/humitos/foo", True),
@@ -109,6 +111,17 @@ class TestProjectForms(TestCase):
                 }
                 form = ProjectBasicsForm(initial)
                 self.assertEqual(form.is_valid(), valid, msg=url)
+
+    @override_settings(DEBUG=True)
+    def test_git_scheme_allowed_in_debug(self):
+        initial = {
+            "name": "foo",
+            "repo_type": "git",
+            "repo": "git://10.10.0.1/readthedocs.org",
+            "language": "en",
+        }
+        form = ProjectBasicsForm(initial)
+        assert form.is_valid(), form.errors
 
     def test_empty_slug(self):
         initial = {
@@ -728,6 +741,90 @@ class TestProjectPrevalidationFormsWithOrganizations(TestCase):
         self.assertTrue(form_manual.is_valid())
         self.assertEqual(form_manual.errors, {})
 
+    def _enable_sso(self, provider):
+        get(
+            SSOIntegration,
+            organization=self.organization,
+            provider=provider,
+            saml_app=None,
+        )
+
+    def _assert_prevalidation_error(self, user, header):
+        for form_class in (ProjectAutomaticForm, ProjectManualForm):
+            form = form_class(user=user)
+            with self.assertRaises(RichValidationError) as cm:
+                form.clean_prevalidation()
+            assert cm.exception.header == header
+            assert not form.is_valid()
+
+    def _assert_prevalidation_valid(self, user):
+        for form_class in (ProjectAutomaticForm, ProjectManualForm):
+            form = form_class(user=user)
+            form.clean_prevalidation()
+            assert form.is_valid()
+
+    @mock.patch.object(AdminPermission, "has_sso_enabled", return_value=True)
+    def test_form_prevalidation_admin_user_with_vcs_sso(self, has_sso_enabled):
+        self._enable_sso(SSOIntegration.PROVIDER_ALLAUTH)
+        self._assert_prevalidation_error(
+            self.user_admin,
+            "Organization single sign-on enabled",
+        )
+        has_sso_enabled.assert_called_with(
+            self.user_admin,
+            provider=SSOIntegration.PROVIDER_ALLAUTH,
+        )
+
+    def test_form_prevalidation_admin_user_with_vcs_sso_without_sso_message(self):
+        self._enable_sso(SSOIntegration.PROVIDER_ALLAUTH)
+        self._assert_prevalidation_error(
+            self.user_admin,
+            "Admin permission required",
+        )
+
+    @mock.patch.object(AdminPermission, "has_sso_enabled", return_value=True)
+    def test_form_prevalidation_owner_user_with_vcs_sso(self, has_sso_enabled):
+        self._enable_sso(SSOIntegration.PROVIDER_ALLAUTH)
+
+        # Projects can only be imported from a connected repository.
+        form_auto = ProjectAutomaticForm(user=self.user_owner)
+        form_auto.clean_prevalidation()
+        assert form_auto.is_valid()
+
+        form_manual = ProjectManualForm(user=self.user_owner)
+        with self.assertRaises(RichValidationError) as cm:
+            form_manual.clean_prevalidation()
+        assert cm.exception.header == "Organization single sign-on enabled"
+        assert not form_manual.is_valid()
+
+    @mock.patch.object(AdminPermission, "has_sso_enabled", return_value=True)
+    def test_form_prevalidation_owner_user_with_vcs_sso_and_other_organization(
+        self, has_sso_enabled
+    ):
+        self._enable_sso(SSOIntegration.PROVIDER_ALLAUTH)
+        get(Organization, owners=[self.user_owner], projects=[])
+        self._assert_prevalidation_valid(self.user_owner)
+
+    @mock.patch.object(AdminPermission, "has_sso_enabled", return_value=True)
+    def test_form_prevalidation_admin_user_with_vcs_sso_and_other_organization(
+        self, has_sso_enabled
+    ):
+        self._enable_sso(SSOIntegration.PROVIDER_ALLAUTH)
+        other_organization = get(Organization, projects=[])
+        get(
+            Team,
+            access="admin",
+            organization=other_organization,
+            members=[self.user_admin],
+        )
+        self._assert_prevalidation_valid(self.user_admin)
+
+    def test_form_prevalidation_admin_user_with_non_vcs_sso(self):
+        for provider in (SSOIntegration.PROVIDER_EMAIL, SSOIntegration.PROVIDER_SAML):
+            SSOIntegration.objects.filter(organization=self.organization).delete()
+            self._enable_sso(provider)
+            self._assert_prevalidation_valid(self.user_admin)
+
 
 class TestTranslationForms(TestCase):
     def setUp(self):
@@ -1340,6 +1437,96 @@ class TestAddonsConfigForm(TestCase):
             "The flyout sorting custom pattern is required when selecting a custom pattern.",
             form.errors["__all__"][0],
         )
+
+
+class TestAddonsConfigFormOptionsBaseVersion(TestCase):
+    def setUp(self):
+        self.project = get(Project)
+        # DDF creates a single initial version; normalize to a known set.
+        self.project.versions.all().delete()
+        self.internal_v1 = get(
+            Version, project=self.project, slug="v1", verbose_name="v1", type=BRANCH
+        )
+        self.internal_stable = get(
+            Version,
+            project=self.project,
+            slug="stable",
+            verbose_name="stable",
+            type=TAG,
+        )
+        self.external_pr = get(
+            Version,
+            project=self.project,
+            slug="123",
+            verbose_name="123",
+            type=EXTERNAL,
+        )
+        self.other_project_version = get(Version, slug="v1", type=BRANCH)
+
+    def _base_data(self, **overrides):
+        data = {
+            "enabled": True,
+            "options_root_selector": "main",
+            "analytics_enabled": False,
+            "doc_diff_enabled": False,
+            "filetreediff_enabled": True,
+            "filetreediff_ignored_files": "",
+            "flyout_enabled": True,
+            "flyout_sorting": ADDONS_FLYOUT_SORTING_CALVER,
+            "flyout_sorting_latest_stable_at_beginning": True,
+            "flyout_sorting_custom_pattern": None,
+            "flyout_position": "bottom-left",
+            "hotkeys_enabled": False,
+            "search_enabled": False,
+            "linkpreviews_enabled": False,
+            "notifications_enabled": True,
+            "notifications_show_on_latest": True,
+            "notifications_show_on_non_stable": True,
+            "notifications_show_on_external": True,
+        }
+        data.update(overrides)
+        return data
+
+    def test_queryset_only_includes_project_internal_versions(self):
+        form = AddonsConfigForm(project=self.project)
+        queryset = form.fields["options_base_version"].queryset
+        assert set(queryset) == {self.internal_v1, self.internal_stable}
+
+    def test_selecting_internal_version_saves(self):
+        form = AddonsConfigForm(
+            data=self._base_data(options_base_version=self.internal_v1.pk),
+            project=self.project,
+        )
+        assert form.is_valid(), form.errors
+        form.save()
+        self.project.addons.refresh_from_db()
+        assert self.project.addons.options_base_version == self.internal_v1
+
+    def test_selecting_external_version_rejected(self):
+        form = AddonsConfigForm(
+            data=self._base_data(options_base_version=self.external_pr.pk),
+            project=self.project,
+        )
+        assert not form.is_valid()
+        assert "options_base_version" in form.errors
+
+    def test_selecting_other_project_version_rejected(self):
+        form = AddonsConfigForm(
+            data=self._base_data(options_base_version=self.other_project_version.pk),
+            project=self.project,
+        )
+        assert not form.is_valid()
+        assert "options_base_version" in form.errors
+
+    def test_blank_selection_allowed(self):
+        form = AddonsConfigForm(
+            data=self._base_data(options_base_version=""),
+            project=self.project,
+        )
+        assert form.is_valid(), form.errors
+        form.save()
+        self.project.addons.refresh_from_db()
+        assert self.project.addons.options_base_version is None
 
 
 class TestProjectPullRequestForm(TestCase):

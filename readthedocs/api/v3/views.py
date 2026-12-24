@@ -40,6 +40,7 @@ from readthedocs.oauth.models import RemoteRepository
 from readthedocs.oauth.models import RemoteRepositoryRelation
 from readthedocs.organizations.models import Organization
 from readthedocs.organizations.models import Team
+from readthedocs.projects.constants import SUBPROJECT_ALIAS_REGEX
 from readthedocs.projects.models import Domain
 from readthedocs.projects.models import EnvironmentVariable
 from readthedocs.projects.models import Project
@@ -83,6 +84,8 @@ from .serializers import TeamSerializer
 from .serializers import UserSerializer
 from .serializers import VersionSerializer
 from .serializers import VersionUpdateSerializer
+from .throttling import PollingAnonRateThrottle
+from .throttling import PollingUserRateThrottle
 
 
 class APIv3Settings:
@@ -281,6 +284,9 @@ class SubprojectRelationshipViewSet(
     model = ProjectRelationship
     lookup_field = "alias"
     lookup_url_kwarg = "alias_slug"
+    # Aliases may contain slashes (e.g. ``api/python``). DRF's default lookup
+    # regex stops at the first ``/``, so widen it to match the model validator.
+    lookup_value_regex = SUBPROJECT_ALIAS_REGEX
     permission_classes = [ReadOnlyPermission | (IsAuthenticated & IsProjectAdmin)]
 
     def get_serializer_class(self):
@@ -370,18 +376,43 @@ class VersionsViewSet(
 
     def update(self, request, *args, **kwargs):
         """Overridden to call ``post_save`` method on the updated version."""
-        # Get the current value before updating.
+        # Get the current values before updating.
         version = self.get_object()
         was_active = version.active
+        was_uploaded = version.is_uploaded
+        previous_slug = version.slug
+
         result = super().update(request, *args, **kwargs)
+
         # Get the updated version.
-        version = self.get_object()
-        version.post_save(was_active=was_active)
+        # NOTE: we can't use ``self.get_object()`` here, since versions are
+        # looked up by slug, and the slug may have just changed.
+        version.refresh_from_db()
+
+        # If the slug of an active version was changed, all its resources are
+        # still stored under the previous slug, so we clean them up and let
+        # ``post_save`` trigger a new build under the new slug.
+        if version.slug != previous_slug and was_active:
+            version.clean_resources(version_slug=previous_slug)
+            was_active = False
+
+        version.post_save(was_active=was_active, was_uploaded=was_uploaded)
         return result
 
     def get_queryset(self):
-        """Overridden to allow internal versions only."""
-        return super().get_queryset().exclude(type=EXTERNAL)
+        """Overridden to allow internal versions only.
+
+        Orders results with "latest" first, "stable" second,
+        then remaining versions in ascending alphabetical order.
+        """
+        # The serializer reads ``version.project`` for every URL it builds.
+        return (
+            super()
+            .get_queryset()
+            .exclude(type=EXTERNAL)
+            .select_related("project")
+            .sort_version_aware_naive()
+        )
 
 
 class BuildsViewSet(
@@ -397,9 +428,17 @@ class BuildsViewSet(
     serializer_class = BuildSerializer
     filterset_class = BuildFilter
     permission_classes = [ReadOnlyPermission | (IsAuthenticated & IsProjectAdmin)]
-    permit_list_expands = [
-        "config",
-    ]
+    throttle_classes = (PollingUserRateThrottle, PollingAnonRateThrottle)
+    # ``commands`` can only be expanded on the detail endpoint,
+    # they are too expensive to include on listings.
+    permit_list_expands = []
+
+    def get_queryset(self):
+        # The serializer reads ``build.version``, ``build.project``
+        # and ``build.config`` (``readthedocs_yaml_config``) for every build in the list.
+        return (
+            super().get_queryset().select_related("version", "project", "readthedocs_yaml_config")
+        )
 
 
 class BuildsCreateViewSet(BuildsViewSet, CreateModelMixin):
@@ -414,6 +453,14 @@ class BuildsCreateViewSet(BuildsViewSet, CreateModelMixin):
         version = self._get_parent_version()
         build_retry = None
         commit = None
+
+        if version.is_uploaded:
+            return Response(
+                data={
+                    "error": "Cannot trigger a build for an uploaded version.",
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
         if version.is_external:
             # We use the last build for a version here as we want to update VCS
@@ -522,6 +569,7 @@ class NotificationsBuildViewSet(
     # on public builds (the queryset will filter them out).
     # We allow project admins to edit notifications.
     permission_classes = [ReadOnlyPermission | (IsAuthenticated & IsProjectAdmin)]
+    throttle_classes = (PollingUserRateThrottle, PollingAnonRateThrottle)
 
     def get_queryset(self):
         build = self._get_parent_build()

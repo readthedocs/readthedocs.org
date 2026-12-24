@@ -116,11 +116,12 @@ class AnalyticsPageViewsTests(TestCase):
             f"https://{self.project.slug}.readthedocs.io/en/latest/index.html"
         )
         self.host = f"{self.project.slug}.readthedocs.io"
-        self.url = (
-            reverse("analytics_api")
-            + f"?project={self.project.slug}&version={self.version.slug}"
-            f"&absolute_uri={self.absolute_uri}"
-        )
+        self.query = {
+            "project": self.project.slug,
+            "version": self.version.slug,
+            "absolute_uri": self.absolute_uri,
+        }
+        self.url = reverse("analytics_api", query=self.query)
 
         self.today = timezone.now()
         self.tomorrow = timezone.now() + timezone.timedelta(days=1)
@@ -128,10 +129,9 @@ class AnalyticsPageViewsTests(TestCase):
 
     def test_invalid_uri(self):
         assert PageView.objects.all().count() == 0
-        url = (
-            reverse("analytics_api")
-            + f"?project={self.project.slug}&version={self.version.slug}"
-            f"&absolute_uri=https://docs.example.com"
+        url = reverse(
+            "analytics_api",
+            query={**self.query, "absolute_uri": "https://docs.example.com"},
         )
         self.client.get(url, headers={"host": self.host})
         assert PageView.objects.all().count() == 0
@@ -145,28 +145,36 @@ class AnalyticsPageViewsTests(TestCase):
 
         # Host and ``absolute_uri`` are from different projects
         assert PageView.objects.all().count() == 0
-        url = (
-            reverse("analytics_api")
-            + f"?project={self.project.slug}&version=latest"
-            f"&absolute_uri=https://other.readthedocs.io/en/latest/"
+        url = reverse(
+            "analytics_api",
+            query={
+                "project": self.project.slug,
+                "version": "latest",
+                "absolute_uri": "https://other.readthedocs.io/en/latest/",
+            },
         )
         self.client.get(url, headers={"host": self.host})
         assert PageView.objects.all().count() == 0
 
         # Host and ``absolute_uri`` are from different projects with no ``?version`` attribute
-        url = (
-            reverse("analytics_api")
-            + f"?project={self.project.slug}"
-            f"&absolute_uri=https://other.readthedocs.io/en/latest/"
+        url = reverse(
+            "analytics_api",
+            query={
+                "project": self.project.slug,
+                "absolute_uri": "https://other.readthedocs.io/en/latest/",
+            },
         )
         self.client.get(url, headers={"host": self.host})
         assert PageView.objects.all().count() == 0
 
         # Host and ``absolute_uri`` are from the same project
-        url = (
-            reverse("analytics_api")
-            + f"?project=other&version=latest"
-            f"&absolute_uri=https://other.readthedocs.io/en/latest/"
+        url = reverse(
+            "analytics_api",
+            query={
+                "project": "other",
+                "version": "latest",
+                "absolute_uri": "https://other.readthedocs.io/en/latest/",
+            },
         )
         self.client.get(url, headers={"host": "other.readthedocs.io"})
         assert PageView.objects.all().count() == 1
@@ -230,6 +238,40 @@ class AnalyticsPageViewsTests(TestCase):
                 PageView.objects.all().order_by("-date").first().view_count == 1
             ), f"'{self.absolute_uri}' has 1 view tomorrow"
 
+    def test_register_page_view_without_version(self):
+        for _ in range(2):
+            PageView.objects.register_page_view(
+                project=self.project,
+                version=None,
+                filename="missing.html",
+                path="/en/latest/missing.html",
+                status="404",
+            )
+
+        page_view = PageView.objects.get()
+        assert page_view.version is None
+        assert page_view.path == "/missing.html"
+        assert page_view.full_path == "/en/latest/missing.html"
+        assert page_view.view_count == 2
+        assert page_view.status == 404
+
+    def test_register_page_view_with_version(self):
+        for _ in range(2):
+            PageView.objects.register_page_view(
+                project=self.project,
+                version=self.version,
+                filename="index.html",
+                path="/en/1.8/index.html",
+                status="200",
+            )
+
+        page_view = PageView.objects.get()
+        assert page_view.version == self.version
+        assert page_view.path == "/index.html"
+        assert page_view.full_path == "/en/1.8/index.html"
+        assert page_view.view_count == 2
+        assert page_view.status == 200
+
     def test_dont_track_external_domains(self):
         self.assertEqual(PageView.objects.all().count(), 0)
         get(
@@ -246,7 +288,7 @@ class AnalyticsPageViewsTests(TestCase):
 
     def test_notfound_404_pages(self):
         self.assertEqual(PageView.objects.all().count(), 0)
-        url = self.url + "&status=404"
+        url = reverse("analytics_api", query={**self.query, "status": 404})
         resp = self.client.get(url, headers={"host": self.host})
         self.assertEqual(resp.status_code, 204)
         self.assertEqual(PageView.objects.all().count(), 1)
@@ -257,11 +299,14 @@ class AnalyticsPageViewsTests(TestCase):
         absolute_uri = (
             f"https://{self.project.slug}.readthedocs.io/index.html"
         )
-        url = (
-            reverse("analytics_api")
-            + f"?project={self.project.slug}&version=null"
-            f"&absolute_uri={absolute_uri}"
-            "&status=404"
+        url = reverse(
+            "analytics_api",
+            query={
+                "project": self.project.slug,
+                "version": "null",
+                "absolute_uri": absolute_uri,
+                "status": 404,
+            },
         )
 
         resp = self.client.get(url, headers={"host": self.host})

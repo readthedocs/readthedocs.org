@@ -1,0 +1,27 @@
+{% extends "core/email/common.html" %}
+
+{% comment %}
+  Generic email for dashboard notifications sent with ``send_email=True``.
+  ``header`` and ``body`` are the rendered copy of the notification message.
+{% endcomment %}
+
+{% block salutation %}{{ header|safe }}{% endblock %}
+
+{% block content %}
+  {% if attached_to_name %}
+    <p>
+      <strong>{{ attached_to_type|capfirst }}:</strong>
+      <a href="{{ attached_to_url }}">{{ attached_to_name }}</a>
+    </p>
+  {% endif %}
+
+  <p>{{ body|safe }}</p>
+{% endblock %}
+
+{% block footer %}
+  {{ block.super }}
+  {% if attached_to_name %}
+    <br />
+    You are receiving this email because you are a maintainer of the {{ attached_to_type }} "{{ attached_to_name }}".
+  {% endif %}
+{% endblock %}

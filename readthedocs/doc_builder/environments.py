@@ -1,5 +1,6 @@
 """Documentation Builder Environments."""
 
+import base64
 import os
 import re
 import subprocess
@@ -63,6 +64,9 @@ class BuildCommand(BuildCommandResultMixin):
     :param shell: execute command in shell, default=False
     :param environment: environment variables to add to environment
     :type environment: dict
+    :param extra_env: additional environment variables used only for this
+        command. Their values are obfuscated from the output.
+    :type extra_env: dict
     :param str user: User used to execute the command, it can be in form of ``user:group``
         or ``user``. Defaults to ``RTD_DOCKER_USER``.
     :param build_env: build environment to use to execute commands
@@ -82,6 +86,7 @@ class BuildCommand(BuildCommandResultMixin):
         bin_path=None,
         record_as_success=False,
         demux=False,
+        extra_env=None,
         **kwargs,
     ):
         self.id = None
@@ -90,6 +95,8 @@ class BuildCommand(BuildCommandResultMixin):
         self.cwd = cwd or settings.RTD_DOCKER_WORKDIR
         self.user = user or settings.RTD_DOCKER_USER
         self._environment = environment.copy() if environment else {}
+        self._extra_env = extra_env.copy() if extra_env else {}
+        self._environment.update(self._extra_env)
         if "PATH" in self._environment:
             raise BuildAppError(
                 BuildAppError.GENERIC_WITH_BUILD_ID,
@@ -159,7 +166,8 @@ class BuildCommand(BuildCommandResultMixin):
             "Running build command.",
             command=self.get_command(),
             cwd=self.cwd,
-            environment=environment,
+            # Only log the names, values may contain secrets.
+            environment=sorted(environment.keys()),
         )
 
         try:
@@ -193,7 +201,7 @@ class BuildCommand(BuildCommandResultMixin):
         decoded = ""
         try:
             decoded = output.decode("utf-8", "replace")
-        except (TypeError, AttributeError):
+        except TypeError, AttributeError:
             pass
         return decoded
 
@@ -214,12 +222,14 @@ class BuildCommand(BuildCommandResultMixin):
 
         :returns: sanitized output as string
         """
-        sanitized = ""
+        # Obfuscate before chunking to avoid leaking secrets in the logs if the output is too big.
+        sanitized = self.obfuscate_output(output or "")
+
         try:
             # Replace NULL (\x00) character to avoid PostgreSQL db to fail
             # https://code.djangoproject.com/ticket/28201
-            sanitized = output.replace("\x00", "")
-        except (TypeError, AttributeError):
+            sanitized = sanitized.replace("\x00", "")
+        except TypeError, AttributeError:
             pass
 
         # Chunk the output data to be less than ``DATA_UPLOAD_MAX_MEMORY_SIZE``
@@ -242,24 +252,53 @@ class BuildCommand(BuildCommandResultMixin):
                 f"{truncated_output}"
             )
 
-        # Obfuscate private environment variables.
-        if self.build_env:
-            # NOTE: we can't use `self._environment` here because we don't know
-            # which variable is public/private since it's just a name/value
-            # dictionary. We need to check with the APIProject object (`self.build_env.project`).
-            for name, spec in self.build_env.project._environment_variables.items():
-                if not spec["public"]:
-                    value = spec["value"]
-                    obfuscated_value = f"{value[:4]}****"
-                    sanitized = sanitized.replace(value, obfuscated_value)
-
         return sanitized
+
+    def obfuscate_output(self, output: str) -> str:
+        """Obfuscate private environment variables and ``extra_env`` values from ``output``."""
+        if not output:
+            return output
+
+        # NOTE: we can't use `self._environment` here because we don't know
+        # which variable is public/private since it's just a name/value
+        # dictionary. We need to check with the APIProject object (`self.build_env.project`).
+        secrets = list(self._extra_env.values())
+        if self.build_env and self.build_env.project:
+            for _, spec in self.build_env.project._environment_variables.items():
+                if not spec["public"]:
+                    secrets.append(spec["value"])
+
+        for value in secrets:
+            if value:
+                output = output.replace(value, f"{value[:4]}****")
+        return output
 
     def get_command(self):
         """Flatten command."""
         if hasattr(self.command, "__iter__") and not isinstance(self.command, str):
             return " ".join(self.command)
         return self.command
+
+    bash_escape_re = re.compile(
+        r"([\s\!\"\#\$\&\'\(\)\*\:\;\<\>\?\@\[\\\]\^\`\{\|\}\~])"  # noqa
+    )
+
+    @classmethod
+    def _escape_command(cls, cmd):
+        r"""Escape the command by prefixing suspicious chars with `\`."""
+        command = cls.bash_escape_re.sub(r"\\\1", cmd)
+
+        # HACK: avoid escaping variables that we need to use in the commands
+        not_escape_variables = (
+            "READTHEDOCS_OUTPUT",
+            "READTHEDOCS_VIRTUALENV_PATH",
+            "READTHEDOCS_GIT_CLONE_TOKEN",
+            "CONDA_ENVS_PATH",
+            "CONDA_DEFAULT_ENV",
+        )
+        for variable in not_escape_variables:
+            command = command.replace(f"\\${variable}", f"${variable}")
+        return command
 
     def save(self, api_client):
         """
@@ -317,10 +356,6 @@ class DockerBuildCommand(BuildCommand):
 
     Build command to execute in docker container
     """
-
-    bash_escape_re = re.compile(
-        r"([\s\!\"\#\$\&\'\(\)\*\:\;\<\>\?\@\[\\\]\^\`\{\|\}\~])"  # noqa
-    )
 
     def __init__(self, *args, escape_command=True, **kwargs):
         """
@@ -426,22 +461,6 @@ class DockerBuildCommand(BuildCommand):
             return f"{nice} /bin/sh -c '{prefix}; {command}'"
         return f"{nice} /bin/sh -c '{command}'"
 
-    def _escape_command(self, cmd):
-        r"""Escape the command by prefixing suspicious chars with `\`."""
-        command = self.bash_escape_re.sub(r"\\\1", cmd)
-
-        # HACK: avoid escaping variables that we need to use in the commands
-        not_escape_variables = (
-            "READTHEDOCS_OUTPUT",
-            "READTHEDOCS_VIRTUALENV_PATH",
-            "READTHEDOCS_GIT_CLONE_TOKEN",
-            "CONDA_ENVS_PATH",
-            "CONDA_DEFAULT_ENV",
-        )
-        for variable in not_escape_variables:
-            command = command.replace(f"\\${variable}", f"${variable}")
-        return command
-
 
 class BaseBuildEnvironment:
     """
@@ -506,7 +525,13 @@ class BaseBuildEnvironment:
         return self.run_command_class(cls=self.command_class, cmd=cmd, **kwargs)
 
     def run_command_class(
-        self, cls, cmd, warn_only=False, record=True, record_as_success=False, **kwargs
+        self,
+        cls,
+        cmd,
+        warn_only=False,
+        record=True,
+        record_as_success=False,
+        **kwargs,
     ):
         """
         Run command from this environment.
@@ -518,6 +543,9 @@ class BaseBuildEnvironment:
         :param warn_only: don't raise an exception on command failure
         :param record_as_success: force command ``exit_code`` to be saved as
             ``0`` (``True`` implies ``warn_only=True`` and ``record=True``)
+        :param extra_env: additional environment variables used only for this
+            command. They are not persisted in the build environment, and their
+            values are obfuscated from the output.
         """
         if not record:
             warn_only = True
@@ -566,8 +594,8 @@ class BaseBuildEnvironment:
                 log.warning(
                     msg,
                     command=build_cmd.get_command(),
-                    output=_truncate_output(build_cmd.output),
-                    stderr=_truncate_output(build_cmd.error),
+                    output=_truncate_output(build_cmd.obfuscate_output(build_cmd.output)),
+                    stderr=_truncate_output(build_cmd.obfuscate_output(build_cmd.error)),
                     exit_code=build_cmd.exit_code,
                     project_slug=self.project.slug if self.project else "",
                     version_slug=self.version.slug if self.version else "",
@@ -581,6 +609,63 @@ class BaseBuildEnvironment:
                 # being run.
                 raise BuildUserError(BuildUserError.GENERIC)
         return build_cmd
+
+    def read_file(self, path, *, cwd=None, user=None):
+        """
+        Read ``path`` from inside the build container and return its contents.
+
+        Reading in the container (rather than opening the file on the host)
+        keeps the I/O from racing the user's build commands, which can mutate
+        the checkout while they run. Goes through :meth:`run` like any other
+        command (escaped, nice-wrapped, logged) but unrecorded. Raises
+        ``OSError`` if the file can't be read.
+        """
+        cmd = self.run(
+            "cat",
+            "--",
+            path,
+            record=False,
+            demux=True,
+            cwd=cwd,
+            user=user,
+        )
+        if cmd.failed:
+            message = (cmd.error or "").strip() or f"could not read {path}"
+            raise OSError(message)
+        return cmd.output or ""
+
+    def write_file(self, path, data, *, cwd=None, user=None):
+        """
+        Write ``data`` to ``path`` inside the build container, replacing content.
+
+        Like :meth:`read_file`, writing in the container avoids racing the
+        user's build commands. A write needs a pipe and redirect, so it runs as
+        a raw shell expression (``escape_command=False``); the command machinery
+        therefore doesn't escape it for us. The contents ride along as a base64
+        blob (arbitrary bytes, newlines and all) and the destination path is
+        escaped with the same scheme the machinery uses for every other path,
+        so neither can be parsed as part of the command. Raises ``OSError`` if
+        the write fails.
+
+        :param data: content to write, as ``str`` or ``bytes``.
+        """
+        if isinstance(data, str):
+            data = data.encode("utf-8")
+        payload = base64.b64encode(data).decode("ascii")
+        redirect_target = self.command_class._escape_command(path)
+        script = f"printf %s {payload} | base64 -d > {redirect_target}"
+        cmd = self.run(
+            script,
+            escape_command=False,
+            shell=True,
+            record=False,
+            demux=True,
+            cwd=cwd,
+            user=user,
+        )
+        if cmd.failed:
+            message = (cmd.error or "").strip() or f"could not write {path}"
+            raise OSError(message)
 
 
 class LocalBuildEnvironment(BaseBuildEnvironment):
@@ -638,9 +723,9 @@ class DockerBuildEnvironment(BaseBuildEnvironment):
         # Override the ``container_image`` if we pass it via argument.
         #
         # FIXME: This is a temporal fix while we explore how to make
-        # ``ubuntu-20.04`` the default build image without breaking lot of
+        # ``ubuntu-22.04`` the default build image without breaking lot of
         # builds. For now, we are passing
-        # ``container_image='readthedocs/build:ubuntu-20.04'`` for the setup
+        # ``container_image='readthedocs/build:ubuntu-22.04'`` for the setup
         # VCS step.
         if container_image:
             self.container_image = container_image
@@ -732,7 +817,7 @@ class DockerBuildEnvironment(BaseBuildEnvironment):
             )
         # Catch direct failures from Docker API or with an HTTP request.
         # These errors should not surface to the user.
-        except (DockerAPIError, ConnectionError, ReadTimeout):
+        except DockerAPIError, ConnectionError, ReadTimeout:
             log.exception("Couldn't remove container")
 
         self.raise_container_error(state)

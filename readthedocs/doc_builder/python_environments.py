@@ -13,7 +13,7 @@ from readthedocs.config import parse as parse_yaml
 from readthedocs.config.models import PythonInstall
 from readthedocs.config.models import PythonInstallRequirements
 from readthedocs.config.models import UvInstall
-from readthedocs.core.utils.filesystem import safe_open
+from readthedocs.core.utils.filesystem import MAX_FILE_SIZE_BYTES
 from readthedocs.doc_builder.config import load_yaml_config
 from readthedocs.projects.constants import GENERIC
 from readthedocs.projects.exceptions import UserFileNotFound
@@ -238,6 +238,9 @@ class UvEnv(Virtualenv):
 
     def setup_base(self):
         """Create the base environment using ``uv venv``."""
+        # Temporarily remove UV_PYTHON from the environment to avoid interference with `uv venv`.
+        # We can't use the UV_PYTHON from inside the environment because it doesn't exist yet.
+        UV_PYTHON = self.build_env._environment.pop("UV_PYTHON", None)
         self.build_env.run(
             "uv",
             "venv",
@@ -247,6 +250,7 @@ class UvEnv(Virtualenv):
             # Don't use the project's root, some config files can interfere
             cwd=None,
         )
+        self.build_env._environment["UV_PYTHON"] = UV_PYTHON
 
     def install_core_requirements(self):
         """Skip RTD core pip/sphinx bootstrap for uv-managed environments."""
@@ -362,74 +366,68 @@ class Conda(PythonEnvironment):
         them in the second ``conda install`` run.
 
         See https://github.com/readthedocs/readthedocs.org/pull/5631
+
+        The read and the write happen inside the build container to avoid
+        racing the user's build commands, which can mutate the checkout while
+        it runs.
         """
+        # Check existence inside the container rather than on the host.
+        if not self.build_env.run(
+            "test",
+            "-e",
+            self.config.conda.environment,
+            cwd=self.checkout_path,
+            record=False,
+        ).successful:
+            raise UserFileNotFound(
+                message_id=UserFileNotFound.FILE_NOT_FOUND,
+                format_values={"filename": self.config.conda.environment},
+            )
+
         try:
-            # Allow symlinks, but only the ones that resolve inside the base directory.
-            inputfile = safe_open(
-                os.path.join(
-                    self.checkout_path,
-                    self.config.conda.environment,
-                ),
-                "r",
-                allow_symlinks=True,
-                base_path=self.checkout_path,
+            content = self.build_env.read_file(
+                self.config.conda.environment,
+                cwd=self.checkout_path,
             )
-            if not inputfile:
-                raise UserFileNotFound(
-                    message_id=UserFileNotFound.FILE_NOT_FOUND,
-                    format_values={
-                        "filename": self.config.conda.environment,
-                    },
-                )
-            environment = parse_yaml(inputfile)
-        except IOError:
-            log.warning(
-                "There was an error while reading Conda environment file.",
-            )
+        except OSError:
+            log.warning("There was an error while reading Conda environment file.")
+            return
+
+        if len(content.encode("utf-8")) > MAX_FILE_SIZE_BYTES:
+            log.warning("Conda environment file is too large.")
+            return
+
+        try:
+            environment = parse_yaml(content)
         except ParseError:
-            log.warning(
-                "There was an error while parsing Conda environment file.",
+            log.warning("There was an error while parsing Conda environment file.")
+            return
+
+        # Append conda dependencies directly to ``dependencies`` and pip
+        # dependencies to ``dependencies.pip``
+        pip_requirements, conda_requirements = self._get_core_requirements()
+        dependencies = environment.get("dependencies", [])
+        pip_dependencies = {"pip": pip_requirements}
+
+        for item in dependencies:
+            if isinstance(item, dict) and "pip" in item:
+                # NOTE: pip can be ``None``
+                pip_requirements.extend(item.get("pip") or [])
+                dependencies.remove(item)
+                break
+
+        dependencies.append(pip_dependencies)
+        dependencies.extend(conda_requirements)
+        environment.update({"dependencies": dependencies})
+
+        try:
+            self.build_env.write_file(
+                self.config.conda.environment,
+                yaml.safe_dump(environment),
+                cwd=self.checkout_path,
             )
-        else:
-            # Append conda dependencies directly to ``dependencies`` and pip
-            # dependencies to ``dependencies.pip``
-            pip_requirements, conda_requirements = self._get_core_requirements()
-            dependencies = environment.get("dependencies", [])
-            pip_dependencies = {"pip": pip_requirements}
-
-            for item in dependencies:
-                if isinstance(item, dict) and "pip" in item:
-                    # NOTE: pip can be ``None``
-                    pip_requirements.extend(item.get("pip") or [])
-                    dependencies.remove(item)
-                    break
-
-            dependencies.append(pip_dependencies)
-            dependencies.extend(conda_requirements)
-            environment.update({"dependencies": dependencies})
-            try:
-                # Allow symlinks, but only the ones that resolve inside the base directory.
-                outputfile = safe_open(
-                    os.path.join(
-                        self.checkout_path,
-                        self.config.conda.environment,
-                    ),
-                    "w",
-                    allow_symlinks=True,
-                    base_path=self.checkout_path,
-                )
-                if not outputfile:
-                    raise UserFileNotFound(
-                        message_id=UserFileNotFound.FILE_NOT_FOUND,
-                        format_values={
-                            "filename": self.config.conda.environment,
-                        },
-                    )
-                yaml.safe_dump(environment, outputfile)
-            except IOError:
-                log.warning(
-                    "There was an error while writing the new Conda environment file.",
-                )
+        except OSError:
+            log.warning("There was an error while writing the new Conda environment file.")
 
     def _get_core_requirements(self):
         # Use conda for requirements it packages

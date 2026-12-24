@@ -6,6 +6,7 @@ import socket
 import subprocess
 
 import structlog
+from datetime import timedelta
 from pathlib import Path
 from celery.schedules import crontab
 from corsheaders.defaults import default_headers
@@ -22,12 +23,7 @@ try:
 except ImportError:
     ext = False
 
-try:
-    import readthedocsext.theme  # noqa
-
-    ext_theme = True
-except ImportError:
-    ext_theme = False
+import readthedocsext.theme  # noqa
 
 
 _ = gettext = lambda s: s
@@ -45,7 +41,10 @@ class CommunityBaseSettings(Settings):
     SECRET_KEY = "replace-this-please"  # noqa
     ATOMIC_REQUESTS = True
 
-    DEFAULT_AUTO_FIELD = "django.db.models.AutoField"
+    # New apps use BigAutoField by default.
+    # Apps created before this change pin ``default_auto_field = "django.db.models.AutoField"``
+    # in their AppConfig, so their existing models don't need a migration.
+    DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
     # Debug settings
     DEBUG = True
@@ -64,17 +63,15 @@ class CommunityBaseSettings(Settings):
 
         return {
             "SHOW_TOOLBAR_CALLBACK": _show_debug_toolbar,
-            "DISABLE_PANELS": [
-                # Default ones
+            "DISABLE_PANELS": {
+                # Default panels that are normally disabled
                 "debug_toolbar.panels.profiling.ProfilingPanel",
                 "debug_toolbar.panels.redirects.RedirectsPanel",
-                # Custome ones
-                # We are disabling these because they take a lot of time to execute in the new dashboard.
-                # We make an intensive usage of the ``include`` template tag there.
-                # It's a "known issue/bug" and there is no solution as far as we can tell.
-                "debug_toolbar.panels.sql.SQLPanel",
+                # Panels that are slow
                 "debug_toolbar.panels.templates.TemplatesPanel",
-            ],
+                "debug_toolbar.panels.sql.SQLPanel",
+            },
+            "TOOLBAR_STORE_CLASS": "debug_toolbar.store.CacheStore",
         }
 
     @property
@@ -142,6 +139,8 @@ class CommunityBaseSettings(Settings):
     SUPPORT_FORM_ENDPOINT = None
 
     # Sessions
+    # We use cache backend for sessions in production, so we use the same here.
+    SESSION_ENGINE = "django.contrib.sessions.backends.cache"
     SESSION_COOKIE_DOMAIN = "readthedocs.org"
     SESSION_COOKIE_HTTPONLY = True
     SESSION_COOKIE_AGE = 30 * 24 * 60 * 60  # 30 days
@@ -173,6 +172,9 @@ class CommunityBaseSettings(Settings):
     RTD_CLEAN_AFTER_BUILD = False
     RTD_BUILD_HEALTHCHECK_TIMEOUT = 60 # seconds
     RTD_BUILD_HEALTHCHECK_DELAY = 15 # seconds
+    # How long a build may sit dispatched to the build-isolated fleet before
+    # we consider it "lost" (no builder ever picked it up) and cancel it.
+    RTD_BUILD_DISPATCH_TIMEOUT = 5 * 60  # seconds
     RTD_MAX_CONCURRENT_BUILDS = 4
     RTD_BUILDS_MAX_RETRIES = 25
     RTD_BUILDS_RETRY_DELAY = 5 * 60  # seconds
@@ -259,7 +261,6 @@ class CommunityBaseSettings(Settings):
             "django.contrib.auth",
             "django.contrib.admin",
             "django.contrib.contenttypes",
-            "django.contrib.sessions",
             "django.contrib.sites",
             "django.contrib.messages",
             "django.contrib.humanize",
@@ -277,12 +278,10 @@ class CommunityBaseSettings(Settings):
             "rest_framework_api_key",
             "generic_relations",
             "corsheaders",
-            "annoying",
             "django_extensions",
             "crispy_forms",
             "django_elasticsearch_dsl",
             "django_filters",
-            "polymorphic",
             "simple_history",
             "djstripe",
             "django_celery_beat",
@@ -333,8 +332,7 @@ class CommunityBaseSettings(Settings):
         if self.SHOW_DEBUG_TOOLBAR:
             apps.append("debug_toolbar")
 
-        if ext_theme:
-            apps.append("readthedocsext.theme")
+        apps.append("readthedocsext.theme")
 
         return apps
 
@@ -534,7 +532,7 @@ class CommunityBaseSettings(Settings):
 
 
     # Django Storage subclass used to write build artifacts to cloud or local storage
-    # https://docs.readthedocs.io/page/development/settings.html#rtd-build-media-storage
+    # https://docs.readthedocs.com/dev/latest/settings.html#rtd-build-media-storage
     RTD_BUILD_MEDIA_STORAGE = "readthedocs.builds.storage.BuildMediaFileSystemStorage"
     RTD_BUILD_TOOLS_STORAGE = "readthedocs.builds.storage.BuildMediaFileSystemStorage"
     RTD_BUILD_COMMANDS_STORAGE = (
@@ -546,16 +544,13 @@ class CommunityBaseSettings(Settings):
 
     @property
     def TEMPLATES(self):
-        dirs = [self.TEMPLATE_ROOT]
-
-        if ext_theme:
-            dirs.insert(
-                0,
-                os.path.join(
-                    os.path.dirname(readthedocsext.theme.__file__),
-                    "templates",
-                ),
-            )
+        dirs = [
+            os.path.join(
+                os.path.dirname(readthedocsext.theme.__file__),
+                "templates",
+            ),
+            self.TEMPLATE_ROOT,
+        ]
 
         # Disable ``cached.Loader`` on development
         # https://docs.djangoproject.com/en/4.2/ref/templates/api/#django.template.loaders.cached.Loader
@@ -626,6 +621,27 @@ class CommunityBaseSettings(Settings):
 
     BUILD_TIME_LIMIT = 900  # seconds
 
+    # Celery task name + queue for the build-isolated worker.
+    # Must match what the worker registers in
+    # ``readthedocs-builder/worker/tasks.py`` (``@app.task(name=...)``)
+    # and ``worker/celery.py`` (``task_default_queue``). We dispatch by
+    # name (rather than importing the function) so this codebase doesn't
+    # need the ``worker`` package installed.
+    RTD_BUILD_ISOLATED_TASK_NAME = "worker.tasks.run_build"
+    RTD_SYNC_REPOSITORY_ISOLATED_TASK_NAME = "worker.tasks.sync_repository"
+    # Default queue; ``build:<name>`` projects go to ``build:isolated-<name>``.
+    RTD_BUILD_ISOLATED_QUEUE = "build:isolated"
+
+    # Idle instances kept ahead of demand, per build-isolated queue. Each queue
+    # is consumed by the ASG named after it (``build:isolated`` -> ``build-isolated``).
+    # A periodic task raises its desired capacity to dispatched builds + buffer.
+    RTD_BUILD_ISOLATED_BUFFERS = {"build:isolated": 30}
+
+    # ``scalein`` IAM user used for Auto Scaling calls on behalf of builders.
+    RTD_AWS_SCALE_IN_ACCESS_KEY = None
+    RTD_AWS_SCALE_IN_SECRET_ACCESS_KEY = None
+    RTD_AWS_SCALE_IN_REGION_NAME = None
+
     @property
     def BUILD_MEMORY_LIMIT(self):
         """
@@ -665,6 +681,9 @@ class CommunityBaseSettings(Settings):
     # Don't queue a bunch of tasks in the workers
     CELERY_WORKER_PREFETCH_MULTIPLIER = 1
     CELERY_TASK_CREATE_MISSING_QUEUES = True
+    # On broker connection loss, kombu re-queues the unacked task this worker
+    # is running. Cancel it here so it doesn't also keep running (Celery 6 default).
+    CELERY_WORKER_CANCEL_LONG_RUNNING_TASKS_ON_CONNECTION_LOSS = True
 
     # https://github.com/readthedocs/readthedocs.org/issues/12317#issuecomment-3070950434
     # https://docs.celeryq.dev/en/stable/getting-started/backends-and-brokers/redis.html#visibility-timeout
@@ -678,6 +697,16 @@ class CommunityBaseSettings(Settings):
         "every-minute-finish-unhealthy-builds": {
             "task": "readthedocs.projects.tasks.utils.finish_unhealthy_builds",
             "schedule": crontab(minute="*"),
+            "options": {"queue": "web"},
+        },
+        "every-minute-finish-inactive-uploaded-builds": {
+            "task": "readthedocs.builds.tasks.finish_inactive_uploaded_builds",
+            "schedule": crontab(minute="*"),
+            "options": {"queue": "web"},
+        },
+        "every-5s-admit-queued-builds": {
+            "task": "readthedocs.builds.tasks.admit_queued_builds",
+            "schedule": timedelta(seconds=5),
             "options": {"queue": "web"},
         },
         "every-day-delete-old-search-queries": {
@@ -763,6 +792,11 @@ class CommunityBaseSettings(Settings):
             "schedule": crontab(minute=22, hour="*"),
             "options": {"queue": "web"},
             "kwargs": {"days": 365 * 3, "keep_recent": 250, "limit": 10_000, "max_projects": 2_500},
+        },
+        "every-5s-build-isolated-desired-capacity": {
+            "task": "readthedocs.builds.tasks.set_build_isolated_desired_capacity",
+            "schedule": timedelta(seconds=5),
+            "options": {"queue": "autoscaling", "expires": 5},
         },
     }
 
@@ -874,6 +908,9 @@ class CommunityBaseSettings(Settings):
                         "hidden": False,
                         "hidden_on_login": False,
                         "hidden_on_connect": False,
+                        # Log in with this provider directly, and keep the
+                        # other GitHub options behind the modal.
+                        "default": True,
                         "priority": 10,
                     },
                 },
@@ -961,6 +998,13 @@ class CommunityBaseSettings(Settings):
     DEFAULT_VERSION_PRIVACY_LEVEL = "public"
     ALLOW_ADMIN = True
 
+    # CDN ``max-age`` (in seconds) for redirect responses served by El Proxito.
+    # Redirects need an explicit freshness lifetime or they are bypassed by the
+    # CDN. Permanent redirects (301/308) are cached longer than temporary ones
+    # (302/303/307). This doesn't affect browser caching.
+    RTD_TEMPORARY_REDIRECT_CDN_CACHE_CONTROL_MAX_AGE = 1200   # 20 minutes
+    RTD_PERMANENT_REDIRECT_CDN_CACHE_CONTROL_MAX_AGE = 86400  # 24 hours
+
     # Organization settings
     RTD_ALLOW_ORGANIZATIONS = False
     RTD_ORG_DEFAULT_STRIPE_SUBSCRIPTION_PRICE = "trial-v2-monthly"
@@ -997,6 +1041,12 @@ class CommunityBaseSettings(Settings):
 
     # Disable auto refresh for increasing index performance
     ELASTICSEARCH_DSL_AUTO_REFRESH = False
+    # Don't connect django-elasticsearch-dsl's receivers to every model's signals.
+    # All our documents use ``ignore_signals = True`` and have no related models,
+    # so its receivers are no-ops; we index from our own receivers
+    # (``readthedocs.search.signals``) and tasks instead.
+    # Receivers without a sender also disable Django's fast delete for every model.
+    ELASTICSEARCH_DSL_SIGNAL_PROCESSOR = "django_elasticsearch_dsl.signals.BaseSignalProcessor"
 
     ALLOWED_HOSTS = ["*"]
 
@@ -1057,6 +1107,9 @@ class CommunityBaseSettings(Settings):
         "DEFAULT_THROTTLE_RATES": {
             "anon": "5/minute",
             "user": "60/minute",
+            "rtd_token": "60/minute",
+            "polling_user": "120/minute",
+            "polling_anon": "30/minute",
         },
         "PAGE_SIZE": 10,
         "TEST_REQUEST_DEFAULT_FORMAT": "json",
@@ -1083,16 +1136,6 @@ class CommunityBaseSettings(Settings):
                 "processors": [
                     structlog.stdlib.ProcessorFormatter.remove_processors_meta,
                     structlog.dev.ConsoleRenderer(colors=False),
-                ],
-                # Allows to add extra data to log entries generated via ``logging`` module
-                # See https://www.structlog.org/en/stable/standard-library.html#rendering-using-structlog-based-formatters-within-logging
-                "foreign_pre_chain": shared_processors,
-            },
-            "colored_console": {
-                "()": structlog.stdlib.ProcessorFormatter,
-                "processors": [
-                    structlog.stdlib.ProcessorFormatter.remove_processors_meta,
-                    structlog.dev.ConsoleRenderer(colors=True),
                 ],
                 # Allows to add extra data to log entries generated via ``logging`` module
                 # See https://www.structlog.org/en/stable/standard-library.html#rendering-using-structlog-based-formatters-within-logging
@@ -1193,6 +1236,26 @@ class CommunityBaseSettings(Settings):
     RTD_SPAM_THRESHOLD_REMOVE_FROM_SEARCH_INDEX = 500
     RTD_SPAM_THRESHOLD_DELETE_PROJECT = 1000
     RTD_SPAM_MAX_SCORE = 9999
+    RTD_SPAM_NOINDEX_CACHE_TIMEOUT = 60 * 60
+
+    # Max number of builds that can be waiting to be uploaded by the user using the upload API.
+    # This is to prevent users from requesting too many builds to be uploaded at once,
+    # which could be because of a bug in their code or abuse of the API.
+    # This limit isn't the same as the concurrency limit, as we don't want to put the responsibility
+    # of retrying the upload on the user unless they are doing something wrong.
+    # Post-processing of the uploaded artifacts is done in a separate task,
+    # which is limited by the concurrency limit, but has automatic retries,
+    # so the user doesn't have to worry about it.
+    RTD_UPLOAD_API_MAX_PENDING_UPLOADS = 50
+
+    # Time the upload URL is valid for after it is generated.
+    # Should be enough time for users to upload the artifacts with an slow connection.
+    # 30 minutes in seconds.
+    RTD_UPLOAD_API_UPLOAD_URL_EXPIRATION_TIME = 30 * 60
+
+    # The maximum size of the generated zip file to be uploaded using the upload API.
+    # 1GB in bytes.
+    RTD_UPLOAD_API_MAX_UPLOAD_SIZE = 1024 * 1024 * 1024
 
     S3_PROVIDER = "AWS"
     # Used by readthedocs.aws.security_token_service.
@@ -1227,6 +1290,9 @@ class CommunityBaseSettings(Settings):
                     "location": Path(self.MEDIA_ROOT) / "usercontent",
                     "allow_overwrite": True,
                 },
+            },
+            "build-uploads": {
+                "BACKEND": "readthedocs.storage.s3_storage.RTDS3Storage",
             },
         }
 

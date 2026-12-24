@@ -102,7 +102,7 @@ Another example, add a target to a paragraph:
          An easy way is just to use the final link of the page/section.
          This works, but it has [some disadvantages](target_to_paragraph):
 
-Then the reference will be rendered as: `some disadvantages <target to paragraph>`_.
+Then the reference will be rendered as: :ref:`some disadvantages <target to paragraph>`.
 
 You can also create _`in-line targets` within an element on your page,
 allowing you to, for example, reference text *within* a paragraph.
@@ -384,7 +384,7 @@ For example, to see all targets from the Read the Docs documentation:
 
 .. prompt:: bash
 
-   python -m sphinx.ext.intersphinx https://docs.readthedocs.io/en/stable/objects.inv
+   python -m sphinx.ext.intersphinx https://docs.readthedocs.com/platform/stable/objects.inv
 
 Cross-referencing targets in other documentation sites
 ------------------------------------------------------
