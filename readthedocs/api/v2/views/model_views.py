@@ -340,9 +340,15 @@ class BuildViewSet(DisableListEndpoint, UpdateModelMixin, UserSelectViewSet):
         )
 
         log.info("Healthcheck received.")
-        if build.state in BUILD_FINAL_STATES or build.builder != builder_hostname:
+        if build.state in BUILD_FINAL_STATES:
+            # Expected: the healthcheck loop outlives the build by a few seconds.
+            log.info("Healthcheck for a build that is not running anymore.")
+            raise Http404()
+
+        if build.builder != builder_hostname:
             log.warning(
-                "Build is not running anymore or builder hostname doesn't match.",
+                "Healthcheck from an instance that didn't claim the build.",
+                claimed_by=build.builder,
             )
             raise Http404()
 
@@ -400,6 +406,18 @@ class BuildViewSet(DisableListEndpoint, UpdateModelMixin, UserSelectViewSet):
         """
         build = self.get_object()
         builder = request.data.get("builder", "")
+        structlog.contextvars.bind_contextvars(
+            build_id=build.pk,
+            project_slug=build.project.slug,
+            builder_hostname=builder,
+        )
+        if build.builder and build.builder != builder:
+            log.warning(
+                "Build claimed by a second instance.",
+                claimed_by=build.builder,
+                state=build.state,
+            )
+
         try:
             protect_instance(builder)
         except InvalidBuilder:
@@ -435,6 +453,17 @@ class BuildViewSet(DisableListEndpoint, UpdateModelMixin, UserSelectViewSet):
         """
         build = self.get_object()
         builder = request.data.get("builder") or build.builder
+        structlog.contextvars.bind_contextvars(
+            build_id=build.pk,
+            project_slug=build.project.slug,
+            builder_hostname=builder,
+        )
+        if builder != build.builder:
+            log.warning(
+                "Instance released by an instance that didn't claim the build.",
+                claimed_by=build.builder,
+            )
+
         try:
             state, decremented = release_instance(
                 builder,
