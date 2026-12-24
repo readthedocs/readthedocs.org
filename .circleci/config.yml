@@ -141,6 +141,8 @@ jobs:
           ES_JAVA_OPTS: -Xms750m -Xmx750m
           ELASTIC_PASSWORD: password
           xpack.security.transport.ssl.enabled: 'false'
+          # A nearly full disk on the CI host would make the indexes read-only.
+          cluster.routing.allocation.disk.threshold_enabled: 'false'
     resource_class: large.gen2
     steps:
       - setup-checkout
@@ -150,12 +152,6 @@ jobs:
             - pip-search-v2-{{ checksum "requirements-cache-key.txt" }}
       - install-rclone
       - run: pip install --user tox tox-uv
-      - run:
-          name: Wait for Elasticsearch
-          command: |
-            curl -sS --fail --retry 30 --retry-delay 2 --retry-all-errors \
-              -u elastic:password \
-              'http://search:9200/_cluster/health?wait_for_status=yellow&timeout=30s'
       - run: tox -e search
       - run: cp .coverage .coverage.search
       - save_cache:
