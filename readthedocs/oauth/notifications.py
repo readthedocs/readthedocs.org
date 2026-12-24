@@ -14,12 +14,16 @@ from readthedocs.notifications.messages import registry
 MESSAGE_OAUTH_WEBHOOK_NO_PERMISSIONS = "oauth:webhook:no-permissions"
 MESSAGE_OAUTH_WEBHOOK_NO_ACCOUNT = "oauth:webhook:no-account"
 MESSAGE_OAUTH_WEBHOOK_INVALID = "oauth:webhook:invalid"
+MESSAGE_OAUTH_UNSUPPORTED_GIT_PROVIDER = "oauth:webhook:unsupported-git-provider"
+MESSAGE_OAUTH_WEBHOOK_INTEGRATION_MISMATCH = "oauth:webhook:integration-mismatch"
 MESSAGE_OAUTH_BUILD_STATUS_FAILURE = "oauth:status:send-failed"
 MESSAGE_OAUTH_DEPLOY_KEY_ATTACHED_FAILED = "oauth:deploy-key:attached-failed"
 MESSAGE_OAUTH_WEBHOOK_NOT_REMOVED = "oauth:migration:webhook-not-removed"
 MESSAGE_OAUTH_DEPLOY_KEY_NOT_REMOVED = "oauth:migration:ssh-key-not-removed"
 MESSAGE_OAUTH_SYNCING_REMOTE_REPOSITORIES = "oauth:syncing-remote-repositories"
 MESSAGE_PROJECTS_TO_MIGRATE_TO_GITHUB_APP = "oauth:migration:projects-to-migrate-to-github-app"
+MESSAGE_OAUTH_BITBUCKET_RECONNECT = "oauth:bitbucket:reconnect"
+MESSAGE_OAUTH_GITHUB_APP_REPOSITORY_ACCESS_LOST = "oauth:github-app:repository-access-lost"
 
 messages = [
     Message(
@@ -63,6 +67,34 @@ messages = [
         type=ERROR,
     ),
     Message(
+        id=MESSAGE_OAUTH_UNSUPPORTED_GIT_PROVIDER,
+        header=_("Unsupported Git provider"),
+        body=_(
+            textwrap.dedent(
+                """
+                The project "{{ instance.name }}" is linked to a Git provider that is not supported by Read the Docs,
+                commits won't trigger new builds for this project.
+                Use a <a href="https://docs.readthedocs.com/platform/stable/guides/setup/git-repo-manual.html">generic integration</a> instead.
+                """
+            ).strip(),
+        ),
+        type=ERROR,
+    ),
+    Message(
+        id=MESSAGE_OAUTH_WEBHOOK_INTEGRATION_MISMATCH,
+        header=_("Incompatible integration"),
+        body=_(
+            textwrap.dedent(
+                """
+                The integration type is not compatible with the Git provider of "{{ instance.name }}",
+                commits won't trigger new builds for this project.
+                Make sure the integration matches the project's Git provider.
+                """
+            ).strip(),
+        ),
+        type=ERROR,
+    ),
+    Message(
         id=MESSAGE_OAUTH_BUILD_STATUS_FAILURE,
         header=_("{{provider_name}} build status report failed"),
         body=_(
@@ -77,6 +109,8 @@ messages = [
             ).strip(),
         ),
         type=ERROR,
+        email_action_label=_("Check your connected accounts"),
+        email_action_url="{{url_connect_account}}",
     ),
     Message(
         id=MESSAGE_OAUTH_DEPLOY_KEY_ATTACHED_FAILED,
@@ -135,15 +169,51 @@ messages = [
     ),
     Message(
         id=MESSAGE_PROJECTS_TO_MIGRATE_TO_GITHUB_APP,
-        header=_("You have projects that need to be migrated to the new GitHub App"),
+        header=_("Migrate your projects to our GitHub App"),
         body=_(
             textwrap.dedent(
                 """
+                Some of your projects still need to be migrated to use our GitHub App.
                 Migrate your projects automatically using the <a href="{% url "migrate_to_github_app" %}">migration page</a>.
                 """
             ).strip(),
         ),
         type=INFO,
+        email_action_label=_("Migrate your projects"),
+        email_action_url='{% url "migrate_to_github_app" %}',
+    ),
+    Message(
+        id=MESSAGE_OAUTH_BITBUCKET_RECONNECT,
+        header=_("Reconnect your Bitbucket account"),
+        body=_(
+            textwrap.dedent(
+                """
+                Your Bitbucket connection needs to be renewed.
+                <a href="{% url "socialaccount_connections" %}">Connect your Bitbucket account again</a>
+                to keep importing and syncing repositories.
+                """
+            ).strip(),
+        ),
+        type=WARNING,
+        email_action_label=_("Reconnect your Bitbucket account"),
+        email_action_url='{% url "socialaccount_connections" %}',
+    ),
+    Message(
+        id=MESSAGE_OAUTH_GITHUB_APP_REPOSITORY_ACCESS_LOST,
+        header=_("Repository access lost"),
+        body=_(
+            textwrap.dedent(
+                """
+                Our GitHub App no longer has access to the repository of "{{instance.name}}",
+                commits and pull requests won't trigger new builds for this project.
+                <a href="https://github.com/apps/{{GITHUB_APP_NAME}}/installations/new">Grant the app access to the repository</a>,
+                then select it as the connected repository in <a href="{% url 'projects_edit' instance.slug %}">the project settings</a>.
+                """
+            ).strip(),
+        ),
+        type=ERROR,
+        email_action_label=_("Grant access to the repository"),
+        email_action_url="https://github.com/apps/{{GITHUB_APP_NAME}}/installations/new",
     ),
 ]
 registry.add(messages)

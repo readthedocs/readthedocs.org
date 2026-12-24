@@ -60,7 +60,7 @@ set -x # Echo commands
 
 # Define variables
 SLEEP=900 # Container timeout
-OS="${OS:-ubuntu-24.04}" # Docker image name
+OS="${OS:-ubuntu-26.04}" # Docker image name
 
 TOOL=$1
 VERSION=$2
@@ -80,8 +80,11 @@ echo "Running all the commands in Docker container: $CONTAINER_ID"
 # echo -n 'asdf version: '
 # docker exec --user root $CONTAINER_ID asdf version
 
+# NOTE: we can't update asdf anymore since the new stable version is the Go version
+# and it breaks the building of build tools
 # Update asdf to the latest stable release
-docker exec $CONTAINER_ID asdf update
+# docker exec $CONTAINER_ID asdf update
+
 # Update all asdf plugins to the latest commit
 # (we require this to be able to compile newer versions)
 docker exec $CONTAINER_ID asdf plugin update --all

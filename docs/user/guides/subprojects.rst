@@ -15,7 +15,7 @@ Adding a subproject
 
 The following steps can be used to connect two existing projects together:
 
-* Go to :menuselection:`Settings --> Subprojects` for the project that will act
+* Go to :menuselection:`Settings --> Subprojects` of the project that will act
   as your **parent project**.
 * Click :guilabel:`Add subproject`
 
@@ -73,5 +73,5 @@ You can delete a subproject connection by clicking the delete button |button-del
 Confirm the deletion on the popup that shows to delete the subproject connection.
 
 The subproject connection will be removed
-and the project that was configured as a subproject will return to being served from it's own domain.
+and the project that was configured as a subproject will return to being served from its own domain.
 **This will not remove either project, only the subproject relationship will be removed.**

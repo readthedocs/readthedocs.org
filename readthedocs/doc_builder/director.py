@@ -10,7 +10,9 @@ It "directs" all of the high-level build jobs:
 
 import datetime
 import os
-import tarfile
+import shutil
+import tempfile
+from pathlib import Path
 
 import structlog
 import yaml
@@ -19,7 +21,6 @@ from django.conf import settings
 from readthedocs.builds.constants import EXTERNAL
 from readthedocs.config.config import CONFIG_FILENAME_REGEX
 from readthedocs.config.find import find_one
-from readthedocs.core.utils.filesystem import safe_open
 from readthedocs.core.utils.objects import get_dotted_attribute
 from readthedocs.doc_builder.config import load_yaml_config
 from readthedocs.doc_builder.exceptions import BuildUserError
@@ -31,7 +32,6 @@ from readthedocs.projects.constants import BUILD_COMMANDS_OUTPUT_PATH_HTML
 from readthedocs.projects.constants import GENERIC
 from readthedocs.projects.exceptions import RepositoryError
 from readthedocs.projects.notifications import MESSAGE_PROJECT_SSH_KEY_WITH_WRITE_ACCESS
-from readthedocs.projects.signals import after_build
 from readthedocs.projects.signals import before_build
 from readthedocs.projects.signals import before_vcs
 from readthedocs.projects.tasks.storage import StorageType
@@ -85,6 +85,9 @@ class BuildDirector:
         if not self.data.project.vcs_class():
             raise RepositoryError(RepositoryError.UNSUPPORTED_VCS)
 
+        # This signal is used to setup the SSH key on .com.
+        # SECURITY: don't run user code before setting up the SSH key,
+        # otherwise a malicious user could exfiltrate the private SSH key.
         before_vcs.send(
             sender=self.data.version,
             environment=self.vcs_environment,
@@ -108,11 +111,29 @@ class BuildDirector:
         # self.run_build_job("pre_checkout")
         self.checkout()
 
-        self.run_build_job("post_checkout")
-
         commit = self.data.build_commit or self.vcs_repository.commit
         if commit:
             self.data.build["commit"] = commit
+
+        self.record_base_commit()
+
+    def record_base_commit(self):
+        """
+        Report the base commit once the PR has merged it in.
+
+        The file tree diff refreshes its base snapshot from it.
+        """
+        # The build was reset before starting, which cleared the value stored
+        # by a previous attempt. Drop it from our copy too, so we don't send
+        # it back unless this attempt confirms it.
+        self.data.build.pop("base_commit", None)
+        base_commit = self.data.version.base_commit
+        if not self.data.version.is_external or not base_commit:
+            return
+        contained = self.vcs_repository.contains_commit(base_commit)
+        log.info("Checked for the base commit.", base_commit=base_commit, contained=contained)
+        if contained:
+            self.data.build["base_commit"] = base_commit
 
     def create_vcs_environment(self):
         self.vcs_environment = self.data.environment_class(
@@ -155,10 +176,9 @@ class BuildDirector:
             config=self.data.config,
         )
 
-        # TODO: check if `before_build` and `after_build` are still useful
-        # (maybe in commercial?)
-        #
-        # I didn't find they are used anywhere, we should probably remove them
+        # This signal is used to setup the SSH key on .com.
+        # SECURITY: don't run user code before setting up the SSH key,
+        # otherwise a malicious user could exfiltrate the private SSH key.
         before_build.send(
             sender=self.data.version,
             environment=self.build_environment,
@@ -198,10 +218,6 @@ class BuildDirector:
 
         self.run_build_job("post_build")
         self.store_readthedocs_build_yaml()
-
-        after_build.send(
-            sender=self.data.version,
-        )
 
     # VCS checkout
     def checkout(self):
@@ -358,9 +374,9 @@ class BuildDirector:
             self.run_build_job("create_environment")
             return
 
-        # If the builder is generic, we have nothing to do here,
-        # as the commnads are provided by the user.
-        if self.data.config.doctype == GENERIC:
+        # If the builder is generic, we don't have to install Sphinx/MkDocs dependencies by default.
+        # However, if the user is using UV, we need to call `uv sync` or `uv pip install`
+        if self.data.config.doctype == GENERIC and not self.data.config.is_using_uv:
             return
 
         self.language_environment.setup_base()
@@ -371,9 +387,9 @@ class BuildDirector:
             self.run_build_job("install")
             return
 
-        # If the builder is generic, we have nothing to do here,
-        # as the commnads are provided by the user.
-        if self.data.config.doctype == GENERIC:
+        # If the builder is generic, we don't have to install Sphinx/MkDocs dependencies by default.
+        # However, if the user is using UV, we need to call `uv sync` or `uv pip install`
+        if self.data.config.doctype == GENERIC and not self.data.config.is_using_uv:
             return
 
         self.language_environment.install_core_requirements()
@@ -595,25 +611,42 @@ class BuildDirector:
             tool_path = f"{build_os}-{tool}-{full_version}.tar.gz"
             tool_version_cached = build_tools_storage.exists(tool_path)
             if tool_version_cached:
-                remote_fd = build_tools_storage.open(tool_path, mode="rb")
-                with tarfile.open(fileobj=remote_fd) as tar:
-                    # Extract it on the shared path between host and Docker container
-                    extract_path = os.path.join(self.data.project.doc_path, "tools")
-                    tar.extractall(extract_path)
+                # SECURITY: the project's path is shared with the build container,
+                # where user code has already run, so it may contain symlinks
+                # pointing to arbitrary paths on the host.
+                # We never extract the archive from the host, instead we write it
+                # to a new file with a random name (`mkstemp` uses `O_EXCL | O_NOFOLLOW`),
+                # and extract it from inside the container.
+                fd, tarball_path = tempfile.mkstemp(
+                    dir=self.data.project.doc_path,
+                    prefix="tool-",
+                    suffix=".tar.gz",
+                )
+                try:
+                    with (
+                        os.fdopen(fd, "wb") as local_fd,
+                        build_tools_storage.open(tool_path, mode="rb") as remote_fd,
+                    ):
+                        shutil.copyfileobj(remote_fd, local_fd)
 
-                    # Move the extracted content to the ``asdf`` installation
+                    # The archive contains a ``{full_version}/`` directory at its root.
                     cmd = [
-                        "mv",
-                        f"{extract_path}/{full_version}",
+                        "tar",
+                        "-xzf",
+                        tarball_path,
+                        "-C",
                         os.path.join(
                             settings.RTD_DOCKER_WORKDIR,
-                            f".asdf/installs/{tool}/{full_version}",
+                            f".asdf/installs/{tool}",
                         ),
                     ]
                     self.build_environment.run(
                         *cmd,
                         record=False,
                     )
+                finally:
+                    # ``unlink`` doesn't follow symlinks.
+                    Path(tarball_path).unlink(missing_ok=True)
             else:
                 log.debug(
                     "Cached version for tool not found.",
@@ -679,19 +712,6 @@ class BuildDirector:
                 self.build_environment.run(
                     *cmd,
                     record=True,
-                )
-                # Save the Python path under UV_PYTHON to define it as an environment variable
-                cmd = ["asdf", "which", "python"]
-                command = self.build_environment.run(
-                    *cmd,
-                    record=True,
-                )
-                # Add UV_PYTHON to build environment variables now we have Python installed.
-                # NOTE: we can't do this at `get_build_env_vars` because we need to have Python installed to get the path of it.
-                self.build_environment._environment.update(
-                    {
-                        "UV_PYTHON": command.output.strip(),
-                    },
                 )
 
             if all(
@@ -836,37 +856,35 @@ class BuildDirector:
                 }
             )
 
+        # UV_PROJECT_ENVIRONMENT and READTHEDOCS_VIRTUALENV_PATH are the same
+        venv_path = os.path.join(
+            self.data.project.doc_path,
+            "envs",
+            self.data.version.slug,
+        )
         if self.data.config.is_using_uv:
+            checkout_path = self.data.project.checkout_path(self.data.version.slug)
             try:
-                UV_PROJECT = self.data.config.python.install[0].path
-            except (AttributeError, IndexError):
-                UV_PROJECT = self.data.project.checkout_path(self.data.version.slug)
+                # UV_PROJECT has to be an absolute path because we run `uv venv` and `uv run`
+                # from different `cwd` directories.
+                UV_PROJECT = os.path.join(checkout_path, self.data.config.python.install[0].path)
+            except AttributeError, IndexError, TypeError:
+                UV_PROJECT = checkout_path
+
             env.update(
                 {
-                    # UV_PYTHON is set in `install_build_tools` once we have Python installed,
-                    # here I'm setting just an empty string.
-                    "UV_PYTHON": "",
+                    # Point UV_PYTHON to the Python binary inside the virtualenv created by UV.
+                    # This is used by `uv run/sync` but also by `uv pip install` to find the correct Python binary to use.
+                    "UV_PYTHON": os.path.join(venv_path, "bin", "python"),
                     "UV_PROJECT": UV_PROJECT,
-                    # UV_PROJECT_ENVIRONMENT is the same as READTHEDOCS_VIRTUALENV_PATH
-                    "UV_PROJECT_ENVIRONMENT": os.path.join(
-                        self.data.project.doc_path,
-                        "envs",
-                        self.data.version.slug,
-                    ),
-                }
-            )
-        else:
-            env.update(
-                {
-                    "READTHEDOCS_VIRTUALENV_PATH": os.path.join(
-                        self.data.project.doc_path, "envs", self.data.version.slug
-                    ),
+                    "UV_PROJECT_ENVIRONMENT": venv_path,
                 }
             )
 
         env.update(
             {
                 "READTHEDOCS_CANONICAL_URL": self.data.version.canonical_url,
+                "READTHEDOCS_VIRTUALENV_PATH": venv_path,
             }
         )
 
@@ -897,8 +915,10 @@ class BuildDirector:
             return
 
         try:
-            with safe_open(yaml_path, "r") as f:
-                data = yaml.safe_load(f)
+            # Read from inside the container to avoid racing the user's build
+            # commands, which can mutate the checkout while it runs.
+            content = self.build_environment.read_file(yaml_path)
+            data = yaml.safe_load(content)
         except Exception:
             # NOTE: skip this work for now until we decide whether or not this
             # YAML file is required.

@@ -15,7 +15,11 @@ from taggit.serializers import TagListSerializerField
 from readthedocs.builds.constants import LATEST
 from readthedocs.builds.constants import STABLE
 from readthedocs.builds.models import Build
+from readthedocs.builds.models import BuildCommandResult
 from readthedocs.builds.models import Version
+from readthedocs.builds.utils import get_build_commands_from_storage
+from readthedocs.builds.utils import normalize_build_command
+from readthedocs.builds.version_slug import validate_version_slug
 from readthedocs.core.permissions import AdminPermission
 from readthedocs.core.resolver import Resolver
 from readthedocs.core.utils import slugify
@@ -32,6 +36,7 @@ from readthedocs.projects.models import EnvironmentVariable
 from readthedocs.projects.models import Project
 from readthedocs.projects.models import ProjectRelationship
 from readthedocs.projects.validators import validate_environment_variable_size
+from readthedocs.projects.validators import validate_subproject_alias
 from readthedocs.redirects.constants import TYPE_CHOICES as REDIRECT_TYPE_CHOICES
 from readthedocs.redirects.models import Redirect
 from readthedocs.redirects.validators import validate_redirect
@@ -124,6 +129,8 @@ class BuildURLsSerializer(BaseLinksSerializer, serializers.Serializer):
     build = serializers.URLField(source="get_full_url")
     project = serializers.SerializerMethodField()
     version = serializers.SerializerMethodField()
+    documentation = serializers.SerializerMethodField()
+    commit = serializers.SerializerMethodField()
 
     def get_project(self, obj):
         path = reverse("projects_detail", kwargs={"project_slug": obj.project.slug})
@@ -140,6 +147,33 @@ class BuildURLsSerializer(BaseLinksSerializer, serializers.Serializer):
             )
             return self._absolute_url(path)
         return None
+
+    def get_documentation(self, obj):
+        if not obj.version:
+            return None
+        resolver = getattr(self.parent, "resolver", None) or Resolver()
+        return resolver.resolve_version(project=obj.project, version=obj.version)
+
+    def get_commit(self, obj):
+        if obj.commit:
+            return obj.get_commit_url()
+        return None
+
+
+class BuildCommandSerializer(serializers.ModelSerializer):
+    run_time = serializers.ReadOnlyField()
+
+    class Meta:
+        model = BuildCommandResult
+        fields = [
+            "id",
+            "command",
+            "output",
+            "exit_code",
+            "start_time",
+            "end_time",
+            "run_time",
+        ]
 
 
 class BuildConfigSerializer(FlexFieldsSerializerMixin, serializers.Serializer):
@@ -174,8 +208,15 @@ class BuildSerializer(FlexFieldsModelSerializer):
     success = serializers.SerializerMethodField()
     duration = serializers.IntegerField(source="length")
     state = BuildStateSerializer(source="*")
+    # ``Build.config`` only reads the ``readthedocs_yaml_config`` FK
+    # (``select_related`` on the view), so it's cheap to always include it.
+    # It used to be an expandable field, ``?expand=config`` is still accepted.
+    config = BuildConfigSerializer(read_only=True)
     _links = BuildLinksSerializer(source="*")
     urls = BuildURLsSerializer(source="*")
+    # Kept for backward compatibility. The field was removed from the model,
+    # but we still return it as an empty string to avoid breaking API clients.
+    error = serializers.SerializerMethodField()
 
     class Meta:
         model = Build
@@ -190,11 +231,47 @@ class BuildSerializer(FlexFieldsModelSerializer):
             "success",
             "error",
             "commit",
+            "config",
             "_links",
             "urls",
         ]
 
-        expandable_fields = {"config": (BuildConfigSerializer,)}
+        # Commands include their full output, so they are opt-in.
+        expandable_fields = {"commands": (BuildCommandSerializer, {"many": True})}
+
+    def __init__(self, *args, resolver=None, **kwargs):
+        # Use a shared resolver to reduce DB queries when building URLs that
+        # need a domain lookup (e.g. ``urls.documentation``).
+        # The resolver caches these lookups per project,
+        # so one instance is shared by all the builds of a listing.
+        self.resolver = resolver or Resolver()
+        super().__init__(*args, **kwargs)
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        # ``commands`` is only present when requested with ``?expand=commands``.
+        if "commands" in data:
+            data["commands"] = self._get_commands(instance, data["commands"])
+        return data
+
+    def _get_commands(self, build, commands):
+        """Return the build commands from cold storage, or the normalized ones from the DB."""
+        stored_commands = get_build_commands_from_storage(build)
+        if stored_commands is not None:
+            # Storage holds the API v2 command fields, return only the v3 ones.
+            fields = BuildCommandSerializer.Meta.fields
+            return [{field: cmd.get(field) for field in fields} for cmd in stored_commands]
+
+        # Normalize here instead of in ``BuildCommandSerializer``,
+        # to avoid a lookup back to the project and version per command.
+        project_slug = build.project.slug
+        version_slug = build.get_version_slug()
+        for cmd in commands:
+            cmd["command"] = normalize_build_command(cmd["command"], project_slug, version_slug)
+        return commands
+
+    def get_error(self, obj):
+        return ""
 
     def get_finished(self, obj):
         if obj.date and obj.length:
@@ -263,7 +340,8 @@ class NotificationSerializer(serializers.ModelSerializer):
         read_only_fields = ["dismissable", "news"]
 
     def get_attached_to_content_type(self, obj):
-        return obj.attached_to_content_type.name
+        # NOTE: Don't use name, because it can change based on the current language.
+        return obj.attached_to_content_type.model
 
 
 class VersionLinksSerializer(BaseLinksSerializer):
@@ -321,7 +399,7 @@ class VersionURLsSerializer(BaseLinksSerializer, serializers.Serializer):
     dashboard = VersionDashboardURLsSerializer(source="*")
 
     def get_documentation(self, obj):
-        resolver = getattr(self.parent, "resolver", Resolver())
+        resolver = getattr(self.parent, "resolver", None) or Resolver()
         return resolver.resolve_version(
             project=obj.project,
             version=obj,
@@ -390,8 +468,14 @@ class VersionUpdateSerializer(serializers.ModelSerializer):
     """
     Used when modifying (update action) a ``Version``.
 
-    It allows to change the version states and privacy level only.
+    It allows to change the version states, slug and privacy level only.
     """
+
+    # ``validate_version_slug`` is stricter than the model's ``version_slug_validator``
+    # (it normalizes the slug and compares, rather than matching a regex), and its error
+    # suggests a valid slug. We drop the model validator so it doesn't run first and
+    # mask that suggestion, which is also what the dashboard form ends up doing.
+    slug = serializers.CharField(max_length=255, required=False, validators=[])
 
     class Meta:
         model = Version
@@ -399,6 +483,7 @@ class VersionUpdateSerializer(serializers.ModelSerializer):
             "active",
             "hidden",
             "privacy_level",
+            "slug",
         ]
 
     def __init__(self, *args, **kwargs):
@@ -408,6 +493,10 @@ class VersionUpdateSerializer(serializers.ModelSerializer):
         # everything is public, we don't allow changing it.
         if not settings.ALLOW_PRIVATE_REPOS:
             self.fields.pop("privacy_level")
+
+    def validate_slug(self, slug):
+        validate_version_slug(slug, self.instance)
+        return slug
 
 
 class LanguageSerializer(serializers.Serializer):
@@ -468,7 +557,7 @@ class ProjectURLsSerializer(BaseLinksSerializer, serializers.Serializer):
 
     def get_documentation(self, obj):
         version = getattr(self.parent, "version", None)
-        resolver = getattr(self.parent, "resolver", Resolver())
+        resolver = getattr(self.parent, "resolver", None) or Resolver()
         return resolver.resolve_version(project=obj, version=version)
 
 
@@ -624,7 +713,7 @@ class ProjectCreateSerializerBase(TaggitSerializer, serializers.ModelSerializer)
         Validate connection between `Project` and `RemoteRepository`.
 
         We don't do anything in community, but we do ensure this relationship
-        is posible before creating the `Project` on commercial when the
+        is possible before creating the `Project` on commercial when the
         organization has VCS SSO enabled.
 
         If we cannot ensure the relationship here, this method should raise a
@@ -911,17 +1000,26 @@ class SubprojectCreateSerializer(FlexFieldsModelSerializer):
             "Project with {slug_name}={value} is not valid as subproject"
         )
 
-    def validate_alias(self, value):
+    def validate(self, data):
+        self.parent_project.is_valid_as_superproject(serializers.ValidationError)
+
+        # Alias is optional, it defaults to the child's slug when not given.
+        alias = data.get("alias") or data["child"].slug
+
         # Check there is not a subproject with this alias already
-        subproject = self.parent_project.subprojects.filter(alias=value)
+        subproject = self.parent_project.subprojects.filter(alias=alias)
         if subproject.exists():
             raise serializers.ValidationError(
-                _("A subproject with this alias already exists"),
+                {"alias": _("A subproject with this alias already exists")},
             )
-        return value
 
-    def validate(self, data):  # pylint: disable=arguments-renamed
-        self.parent_project.is_valid_as_superproject(serializers.ValidationError)
+        validate_subproject_alias(
+            parent_project=self.parent_project,
+            alias=alias,
+            error_class=serializers.ValidationError,
+        )
+
+        data["alias"] = alias
         return data
 
 
@@ -1083,9 +1181,9 @@ class RedirectSerializerBase(serializers.ModelSerializer):
         validate_redirect(
             project=instance.project,
             pk=instance.pk,
-            redirect_type=validated_data["redirect_type"],
-            from_url=validated_data.get("from_url", ""),
-            to_url=validated_data.get("to_url", ""),
+            redirect_type=validated_data.get("redirect_type", instance.redirect_type),
+            from_url=validated_data.get("from_url", instance.from_url),
+            to_url=validated_data.get("to_url", instance.to_url),
             error_class=serializers.ValidationError,
         )
         return super().update(instance, validated_data)

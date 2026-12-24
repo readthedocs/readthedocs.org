@@ -132,7 +132,7 @@ make sure to verify and potentially recreate all Git integrations for the projec
 .. note::
 
    When using our :ref:`reference/git-integration:GitHub App`,
-   If the original user who connected the repository to Read the Docs loses access to the project or repository,
+   if the original user who connected the repository to Read the Docs loses access to the project or repository,
    the GitHub App will still have access to the repository, and the integrations will continue to work.
 
 Permissions for connected accounts
@@ -144,37 +144,6 @@ However, we do need permissions for authorizing your account
 so that you can log in to Read the Docs with your connected account credentials.
 
 .. tabs::
-
-   .. tab:: GitHub
-
-      Read the Docs requests the following permissions (more precisely, `OAuth scopes`_)
-      when connecting your Read the Docs account to GitHub.
-
-      .. _OAuth scopes: https://developer.github.com/apps/building-oauth-apps/understanding-scopes-for-oauth-apps/
-
-      Read access to your email address (``user:email``)
-          We ask for this so you can create a Read the Docs account and log in with your GitHub credentials.
-
-      Administering webhooks (``admin:repo_hook``)
-          We ask for this so we can create :term:`webhooks <webhook>` on your repositories when you import them into Read the Docs.
-          This allows us to build the docs when you push new commits.
-
-      Read access to your organizations (``read:org``)
-          We ask for this so we know which organizations you have access to.
-          This allows you to filter repositories by organization when importing repositories.
-
-      Repository status (``repo:status``)
-          Repository statuses allow Read the Docs to report the status
-          (e.g. passed, failed, pending) of pull requests to GitHub.
-
-      .. note::
-
-          :doc:`Read the Docs for Business </commercial/index>`
-          asks for one additional permission (``repo``) to allow access to private repositories
-          and to allow us to set up SSH keys to clone your private repositories.
-          Unfortunately, this is the permission for read/write control of the repository
-          but there isn't a more granular permission
-          that only allows setting up SSH keys for read access.
 
    .. tab:: GitHub App
 
@@ -203,6 +172,37 @@ so that you can log in to Read the Docs with your connected account credentials.
       Organization permissions
         Members (read only)
           This allows Read the Docs to read the organization members.
+
+   .. tab:: GitHub
+
+      Read the Docs requests the following permissions (more precisely, `OAuth scopes`_)
+      when connecting your Read the Docs account to GitHub.
+
+      .. _OAuth scopes: https://developer.github.com/apps/building-oauth-apps/understanding-scopes-for-oauth-apps/
+
+      Read access to your email address (``user:email``)
+          We ask for this so you can create a Read the Docs account and log in with your GitHub credentials.
+
+      Administering webhooks (``admin:repo_hook``)
+          We ask for this so we can create :term:`webhooks <webhook>` on your repositories when you import them into Read the Docs.
+          This allows us to build the docs when you push new commits.
+
+      Read access to your organizations (``read:org``)
+          We ask for this so we know which organizations you have access to.
+          This allows you to filter repositories by organization when importing repositories.
+
+      Repository status (``repo:status``)
+          Repository statuses allow Read the Docs to report the status
+          (e.g. passed, failed, pending) of pull requests to GitHub.
+
+      .. note::
+
+          :doc:`Read the Docs Business </commercial/index>`
+          asks for one additional permission (``repo``) to allow access to private repositories
+          and to allow us to set up SSH keys to clone your private repositories.
+          Unfortunately, this is the permission for read/write control of the repository
+          but there isn't a more granular permission
+          that only allows setting up SSH keys for read access.
 
    .. tab:: Bitbucket
 
@@ -248,6 +248,13 @@ or you might have disabled it in the past for your personal account.
 This can happen at the personal or organization level,
 depending on where the project you are trying to access has permissions from.
 
+.. note::
+
+   If you are using the :ref:`GitHub App <reference/git-integration:GitHub App>`,
+   you only need to make sure that the GitHub App is installed in your account or organization,
+   and that it has access to the repository you want to use for your project.
+   See :ref:`GitHub App troubleshooting <reference/git-integration:Troubleshooting>` for more information.
+
 .. tabs::
 
    .. tab:: Personal Account
@@ -272,15 +279,27 @@ depending on where the project you are trying to access has permissions from.
 GitHub App
 ----------
 
-.. warning::
-
-   Our GitHub App is currently in beta, see our `blog post <https://about.readthedocs.com/blog/2025/06/announcing-our-github-app-beta/>`__ for more information.
-
-We are in the process of migrating our GitHub OAuth application to a `GitHub App <https://docs.github.com/en/apps/overview>`__.
-We have two GitHub Apps, one for each of our platforms:
+We now provide a `GitHub App <https://docs.github.com/en/apps/overview>`__ for connecting your GitHub account to Read the Docs.
+This will replace the old OAuth GitHub integration.
+Read the Docs provides two GitHub Apps, one for each of our platforms:
 
 - `Read the Docs Community <https://github.com/apps/read-the-docs-community>`__
 - `Read the Docs Business <https://github.com/apps/read-the-docs-business>`__
+
+Connecting your account and installing the app
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Using the GitHub App takes two separate steps:
+
+Connect your GitHub account
+  Happens when you sign up or log in to Read the Docs with GitHub.
+  This identifies you on Read the Docs, but doesn't give Read the Docs access to any repository.
+Install the GitHub App
+  Happens on GitHub, on your personal account or on an organization.
+  This is what gives Read the Docs access to the repositories you select.
+
+If you connected your account but your repositories don't show up when adding a project,
+the app is probably not installed yet, or it doesn't have access to those repositories.
 
 Features
 ~~~~~~~~
@@ -293,12 +312,19 @@ This has the following benefits over using an OAuth application:
 - No need to create webhooks on your repositories.
   The GitHub App subscribes to all required events when you install it.
 - No need to create a deploy key on your repository (|com_brand| only).
-  The GitHub App can clone your private repositories using a temporal token.
+  The GitHub App can clone your private repositories using a temporary token.
 - If the original user who connected the repository to Read the Docs loses access to the project or repository,
   the GitHub App will still have access to the repository.
 - You can revoke access to the GitHub App at any time from your GitHub settings.
 - Never out of sync with changes on your repository.
   The GitHub App subscribes to all required events and will always keep your project up to date with your repository.
+
+The following features are only available for projects connected through the GitHub App:
+
+- :ref:`Build overview comment on pull requests <visual-diff:Show build overview in pull requests>`,
+  with a link to the preview and the list of files changed.
+- :ref:`Webhook filters <automation-rules:Webhook filters>` in automation rules,
+  for example to :doc:`skip builds </guides/build/skip-or-cancel-builds>` when no documentation files changed.
 
 Adding a project from a repository
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -326,7 +352,7 @@ and select the repository from your **project settings on Read the Docs**.
 - `Read the Docs Community <https://github.com/apps/read-the-docs-community/installations/new/>`__
 - `Read the Docs Business <https://github.com/apps/read-the-docs-business/installations/new/>`__
 
-Once you have installed the GitHub App, go to the :guilabel:`Settings` page of the project in Read the Docs,
+Once you have installed the GitHub App, go to your project's :menuselection:`Settings` in Read the Docs,
 and select the repository you want to connect from the :guilabel:`Connected repository` dropdown.
 
 Manually migrating a project
@@ -340,8 +366,8 @@ We recommend using the migration page to migrate your projects from the old OAut
 But in case you need to manually migrate a project,
 you can follow these steps:
 
-- Go to the :guilabel:`Settings` page of your Read the Docs project,
-  and click on the :guilabel:`Integrations` tab in Read the Docs, and delete all the integrations that are listed there.
+- Go to your Read the Docs project's :menuselection:`Settings --> Integrations`,
+  and delete all the integrations that are listed there.
 - Go to the settings page of your GitHub repository,
   click on the GitHub :guilabel:`Webhooks` tab, and delete all the webhooks with URLs that start with:
 
@@ -350,7 +376,7 @@ you can follow these steps:
 
 - For projects using Read the Docs Business,
   go to the settings page of your GitHub repository,
-  click on the GitHub :guilabel:`Deploy keys` tab, and delete the deploy with a title matching the format ``support@readthedocs.com (<your-project-slug>)``.
+  click on the GitHub :guilabel:`Deploy keys` tab, and delete the deploy key with a title matching the format ``support@readthedocs.com (<your-project-slug>)``.
 - :ref:`Connect the project to the repository <reference/git-integration:Connect a repository to an existing project>`.
 
 Revoking access
@@ -360,7 +386,7 @@ Revoking access
 
    If you revoke access to the GitHub App with any of the methods below,
    all projects linked to that repository will stop working,
-   but the projects and its documentation will still be available.
+   but the projects and their documentation will still be available.
    If you grant access to the repository again,
    you will need to :ref:`manually connect your project to the repository <reference/git-integration:Connect a repository to an existing project>`.
 
@@ -392,7 +418,7 @@ which has read access to the `contents permission <https://docs.github.com/en/re
 and it's scoped to the repository to be cloned.
 
 This token is valid for one hour and GitHub automatically grants read access to the `metadata permission <https://docs.github.com/en/rest/authentication/permissions-required-for-github-apps?apiVersion=2022-11-28#repository-permissions-for-metadata>`__,
-which allows to query the repository collaborators, events, and other metadata.
+which allows querying the repository collaborators, events, and other metadata.
 By default, Read the Docs doesn't show this token during the build,
 but the token is available during the whole build process.
 Make sure to not print it in your build logs,
@@ -420,6 +446,12 @@ Repository not found in the repository list
    If you still can't see the repository in the list,
    you may need to wait a couple of minutes and refresh the page,
    or click on the "Refresh your repositories" button on the project creation page.
+
+Installation on an organization is pending
+   If you aren't an owner of the GitHub organization,
+   GitHub sends an installation request to the organization owners instead of installing the app.
+   Read the Docs can't access the organization's repositories until an owner approves the request.
+   See GitHub's docs on `requesting a GitHub App for your organization <https://docs.github.com/en/apps/using-github-apps/requesting-a-github-app-from-your-organization-owner>`__.
 
 Repository is in the list, but isn't usable
    Make sure you have admin access to the repository you are trying to use for your project.

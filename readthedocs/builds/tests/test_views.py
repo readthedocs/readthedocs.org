@@ -13,12 +13,11 @@ from readthedocs.builds.constants import (
 )
 from readthedocs.builds.models import Build, Version
 from readthedocs.organizations.models import Organization
-from readthedocs.projects.constants import PUBLIC
+from readthedocs.projects.constants import PRIVATE, PUBLIC
 from readthedocs.projects.models import Project
 
 
 @mock.patch("readthedocs.core.utils.app")
-@override_settings(RTD_ALLOW_ORGANIZATIONS=False)
 class CancelBuildViewTests(TestCase):
     def setUp(self):
         self.user = get(User, username="test")
@@ -53,10 +52,24 @@ class CancelBuildViewTests(TestCase):
         resp = self.client.post(url)
         self.assertEqual(resp.status_code, 302)
         app.control.revoke.assert_called_once_with(
-            self.build.task_id, signal=mock.ANY, terminate=False
+            self.build.task_id, signal=mock.ANY, terminate=True
         )
         self.build.refresh_from_db()
         self.assertEqual(self.build.state, BUILD_STATE_CANCELLED)
+
+    def test_cancel_triggered_build_not_dispatched(self, app):
+        """A build no worker was handed yet has no task to revoke."""
+        self.build.state = BUILD_STATE_TRIGGERED
+        self.build.task_id = None
+        self.build.save()
+        self.client.force_login(self.user)
+        url = reverse("builds_detail", args=[self.project.slug, self.build.pk])
+        resp = self.client.post(url)
+        self.assertEqual(resp.status_code, 302)
+        app.control.revoke.assert_not_called()
+        self.build.refresh_from_db()
+        self.assertEqual(self.build.state, BUILD_STATE_CANCELLED)
+        self.assertEqual(self.build.success, False)
 
     def test_cancel_build_anonymous_user(self, app):
         url = reverse("builds_detail", args=[self.project.slug, self.build.pk])
@@ -74,6 +87,7 @@ class CancelBuildViewTests(TestCase):
             project=another_project,
             version=another_project.versions.first(),
             state=BUILD_STATE_INSTALLING,
+            task_id="5678",
         )
 
         self.client.force_login(another_user)
@@ -96,12 +110,10 @@ class CancelBuildViewTests(TestCase):
         )
 
     def _get_project(self, owners, **kwargs):
-        if settings.RTD_ALLOW_ORGANIZATIONS:
-            # TODO: don't set `users=owners` when using orgs, it's redundant.
-            project = get(Project, users=owners, **kwargs)
-            get(Organization, projects=[project], owners=owners)
-            return project
-        return get(Project, users=owners, **kwargs)
+        # TODO: don't set `users=owners` when using orgs, it's redundant.
+        project = get(Project, users=owners, **kwargs)
+        get(Organization, projects=[project], owners=owners)
+        return project
 
 
 @override_settings(RTD_ALLOW_ORGANIZATIONS=True)
@@ -139,3 +151,41 @@ class BuildViewsTests(TestCase):
         url = reverse("builds_detail", args=[self.project.slug, self.build.pk])
         response = self.client.get(url)
         self.assertEqual(response.status_code, 410)
+
+    @mock.patch("readthedocs.builds.views.BuildList.max_builds_anonymous", 2)
+    def test_builds_list_view_is_limited_for_anonymous_users(self):
+        url = reverse("builds_project_list", args=[self.project.slug])
+        old_version = get(Version, project=self.project, privacy_level=PUBLIC, active=True)
+        private_version = get(Version, project=self.project, privacy_level=PRIVATE, active=True)
+
+        self.build.version = old_version
+        self.build.save()
+        response = self.client.get(url)
+        assert list(response.context["build_qs"]) == [self.build]
+        assert "max_builds" not in response.context
+
+        build = get(Build, project=self.project, version=self.version)
+        private_build = get(Build, project=self.project, version=private_version)
+
+        # The private build counts towards the limit, but it isn't listed.
+        response = self.client.get(url)
+        assert list(response.context["build_qs"]) == [build]
+        assert response.context["max_builds"] == 2
+
+        # Filters only search the most recent builds.
+        response = self.client.get(url, {"version__slug": old_version.slug})
+        assert list(response.context["build_qs"]) == []
+        assert response.context["max_builds"] == 2
+
+        # Older builds still have a detail page.
+        detail_url = reverse("builds_detail", args=[self.project.slug, self.build.pk])
+        assert self.client.get(detail_url).status_code == 200
+
+        self.client.force_login(get(User))
+        response = self.client.get(url)
+        assert list(response.context["build_qs"]) == [build, self.build]
+        assert "max_builds" not in response.context
+
+        self.client.force_login(self.user)
+        response = self.client.get(url)
+        assert list(response.context["build_qs"]) == [private_build, build, self.build]

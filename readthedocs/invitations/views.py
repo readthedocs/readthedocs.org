@@ -96,10 +96,10 @@ class RedeemInvitation(DetailView):
         else:
             log.info(
                 "Invitation declined",
-                invitation_pk=invitation.pk,
+                invitation_id=invitation.pk,
                 object_type=invitation.object_type,
                 object_name=invitation.object_name,
-                object_pk=invitation.object.pk,
+                object_id=invitation.object.pk,
             )
             invitation.create_audit_log(
                 action=AuditLog.INVITATION_DECLINED,
@@ -139,14 +139,13 @@ class RedeemInvitation(DetailView):
                 "account_verified_email": invitation.to_email,
             }
         )
-        url = reverse("account_signup")
-
         obj = invitation.object
         organization = None
         if isinstance(obj, Team):
             organization = obj.organization
         elif isinstance(obj, Organization):
             organization = obj
+        query = None
         if organization and AdminPermission.has_sso_enabled(organization):
-            url += f"?organization={organization.slug}"
-        return HttpResponseRedirect(url)
+            query = {"organization": organization.slug}
+        return HttpResponseRedirect(reverse("account_signup", query=query))

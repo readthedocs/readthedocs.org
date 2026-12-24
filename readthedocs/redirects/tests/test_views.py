@@ -82,6 +82,38 @@ class TestViews(TestCase):
         self.assertContains(resp, self.redirect.from_url)
         self.assertContains(resp, self.redirect.to_url)
 
+    def test_list_redirect_filter_by_type(self):
+        get(
+            Redirect,
+            project=self.project,
+            redirect_type=PAGE_REDIRECT,
+            from_url="/config.html",
+            to_url="/configuration.html",
+        )
+        resp = self.client.get(
+            reverse("projects_redirects", args=[self.project.slug]),
+            {"redirect_type": PAGE_REDIRECT},
+        )
+        assert resp.status_code == 200
+        assert len(resp.context["redirects"]) == 1
+        assert resp.context["redirects"][0].redirect_type == PAGE_REDIRECT
+
+    def test_list_redirect_filter_by_url(self):
+        other = get(
+            Redirect,
+            project=self.project,
+            redirect_type=PAGE_REDIRECT,
+            from_url="/config.html",
+            to_url="/configuration.html",
+        )
+        resp = self.client.get(
+            reverse("projects_redirects", args=[self.project.slug]),
+            {"url": other.from_url},
+        )
+        assert resp.status_code == 200
+        pks = {r.pk for r in resp.context["redirects"]}
+        assert pks == {other.pk}
+
     def test_get_redirect(self):
         resp = self.client.get(
             reverse(
@@ -285,6 +317,42 @@ class TestViews(TestCase):
             ),
         )
         self.assertEqual(resp.status_code, 302)
+
+    def test_create_redirect_prefilled_from_query_params(self):
+        url = reverse("projects_redirects_create", args=[self.project.slug])
+        resp = self.client.get(
+            url,
+            {
+                "redirect_type": EXACT_REDIRECT,
+                "from_url": "/en/old-slug/*",
+                "to_url": "/en/new-slug/:splat",
+                "http_status": 301,
+                "description": "Version slug changed",
+                "force": "true",
+                "unknown": "ignored",
+            },
+        )
+        self.assertEqual(resp.status_code, 200)
+        initial = resp.context["form"].initial
+        self.assertEqual(initial["redirect_type"], EXACT_REDIRECT)
+        self.assertEqual(initial["from_url"], "/en/old-slug/*")
+        self.assertEqual(initial["to_url"], "/en/new-slug/:splat")
+        self.assertEqual(initial["http_status"], "301")
+        self.assertEqual(initial["description"], "Version slug changed")
+        self.assertIs(initial["force"], True)
+        self.assertNotIn("unknown", initial)
+
+    def test_create_redirect_without_query_params(self):
+        url = reverse("projects_redirects_create", args=[self.project.slug])
+        resp = self.client.get(url)
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.context["form"].initial, {})
+
+    def test_create_redirect_prefilled_force_false(self):
+        url = reverse("projects_redirects_create", args=[self.project.slug])
+        resp = self.client.get(url, {"force": "false"})
+        self.assertEqual(resp.status_code, 200)
+        self.assertIs(resp.context["form"].initial["force"], False)
 
 
 @override_settings(RTD_ALLOW_ORGANIZATIONS=True)

@@ -11,6 +11,7 @@ from oauthlib.oauth2.rfc6749.errors import TokenExpiredError
 from requests.exceptions import HTTPError
 from requests.exceptions import RequestException
 
+from readthedocs.api.v2.views.integrations import GITHUB_WEBHOOK_EVENTS
 from readthedocs.builds import utils as build_utils
 from readthedocs.builds.constants import BUILD_STATUS_SUCCESS
 from readthedocs.builds.constants import SELECT_BUILD_STATUS
@@ -46,7 +47,7 @@ class GitHubService(UserService):
                 remote_repository = self.create_repository(repo)
                 if remote_repository:
                     remote_ids.append(remote_repository.remote_id)
-        except (TypeError, ValueError):
+        except TypeError, ValueError:
             log.warning("Error syncing GitHub repositories")
             raise SyncServiceError(
                 SyncServiceError.INVALID_OR_REVOKED_ACCESS_TOKEN.format(
@@ -54,33 +55,6 @@ class GitHubService(UserService):
                 )
             )
         return remote_ids
-
-    def sync_organizations(self):
-        """
-        Sync organizations from GitHub API.
-
-        This method only creates the relationships between the
-        organizations and the user, as all the repositories
-        are already created in the sync_repositories method.
-        """
-        organization_remote_ids = []
-
-        try:
-            orgs = self.paginate(f"{self.base_api_url}/user/orgs", per_page=100)
-            for org in orgs:
-                org_details = self.session.get(org["url"]).json()
-                remote_organization = self.create_organization(org_details)
-                remote_organization.get_remote_organization_relation(self.user, self.account)
-                organization_remote_ids.append(remote_organization.remote_id)
-        except (TypeError, ValueError):
-            log.warning("Error syncing GitHub organizations")
-            raise SyncServiceError(
-                SyncServiceError.INVALID_OR_REVOKED_ACCESS_TOKEN.format(
-                    provider=self.allauth_provider.name
-                )
-            )
-
-        return organization_remote_ids, []
 
     def _has_admin_access_to_repository(self, fields):
         """Check if the user has admin access to the repository."""
@@ -256,7 +230,7 @@ class GitHubService(UserService):
                     "secret": integration.secret,
                     "content_type": "json",
                 },
-                "events": ["push", "pull_request", "create", "delete"],
+                "events": GITHUB_WEBHOOK_EVENTS,
             }
         )
 
@@ -366,7 +340,7 @@ class GitHubService(UserService):
                 )
 
         # Catch exceptions with request or deserializing JSON
-        except (RequestException, ValueError):
+        except RequestException, ValueError:
             log.exception("GitHub webhook creation failed for project.")
 
         return False
@@ -431,7 +405,7 @@ class GitHubService(UserService):
             )
 
         # Catch exceptions with request or deserializing JSON
-        except (AttributeError, RequestException, ValueError):
+        except AttributeError, RequestException, ValueError:
             log.exception("GitHub webhook update failed for project.")
 
         return False
@@ -571,7 +545,7 @@ class GitHubService(UserService):
             )
 
         # Catch exceptions with request or deserializing JSON
-        except (RequestException, ValueError):
+        except RequestException, ValueError:
             log.exception("GitHub commit status creation failed for project.")
         except InvalidGrantError:
             log.info("Invalid GitHub grant for user.", exc_info=True)

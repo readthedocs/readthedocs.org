@@ -1,5 +1,6 @@
 import copy
 import textwrap
+from dataclasses import dataclass
 
 import structlog
 from django.template import Context
@@ -24,13 +25,34 @@ from .constants import WARNING
 log = structlog.get_logger(__name__)
 
 
+@dataclass(frozen=True)
+class EmailAction:
+    """Button shown in the email of a notification."""
+
+    label: str
+    url: str
+
+
 class Message:
-    def __init__(self, id, header, body, type, icon_classes=None):
+    def __init__(
+        self,
+        id,
+        header,
+        body,
+        type,
+        icon_classes=None,
+        email_action_label=None,
+        email_action_url=None,
+    ):
         self.id = id
         self.header = header
         self.body = body
         self.type = type  # (ERROR, WARNING, INFO, NOTE, TIP)
         self.icon_classes = icon_classes
+        # Button shown in the email when the notification is sent with ``send_email=True``.
+        # Both are Django templates rendered with the same values as ``body``.
+        self.email_action_label = email_action_label
+        self.email_action_url = email_action_url
         self.format_values = {}
 
     def __repr__(self):
@@ -80,6 +102,16 @@ class Message:
     def get_rendered_body(self):
         template = Template(self._prepend_template_prefix(self.body))
         return template.render(context=Context(self.format_values))
+
+    def get_rendered_email_action(self):
+        """Return the button to show in the email, or ``None`` if not defined."""
+        if not self.email_action_label or not self.email_action_url:
+            return None
+
+        context = Context(self.format_values)
+        label = Template(self._prepend_template_prefix(self.email_action_label)).render(context)
+        url = Template(self._prepend_template_prefix(self.email_action_url)).render(context)
+        return EmailAction(label=label.strip(), url=url.strip())
 
 
 BUILD_MESSAGES = [
@@ -167,13 +199,25 @@ BUILD_MESSAGES = [
         type=ERROR,
     ),
     Message(
-        id=BuildCancelled.SKIPPED_EXIT_CODE_183,
-        header=_("Build skipped."),
+        id=BuildCancelled.CANCELLED_BY_NEWER_BUILD,
+        header=_("Build cancelled."),
         body=_(
             textwrap.dedent(
                 """
-            This build was skipped because
-            one of the commands exited with code 183
+            This build was cancelled because a newer build was triggered for the same version.
+            """
+            ).strip(),
+        ),
+        type=INFO,
+    ),
+    Message(
+        id=BuildCancelled.SKIPPED_EXIT_CODE_183,
+        header=_("Build cancelled."),
+        body=_(
+            textwrap.dedent(
+                """
+            This build was cancelled because one of the commands exited with code 183.
+            Read more about <a href="https://docs.readthedocs.com/platform/stable/guides/build/skip-or-cancel-builds.html" target="_blank">cancelling builds based on a condition</a>.
             """
             ).strip(),
         ),
@@ -186,7 +230,7 @@ BUILD_MESSAGES = [
             textwrap.dedent(
                 """
             The build was terminated due to time out.
-            Read more about <a href="https://docs.readthedocs.io/en/stable/builds.html#build-resources">time and memory limits in our documentation</a>.
+            Read more about <a href="https://docs.readthedocs.com/platform/stable/builds.html#build-resources">time and memory limits in our documentation</a>.
             """
             ).strip(),
         ),
@@ -199,7 +243,7 @@ BUILD_MESSAGES = [
             textwrap.dedent(
                 """
             This build was terminated due to excessive memory consumption.
-            Read more about <a href="https://docs.readthedocs.io/en/stable/builds.html#build-resources">time and memory limits in our documentation</a>.
+            Read more about <a href="https://docs.readthedocs.com/platform/stable/builds.html#build-resources">time and memory limits in our documentation</a>.
             """
             ).strip(),
         ),
@@ -266,7 +310,7 @@ BUILD_MESSAGES = [
             textwrap.dedent(
                 """
              No content was output to the path "$READTHEDOCS_OUTPUT/html".
-             Read more about <a href="https://docs.readthedocs.io/page/build-customization.html#where-to-put-files">where to put your built files</a>.
+             Read more about <a href="https://docs.readthedocs.com/platform/stable/build-customization.html#where-to-put-files">where to put your built files</a>.
              """
             ).strip(),
         ),
@@ -347,7 +391,7 @@ BUILD_MESSAGES = [
                 """
             The configuration file required to build documentation is missing from your project.
             Add a configuration file to your project to make it build successfully.
-            Read more in our <a href="https://docs.readthedocs.io/en/stable/config-file/v2.html">configuration file documentation</a>.
+            Read more in our <a href="https://docs.readthedocs.com/platform/stable/config-file/v2.html">configuration file documentation</a>.
             """
             ).strip(),
         ),
@@ -361,7 +405,7 @@ BUILD_MESSAGES = [
                 """
             The configuration key <code>build.image</code> is deprecated.
             Use <code>build.os</code> instead to continue building your project.
-            Read more in our <a href="https://docs.readthedocs.io/en/stable/config-file/v2.html#build-os">configuration file documentation</a>.
+            Read more in our <a href="https://docs.readthedocs.com/platform/stable/config-file/v2.html#build-os">configuration file documentation</a>.
             """
             ).strip(),
         ),
@@ -374,7 +418,7 @@ BUILD_MESSAGES = [
             textwrap.dedent(
                 """
             The configuration key <code>build.os</code> is required to build your documentation.
-            Read more in our <a href="https://docs.readthedocs.io/en/stable/config-file/v2.html#build-os">configuration file documentation</a>.
+            Read more in our <a href="https://docs.readthedocs.com/platform/stable/config-file/v2.html#build-os">configuration file documentation</a>.
             """
             ).strip(),
         ),
@@ -393,6 +437,20 @@ BUILD_MESSAGES = [
             ).strip(),
         ),
         type=ERROR,
+    ),
+    Message(
+        id=BuildUserError.BUILD_MEDIA_SIZE_EXCEEDED,
+        header=_("Build output exceeds the size limit"),
+        body=_(
+            textwrap.dedent(
+                """
+            The {{media_type}} output of this build is {{size}} MB, exceeding the {{limit}} MB limit per format.
+            Builds over this limit may fail in the future.
+            Reduce the size of your generated documentation, or contact support to increase the limit.
+            """
+            ).strip(),
+        ),
+        type=WARNING,
     ),
     Message(
         id=BuildUserError.BUILD_OUTPUT_HAS_NO_PDF_FILES,
@@ -414,7 +472,7 @@ BUILD_MESSAGES = [
             textwrap.dedent(
                 """
             <strong>The <code>build.commands</code> feature is in beta, and could have backwards incompatible changes while in beta.</strong>
-            Read more at <a href="https://docs.readthedocs.io/page/build-customization.html#override-the-build-process">our documentation</a> to find out its limitations and potential issues.
+            Read more at <a href="https://docs.readthedocs.com/platform/stable/build-customization.html#extend-or-override-the-build-process">our documentation</a> to find out its limitations and potential issues.
             """
             ).strip(),
         ),
@@ -428,6 +486,58 @@ BUILD_MESSAGES = [
                 """
             Read the Docs could not generate a PDF file because the intermediate step generating the TeX file failed.
             """
+            ).strip(),
+        ),
+        type=ERROR,
+    ),
+    Message(
+        id=BuildUserError.PDF_NOT_FOUND,
+        header=_("No PDF file was found"),
+        body=_(
+            textwrap.dedent(
+                """
+            Read the Docs could not find a PDF file to publish after running the PDF build step.
+            """
+            ).strip(),
+        ),
+        type=ERROR,
+    ),
+    Message(
+        id=BuildUserError.BUILD_ARTIFACTS_ZIP_UPLOAD_FAILED,
+        header=_("There was a problem while uploading your artifacts"),
+        body=_(
+            textwrap.dedent(
+                """
+                Artifacts for this build could not be uploaded to Read the Docs.
+                Check your CI job for more information, or try again later.
+                """
+            ).strip(),
+        ),
+        type=ERROR,
+    ),
+    Message(
+        id=BuildUserError.BUILD_ARTIFACTS_ZIP_INVALID,
+        header=_("Artifacts zip file is invalid"),
+        body=_(
+            textwrap.dedent(
+                """
+                Read the Docs could not process the artifacts zip file uploaded.
+                Make sure the zip file is valid and contains the expected files.
+                """
+            ).strip(),
+        ),
+        type=ERROR,
+    ),
+    Message(
+        id=BuildUserError.BUILD_ARTIFACTS_ZIP_NEVER_UPLOADED,
+        header=_("Upload was never completed"),
+        body=_(
+            textwrap.dedent(
+                """
+                A direct upload build was started,
+                but the artifacts zip file was never uploaded and the upload URL has expired.
+                Check for errors between your build and upload steps.
+                """
             ).strip(),
         ),
         type=ERROR,

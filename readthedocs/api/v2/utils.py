@@ -1,10 +1,8 @@
 """Utility functions that are used by both views and celery tasks."""
 
 import itertools
-import re
 
 import structlog
-from django.conf import settings
 from rest_framework.pagination import PageNumberPagination
 
 from readthedocs.builds.constants import BRANCH
@@ -174,11 +172,7 @@ def _get_deleted_versions_qs(project, tags_data, branches_data):
     versions_tags = [version["verbose_name"] for version in tags_data]
     versions_branches = [version["identifier"] for version in branches_data]
 
-    to_delete_qs = (
-        project.versions(manager=INTERNAL)
-        .exclude(uploaded=True)
-        .exclude(slug__in=NON_REPOSITORY_VERSIONS)
-    )
+    to_delete_qs = project.versions(manager=INTERNAL).exclude(slug__in=NON_REPOSITORY_VERSIONS)
 
     to_delete_qs = to_delete_qs.exclude(
         type=TAG,
@@ -242,57 +236,34 @@ def run_version_automation_rules(project, added_versions, deleted_active_version
        Currently the versions aren't sorted in any way,
        the same order is keeped.
     """
-    version_slugs = added_versions.union(deleted_active_versions)
-    versions = project.versions.filter(slug__in=version_slugs)
-    rules = project.automation_rules.filter(
-        enabled=True,
-        action__in=AutomationRule.VERSION_ACTIONS,
-    ).order_by("priority")
-    log.info(
-        "Running version automation rules.",
-        project_slug=project.slug,
-        version_slugs=version_slugs,
-    )
-    for version, rule in itertools.product(versions, rules):
-        if rule.match_version(version):
-            log.info(
-                "Automation rule matched.",
-                project_slug=project.slug,
-                rule_id=rule.pk,
-                rule_version_types=rule.version_types,
-                version_type=version.type,
-            )
-            rule.run(version)
+    actions = [
+        (added_versions, AutomationRule.VERSION_ADDED_ACTIONS),
+        (deleted_active_versions, AutomationRule.VERSION_DELETED_ACTIONS),
+    ]
+    for version_slugs, allowed_actions in actions:
+        if not version_slugs:
+            continue
 
-
-def normalize_build_command(command, project_slug, version_slug):
-    """
-    Sanitize the build command to be shown to users.
-
-    It removes internal variables and long paths to make them nicer.
-    """
-    docroot = settings.DOCROOT.rstrip("/")  # remove trailing '/'
-
-    # Remove Docker hash from DOCROOT when running it locally
-    # DOCROOT contains the Docker container hash (e.g. b7703d1b5854).
-    # We have to remove it from the DOCROOT it self since it changes each time
-    # we spin up a new Docker instance locally.
-    container_hash = "/"
-    if settings.RTD_DOCKER_COMPOSE:
-        docroot = re.sub("/[0-9a-z]+/?$", "", settings.DOCROOT, count=1)
-        container_hash = "/([0-9a-z]+/)?"
-
-    regex = f"{docroot}{container_hash}{project_slug}/envs/{version_slug}(/bin/)?"
-    command = re.sub(regex, "", command, count=1)
-
-    # Remove explicit variable names we use to run commands,
-    # since users don't care about these.
-    regex = r"^\$READTHEDOCS_VIRTUALENV_PATH/bin/"
-    command = re.sub(regex, "", command, count=1)
-
-    regex = r"^\$CONDA_ENVS_PATH/\$CONDA_DEFAULT_ENV/bin/"
-    command = re.sub(regex, "", command, count=1)
-    return command
+        versions = project.versions.filter(slug__in=version_slugs)
+        rules = project.automation_rules.filter(
+            enabled=True,
+            action__in=allowed_actions,
+        ).order_by("priority")
+        log.info(
+            "Running version automation rules.",
+            project_slug=project.slug,
+            version_slugs=version_slugs,
+        )
+        for version, rule in itertools.product(versions, rules):
+            if rule.match_version(version):
+                log.info(
+                    "Automation rule matched.",
+                    project_slug=project.slug,
+                    rule_id=rule.pk,
+                    rule_version_types=rule.version_types,
+                    version_type=version.type,
+                )
+                rule.run(version)
 
 
 class RemoteOrganizationPagination(PageNumberPagination):

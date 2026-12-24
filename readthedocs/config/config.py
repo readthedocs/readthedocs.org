@@ -5,7 +5,7 @@ import datetime
 import os
 import re
 from contextlib import contextmanager
-from functools import lru_cache
+from functools import cached_property
 
 import pytz
 from django.conf import settings
@@ -593,6 +593,7 @@ class BuildConfigV2(BuildConfigBase):
                 extra_requirements = validate_list(
                     self.pop_config(extra_req_key, []),
                 )
+                extra_requirements = [validate_string(element) for element in extra_requirements]
                 if extra_requirements and python_install["method"] != PIP:
                     raise ConfigError(
                         message_id=ConfigError.USE_PIP_FOR_EXTRA_REQUIREMENTS,
@@ -808,6 +809,10 @@ class BuildConfigV2(BuildConfigBase):
             )
             if configuration is not None:
                 configuration = validate_path(configuration, self.base_path)
+                if os.path.basename(configuration) != "conf.py":
+                    raise ConfigError(
+                        message_id=ConfigError.SPHINX_INVALID_CONFIG_FILE,
+                    )
             sphinx["configuration"] = configuration
 
         with self.catch_validation_error("sphinx.fail_on_warning"):
@@ -996,8 +1001,7 @@ class BuildConfigV2(BuildConfigBase):
             return Conda(**self._config["conda"])
         return None
 
-    @property
-    @lru_cache(maxsize=1)
+    @cached_property
     def build(self):
         build = self._config["build"]
         tools = {

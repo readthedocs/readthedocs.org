@@ -1,6 +1,5 @@
 """Endpoints for listing Projects, Versions, Builds, etc."""
 
-import json
 from dataclasses import asdict
 
 import structlog
@@ -28,26 +27,33 @@ from rest_framework.response import Response
 from readthedocs.api.v2.permissions import HasBuildAPIKey
 from readthedocs.api.v2.permissions import IsOwner
 from readthedocs.api.v2.permissions import ReadOnlyPermission
-from readthedocs.api.v2.utils import normalize_build_command
 from readthedocs.aws.security_token_service import AWSTemporaryCredentialsError
 from readthedocs.aws.security_token_service import get_s3_build_media_scoped_credentials
 from readthedocs.aws.security_token_service import get_s3_build_tools_scoped_credentials
+from readthedocs.aws.security_token_service import get_s3_build_uploads_scoped_credentials
 from readthedocs.builds.constants import BUILD_FINAL_STATES
 from readthedocs.builds.constants import INTERNAL
+from readthedocs.builds.ec2 import InstanceState
+from readthedocs.builds.ec2 import InvalidBuilder
+from readthedocs.builds.ec2 import protect_instance
+from readthedocs.builds.ec2 import release_instance
 from readthedocs.builds.models import Build
 from readthedocs.builds.models import BuildCommandResult
 from readthedocs.builds.models import Version
+from readthedocs.builds.tasks import run_post_build_tasks
+from readthedocs.builds.utils import get_build_commands_from_storage
 from readthedocs.notifications.models import Notification
 from readthedocs.oauth.models import RemoteOrganization
 from readthedocs.oauth.models import RemoteRepository
 from readthedocs.oauth.services import registry
 from readthedocs.projects.models import Domain
+from readthedocs.projects.models import Feature
 from readthedocs.projects.models import Project
-from readthedocs.storage import build_commands_storage
 
 from ..serializers import BuildAdminReadOnlySerializer
 from ..serializers import BuildAdminSerializer
 from ..serializers import BuildCommandSerializer
+from ..serializers import BuildListSerializer
 from ..serializers import BuildSerializer
 from ..serializers import DomainSerializer
 from ..serializers import NotificationSerializer
@@ -105,10 +111,6 @@ class DisableListEndpoint:
     """
 
     def list(self, *args, **kwargs):
-        # Using private repos will list resources the user has access to.
-        if settings.ALLOW_PRIVATE_REPOS:
-            return super().list(*args, **kwargs)
-
         disabled = True
 
         # DRF strips whitespaces from query params, and if the final string is empty
@@ -135,7 +137,7 @@ class DisableListEndpoint:
                 "msg": (
                     "List endpoint have been disabled due to heavy resource usage. "
                     "Take into account than APIv2 is planned to be deprecated soon. "
-                    "Please use APIv3: https://docs.readthedocs.io/page/api/v3.html"
+                    "Please use APIv3: https://docs.readthedocs.com/platform/stable/api/v3.html"
                 ),
             },
             status=status.HTTP_410_GONE,
@@ -259,6 +261,23 @@ class BuildViewSet(DisableListEndpoint, UpdateModelMixin, UserSelectViewSet):
     model = Build
     filterset_fields = ("project__slug", "commit")
 
+    def perform_update(self, serializer):
+        """
+        Run the post-build tasks when an isolated build reaches a final state.
+        """
+        # Read before saving: this is still the state stored in the database.
+        was_finished = serializer.instance.finished
+        build = serializer.save()
+
+        # Uploaded builds always run on the build-isolated fleet,
+        # regardless of the feature flag.
+        if (
+            not was_finished
+            and build.finished
+            and (build.is_uploaded or build.project.has_feature(Feature.USE_BUILD_ISOLATED))
+        ):
+            run_post_build_tasks.delay(build_pk=build.pk)
+
     def get_serializer_class(self):
         """
         Return the proper serializer for UI and Admin.
@@ -273,6 +292,8 @@ class BuildViewSet(DisableListEndpoint, UpdateModelMixin, UserSelectViewSet):
             if self.action not in ["list", "retrieve"]:
                 return BuildAdminSerializer  # Staff write-only
             return BuildAdminReadOnlySerializer  # Staff read-only
+        if self.action == "list":
+            return BuildListSerializer
         return BuildSerializer  # Non-staff
 
     @decorators.action(
@@ -326,7 +347,7 @@ class BuildViewSet(DisableListEndpoint, UpdateModelMixin, UserSelectViewSet):
             raise Http404()
 
         build.healthcheck = timezone.now()
-        build.save()
+        build.save(update_fields=["healthcheck"])
         return Response(status=status.HTTP_204_NO_CONTENT)
 
     def retrieve(self, *args, **kwargs):
@@ -342,29 +363,10 @@ class BuildViewSet(DisableListEndpoint, UpdateModelMixin, UserSelectViewSet):
         instance = self.get_object()
         serializer = self.get_serializer(instance)
         data = serializer.data
-        if instance.cold_storage:
-            storage_path = "{date}/{id}.json".format(
-                date=str(instance.date.date()),
-                id=instance.id,
-            )
-            if build_commands_storage.exists(storage_path):
-                try:
-                    json_resp = build_commands_storage.open(storage_path).read()
-                    data["commands"] = json.loads(json_resp)
+        commands = get_build_commands_from_storage(instance)
+        if commands is not None:
+            data["commands"] = commands
 
-                    # Normalize commands in the same way than when returning
-                    # them using the serializer
-                    for buildcommand in data["commands"]:
-                        buildcommand["command"] = normalize_build_command(
-                            buildcommand["command"],
-                            instance.project.slug,
-                            instance.get_version_slug(),
-                        )
-                except Exception:
-                    log.exception(
-                        "Failed to read build data from storage.",
-                        path=storage_path,
-                    )
         return Response(data)
 
     @decorators.action(
@@ -375,8 +377,79 @@ class BuildViewSet(DisableListEndpoint, UpdateModelMixin, UserSelectViewSet):
     def reset(self, request, **kwargs):
         """Reset the build so it can be re-used when re-trying."""
         instance = self.get_object()
+        if instance.finished:
+            return Response(
+                {"detail": f"Build is already {instance.state} and can't be reset."},
+                status=status.HTTP_409_CONFLICT,
+            )
         instance.reset()
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+    @decorators.action(
+        detail=True,
+        permission_classes=[HasBuildAPIKey],
+        methods=["post"],
+        url_path="instance/protect",
+    )
+    def instance_protect(self, request, **kwargs):
+        """
+        Claim the build instance and protect it from scale-in.
+
+        Called by the worker before the build starts, so the hostname comes in
+        the body since it's not in the Build object yet.
+        """
+        build = self.get_object()
+        builder = request.data.get("builder", "")
+        try:
+            protect_instance(builder)
+        except InvalidBuilder:
+            return Response(
+                {"builder": ["Not a valid build instance hostname."]},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        # Only ``builder``: the dispatcher or the builder itself can update the
+        # build while the Auto Scaling call above is in flight.
+        build.builder = builder
+        build.save(update_fields=["builder"])
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+    @decorators.action(
+        detail=True,
+        permission_classes=[HasBuildAPIKey],
+        methods=["post"],
+        url_path="instance/release",
+    )
+    def instance_release(self, request, **kwargs):
+        """
+        Release and terminate the build instance that calls this endpoint.
+
+        The worker sends its hostname in the body. A build delivered to two
+        instances is claimed by only one of them, so ``Build.builder`` can't
+        tell which instance is asking. Workers that don't send it yet release
+        the instance that claimed the build.
+
+        Revokes the build API key unless the release failed, so the worker can
+        retry. An instance that didn't claim the build leaves the key alone:
+        the one that did is still using it.
+        """
+        build = self.get_object()
+        builder = request.data.get("builder") or build.builder
+        try:
+            state, decremented = release_instance(
+                builder,
+                keep=build.project.has_feature(Feature.KEEP_BUILD_ISOLATED_INSTANCE),
+            )
+        except InvalidBuilder:
+            return Response(
+                {"builder": ["Not a valid build instance hostname."]},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if state is not InstanceState.FAILED and builder == build.builder:
+            request.build_api_key.revoked = True
+            request.build_api_key.save()
+        return Response({"state": state, "decremented": decremented})
 
     def get_queryset_for_api_key(self, api_key):
         return self.model.objects.filter(project=api_key.project)
@@ -403,6 +476,10 @@ class BuildViewSet(DisableListEndpoint, UpdateModelMixin, UserSelectViewSet):
         elif credentials_type == "build_tools":
             method = get_s3_build_tools_scoped_credentials
             # 30 minutes should be enough for downloading build tools.
+            duration = 30 * 60
+        elif credentials_type == "build_uploads":
+            method = get_s3_build_uploads_scoped_credentials
+            # 30 minutes should be enough for downloading the zip with the build artifacts.
             duration = 30 * 60
         else:
             return Response(

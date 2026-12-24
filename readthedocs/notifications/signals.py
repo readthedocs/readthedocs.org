@@ -7,6 +7,7 @@ from django.dispatch import receiver
 
 from readthedocs.core.notifications import MESSAGE_EMAIL_VALIDATION_PENDING
 from readthedocs.notifications.models import Notification
+from readthedocs.oauth.notifications import MESSAGE_OAUTH_GITHUB_APP_REPOSITORY_ACCESS_LOST
 from readthedocs.organizations.models import Organization
 from readthedocs.projects.models import Project
 from readthedocs.projects.notifications import (
@@ -27,10 +28,21 @@ def project_skip_builds(instance, *args, **kwargs):
             message_id=MESSAGE_PROJECT_SKIP_BUILDS,
             attached_to=instance,
             dismissable=False,
+            send_email=True,
         )
     else:
         Notification.objects.cancel(
             message_id=MESSAGE_PROJECT_SKIP_BUILDS,
+            attached_to=instance,
+        )
+
+
+@receiver(post_save, sender=Project)
+def project_repository_connected(instance, *args, **kwargs):
+    """Cancel the lost access notification once the project is connected to a repository again."""
+    if instance.remote_repository_id:
+        Notification.objects.cancel(
+            message_id=MESSAGE_OAUTH_GITHUB_APP_REPOSITORY_ACCESS_LOST,
             attached_to=instance,
         )
 
@@ -53,6 +65,7 @@ def organization_disabled(instance, *args, **kwargs):
             message_id=MESSAGE_ORGANIZATION_DISABLED,
             attached_to=instance,
             dismissable=False,
+            send_email=True,
         )
     else:
         Notification.objects.cancel(

@@ -10,6 +10,7 @@ from readthedocs.builds.constants import EXTERNAL
 from readthedocs.builds.constants import EXTERNAL_VERSION_STATE_CLOSED
 from readthedocs.builds.constants import EXTERNAL_VERSION_STATE_OPEN
 from readthedocs.core.utils import trigger_build
+from readthedocs.core.utils import trigger_sync_versions_isolated
 from readthedocs.projects.models import Feature
 from readthedocs.projects.models import Project
 from readthedocs.projects.tasks.builds import sync_repository_task
@@ -50,11 +51,26 @@ def build_versions_from_names(project, versions_info: list[VersionInfo]):
                 continue
 
             if version.active:
-                trigger_build(project=project, version=version, from_webhook=True)
-                to_build.add(version.slug)
+                _, build = trigger_build(project=project, version=version, from_webhook=True)
+                # No build is returned when it's skipped, e.g. the project is marked as skipped.
+                if build:
+                    to_build.add(version.slug)
+                else:
+                    not_building.add(version.slug)
             else:
-                log.info("Not building.", version_slug=version.slug)
+                log.info(
+                    "Not building, version is not active.",
+                    project_slug=project.slug,
+                    version_slug=version.slug,
+                )
                 not_building.add(version.slug)
+    if not to_build and not not_building:
+        # Only a count: a push can carry many refs, and the names are in the webhook payload.
+        log.info(
+            "Not building, no version matches the pushed branches or tags.",
+            project_slug=project.slug,
+            versions_count=len(versions_info),
+        )
     return to_build, not_building
 
 
@@ -67,6 +83,9 @@ def trigger_sync_versions(project):
     Due that `sync_repository_task` is bound to a version,
     we always pass the default version.
 
+    Projects on ``build-isolated`` are dispatched to the worker's
+    ``sync_repository`` task instead, which is bound to the project.
+
     :returns: The version slug that was used to trigger the clone.
     :rtype: str or ``None`` if failed
     """
@@ -74,6 +93,14 @@ def trigger_sync_versions(project):
     if not Project.objects.is_active(project):
         log.warning(
             "Sync not triggered because project is not active.",
+            project_slug=project.slug,
+        )
+        return None
+
+    # Direct upload projects only get the versions they upload.
+    if project.is_direct_upload:
+        log.info(
+            "Sync not triggered because project uses direct upload.",
             project_slug=project.slug,
         )
         return None
@@ -88,13 +115,17 @@ def trigger_sync_versions(project):
             log.info("Skipping sync versions for project.", project_slug=project.slug)
             return None
 
-        _, build_api_key = BuildAPIKey.objects.create_key(project=project)
-
         log.debug(
             "Triggering sync repository.",
             project_slug=version.project.slug,
             version_slug=version.slug,
         )
+
+        if project.has_feature(Feature.USE_BUILD_ISOLATED):
+            trigger_sync_versions_isolated(project)
+            return version.slug
+
+        _, build_api_key = BuildAPIKey.objects.create_key(project=project)
 
         options = {}
         # Use custom queue if defined, as some repositories need to

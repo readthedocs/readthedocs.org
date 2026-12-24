@@ -26,6 +26,7 @@ from readthedocs.filetreediff.dataclasses import FileTreeDiff
 from readthedocs.filetreediff.dataclasses import FileTreeDiffFileStatus
 from readthedocs.filetreediff.dataclasses import FileTreeDiffManifest
 from readthedocs.projects.constants import MEDIA_TYPE_DIFF
+from readthedocs.projects.models import Project
 from readthedocs.storage import build_media_storage
 
 
@@ -35,10 +36,43 @@ MANIFEST_FILE_NAME = "manifest.json"
 BASE_MANIFEST_SNAPSHOT_FILE_NAME = "base_manifest_snapshot.json"
 
 
+def get_base_version(project: Project) -> Version | None:
+    """
+    Get the version to diff against for a project.
+
+    This is the version configured in the addons settings,
+    or ``latest`` if none is configured.
+
+    Return ``None`` if the version doesn't exist,
+    or if it isn't active and built, since there is nothing usable
+    to compare against in that case.
+    """
+    base_version = project.addons.options_base_version or project.get_latest_version()
+    if not _is_usable_base_version(base_version):
+        return None
+    return base_version
+
+
+def _is_usable_base_version(version: Version | None) -> bool:
+    if not version:
+        return False
+    if not version.active or not version.built:
+        log.debug(
+            "Base version isn't active or built, skipping file tree diff.",
+            project_slug=version.project.slug,
+            base_version_slug=version.slug,
+            active=version.active,
+            built=version.built,
+        )
+        return False
+    return True
+
+
 def get_diff(current_version: Version, base_version: Version) -> FileTreeDiff | None:
     """
     Get the file tree diff between two versions.
 
+    If the base version isn't active and built, return None.
     If any of the versions don't have a manifest, return None.
     If the latest build of any of the versions is different from the manifest build,
     the diff is marked as outdated. The client is responsible for deciding
@@ -48,6 +82,9 @@ def get_diff(current_version: Version, base_version: Version) -> FileTreeDiff | 
     To get the modified files, we compare the main content hash of each common file.
     If there are no changes between the versions, all lists will be empty.
     """
+    if not _is_usable_base_version(base_version):
+        return None
+
     current_version_manifest = get_manifest(current_version)
     if not current_version_manifest:
         return None
@@ -59,11 +96,10 @@ def get_diff(current_version: Version, base_version: Version) -> FileTreeDiff | 
     outdated = current_latest_build.id != current_version_manifest.build.id
 
     # For external versions (PRs), prefer the snapshotted base manifest
-    # (pinned at first PR build) over the live base manifest. This prevents
-    # false positives when the base branch has moved forward since the PR was
-    # created. Falls back to the live manifest if no snapshot exists.
-    # TODO: call clear_base_manifest_snapshot() on PR rebase/synchronize
-    # events so the snapshot is refreshed against the new base.
+    # (pinned at first PR build, refreshed once the PR merges in newer base)
+    # over the live base manifest. This prevents false positives when the
+    # base branch has moved forward since the PR was created. Falls back to
+    # the live manifest if no snapshot exists.
     #
     # When a snapshot is used, we intentionally skip the base-side `outdated`
     # check. The snapshot's build will be older than the base version's latest
@@ -101,7 +137,17 @@ def get_diff(current_version: Version, base_version: Version) -> FileTreeDiff | 
     for file_path in current_version_file_paths & base_version_file_paths:
         file_a = current_version_manifest.files[file_path]
         file_b = base_version_manifest.files[file_path]
-        if file_a.main_content_hash != file_b.main_content_hash:
+        if file_a.text_hash and file_b.text_hash:
+            modified = file_a.text_hash != file_b.text_hash
+        else:
+            # One of the manifests was written before we hashed the text of
+            # the page, so ``main_content_hash`` is all both sides have. It
+            # reports pages as modified when only their attributes changed.
+            # TODO: remove this branch and ``main_content_hash`` itself once
+            # no manifest in storage is missing a text hash. ``markup_hash``
+            # replaces it, see https://github.com/readthedocs/readthedocs.org/issues/13258
+            modified = file_a.main_content_hash != file_b.main_content_hash
+        if modified:
             files.append((file_path, FileTreeDiffFileStatus.modified))
 
     return FileTreeDiff(
@@ -159,11 +205,21 @@ def _get_base_manifest_snapshot(
     return FileTreeDiffManifest.from_dict(data)
 
 
-def snapshot_base_manifest(external_version: Version, base_version: Version):
+def snapshot_base_manifest(
+    external_version: Version,
+    base_version: Version,
+    base_commit: str | None = None,
+):
     """
     Snapshot the base version's current manifest for a PR version.
 
-    Only writes if no snapshot exists yet (first build of the PR).
+    Only writes if no snapshot exists yet (first build of the PR),
+    unless ``base_commit`` is given: the commit of the base version that the
+    build verified the PR contains (``Build.base_commit``). The existing
+    snapshot is then replaced, but only if the base version's manifest was
+    built from that same commit. If the base version has been built again
+    since, its manifest holds changes the PR doesn't have, and the snapshot
+    is left alone.
 
     This stores a full copy of the base manifest per PR. If many PRs branch
     from the same base commit, the same content is duplicated. This is a
@@ -181,24 +237,37 @@ def snapshot_base_manifest(external_version: Version, base_version: Version):
         media_type=MEDIA_TYPE_DIFF,
         filename=BASE_MANIFEST_SNAPSHOT_FILE_NAME,
     )
-    if build_media_storage.exists(snapshot_path):
+    snapshot_exists = build_media_storage.exists(snapshot_path)
+    if snapshot_exists and not base_commit:
         return
 
     base_manifest = get_manifest(base_version)
     if not base_manifest:
         return
 
+    bound_log = log.bind(
+        project_slug=external_version.project.slug,
+        version_slug=external_version.slug,
+        base_version_slug=base_version.slug,
+        base_build_id=base_manifest.build.id,
+        base_commit=base_commit,
+    )
+
+    if snapshot_exists:
+        manifest_commit = (
+            Build.objects.filter(id=base_manifest.build.id).values_list("commit", flat=True).first()
+        )
+        if manifest_commit != base_commit:
+            bound_log.info(
+                "Base manifest snapshot kept, the base version was built again.",
+                base_build_commit=manifest_commit,
+            )
+            return
+
     with build_media_storage.open(snapshot_path, "w") as f:
         json.dump(base_manifest.as_dict(), f)
 
-    log.info(
-        "Base manifest snapshot created.",
-        project_slug=external_version.project.slug,
-        external_version_slug=external_version.slug,
-        base_version_slug=base_version.slug,
-        base_build_id=base_manifest.build.id,
-    )
-    # TODO: add a clear_base_manifest_snapshot() helper and call it on PR
-    # rebase/synchronize webhook events so the snapshot refreshes when the
-    # PR is rebased against a newer base.
-    # See https://github.com/readthedocs/readthedocs.org/issues/12232
+    if snapshot_exists:
+        bound_log.info("Base manifest snapshot refreshed.")
+    else:
+        bound_log.info("Base manifest snapshot created.")

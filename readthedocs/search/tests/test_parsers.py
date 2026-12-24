@@ -382,3 +382,72 @@ class TestParsers:
         assert len(section["content"]) <= GenericParser.max_content_length
         assert section["content"].startswith("A")
         assert not section["content"].endswith("B")
+
+    def test_text_hash_ignores_markup(self):
+        """
+        A change to the markup of a page doesn't change the hash of its text.
+
+        Intersphinx renders the version of the project a reference points to
+        into its title attribute, so it changes every time that project is
+        released, even if the page linking to it wasn't touched.
+        """
+        parser = GenericParser(self.version)
+        template = """
+            <html><body><div role="main">
+                <h1>Title of the page</h1>
+                <p>See the <a href="{href}" title="(in Example v{version})">API docs</a>.</p>
+                <img src="{src}"/>
+            </div></body></html>
+        """
+        original = template.format(href="api.html", version="1.0", src="diagram.png")
+        changed = template.format(href="other.html", version="2.0", src="other.png")
+        first = parser._process_content("index.html", original)
+        second = parser._process_content("index.html", changed)
+        assert first["text_hash"] == second["text_hash"]
+        assert first["markup_hash"] != second["markup_hash"]
+
+    def test_text_hash_detects_text_changes(self):
+        """A change to the text of a page changes both hashes."""
+        parser = GenericParser(self.version)
+        template = """
+            <html><body><div role="main">
+                <h1>Title of the page</h1>
+                <p>{text}</p>
+            </div></body></html>
+        """
+        first = parser._process_content("index.html", template.format(text="Some content"))
+        second = parser._process_content("index.html", template.format(text="Other content"))
+        assert first["text_hash"] != second["text_hash"]
+        assert first["markup_hash"] != second["markup_hash"]
+
+    def test_local_path_reads_from_the_local_copy(self, tmp_path):
+        page = tmp_path / "index.html"
+        page.write_text(
+            '<html><body><div role="main"><h1 id="title">Title</h1><p>Content</p></div></body></html>'
+        )
+
+        parser = GenericParser(self.version, local_path=str(tmp_path))
+        parsed = parser.parse("index.html")
+
+        assert parsed["title"] == "Title"
+        assert parsed["sections"] == [{"id": "title", "title": "Title", "content": "Content"}]
+
+    def test_local_path_refuses_pages_outside_the_local_copy(self, tmp_path):
+        # Page names originate in user-uploaded files; one that resolves
+        # outside the downloaded copy must not be read.
+        outside = tmp_path / "outside.html"
+        outside.write_text("<html><body><h1>Secret</h1></body></html>")
+        local_path = tmp_path / "local"
+        local_path.mkdir()
+
+        parser = GenericParser(self.version, local_path=str(local_path))
+        parsed = parser.parse("../outside.html")
+
+        assert parsed == {
+            "path": "../outside.html",
+            "title": "",
+            "sections": [],
+            "main_content_hash": None,
+            "text_hash": None,
+            "markup_hash": None,
+        }

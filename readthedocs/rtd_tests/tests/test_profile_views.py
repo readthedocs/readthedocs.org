@@ -1,5 +1,7 @@
 import itertools
+from unittest import mock
 
+from django.conf import settings
 from django.contrib.auth.models import User
 from django.test import TestCase, override_settings
 from django.urls import reverse
@@ -93,6 +95,36 @@ class ProfileViewsTest(TestCase):
         self.assertFalse(
             User.objects.filter(username=self.user.username).exists(),
         )
+
+    def test_delete_account_banned_profile(self):
+        self.user.profile.banned = True
+        self.user.profile.save()
+
+        response = self.client.post(
+            reverse("delete_account"),
+            data={"username": self.user.username},
+        )
+
+        assert response.status_code == 200
+        form = response.context.get("form")
+        assert "Your account has been flagged as spam" in form.errors["__all__"][0]
+        assert User.objects.filter(username=self.user.username).exists()
+
+    @mock.patch("readthedocs.core.utils.spam.get_spam_score")
+    def test_delete_account_spam_score(self, mock_get_spam_score):
+        project = get(Project, users=[self.user])
+        mock_get_spam_score.return_value = settings.RTD_SPAM_THRESHOLD_DONT_SHOW_DASHBOARD
+
+        response = self.client.post(
+            reverse("delete_account"),
+            data={"username": self.user.username},
+        )
+
+        assert response.status_code == 200
+        form = response.context.get("form")
+        assert "Your account has been flagged as spam" in form.errors["__all__"][0]
+        assert User.objects.filter(username=self.user.username).exists()
+        mock_get_spam_score.assert_called_once_with(project)
 
     def test_profile_detail(self):
         resp = self.client.get(
@@ -216,21 +248,21 @@ class ProfileViewsTest(TestCase):
         self.assertQuerySetEqual(auditlogs, queryset)
 
         # Show logs filtered by project.
-        resp = self.client.get(reverse("profiles_security_log") + "?project=project")
+        resp = self.client.get(reverse("profiles_security_log"), data={"project": "project"})
         self.assertEqual(resp.status_code, 200)
         auditlogs = resp.context_data["object_list"]
         self.assertQuerySetEqual(auditlogs, queryset.filter(log_project_slug="project"))
 
         # Show logs filtered by IP.
         ip = "10.10.10.2"
-        resp = self.client.get(reverse("profiles_security_log") + f"?ip={ip}")
+        resp = self.client.get(reverse("profiles_security_log"), data={"ip": ip})
         self.assertEqual(resp.status_code, 200)
         auditlogs = resp.context_data["object_list"]
         self.assertQuerySetEqual(auditlogs, queryset.filter(ip=ip))
 
         # Show logs filtered by action.
         resp = self.client.get(
-            reverse("profiles_security_log") + "?action=authentication"
+            reverse("profiles_security_log"), data={"action": "authentication"}
         )
         self.assertEqual(resp.status_code, 200)
         auditlogs = resp.context_data["object_list"]
@@ -238,7 +270,7 @@ class ProfileViewsTest(TestCase):
 
         # Show logs filtered by action.
         resp = self.client.get(
-            reverse("profiles_security_log") + "?action=authentication-failure"
+            reverse("profiles_security_log"), data={"action": "authentication-failure"}
         )
         self.assertEqual(resp.status_code, 200)
         auditlogs = resp.context_data["object_list"]
@@ -248,15 +280,13 @@ class ProfileViewsTest(TestCase):
 
         # Show logs filtered by invalid values.
         for filter in ["ip", "project"]:
-            resp = self.client.get(
-                reverse("profiles_security_log") + f"?{filter}=invalid"
-            )
+            resp = self.client.get(reverse("profiles_security_log"), data={filter: "invalid"})
             self.assertEqual(resp.status_code, 200)
             auditlogs = resp.context_data["object_list"]
             self.assertEqual(auditlogs.count(), 0, filter)
 
         # If action isn't a valid value, the filter is just ignored.
-        resp = self.client.get(reverse("profiles_security_log") + "?action=invalid")
+        resp = self.client.get(reverse("profiles_security_log"), data={"action": "invalid"})
         self.assertEqual(resp.status_code, 200)
         auditlogs = resp.context_data["object_list"]
         self.assertQuerySetEqual(auditlogs, queryset)
@@ -372,3 +402,21 @@ class ProfileViewsWithOrganizationsTest(ProfileViewsTest):
         url = reverse("profiles_profile_detail", kwargs={"username": new_user.username})
         resp = self.client.get(url)
         self.assertEqual(resp.status_code, 200)
+
+    @mock.patch("readthedocs.core.utils.spam.get_spam_score")
+    def test_delete_account_spam_score(self, mock_get_spam_score):
+        self.client.force_login(self.owner)
+        project = get(Project)
+        self.org.projects.add(project)
+        mock_get_spam_score.return_value = settings.RTD_SPAM_THRESHOLD_DONT_SHOW_DASHBOARD
+
+        response = self.client.post(
+            reverse("delete_account"),
+            data={"username": self.owner.username},
+        )
+
+        assert response.status_code == 200
+        form = response.context.get("form")
+        assert "Your account has been flagged as spam" in form.errors["__all__"][0]
+        assert User.objects.filter(username=self.owner.username).exists()
+        mock_get_spam_score.assert_called_once_with(project)

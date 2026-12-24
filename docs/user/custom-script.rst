@@ -9,9 +9,8 @@ Configure custom scripts
 
 To add or update a custom script for your project:
 
-#. Go to the :guilabel:`Settings` tab of your project.
-#. Click :guilabel:`Addons`, then :guilabel:`Custom Script`.
-#. Enter the URL of your JavaScript file.
+#. Go to your project's :menuselection:`Settings --> Addons --> Custom script`.
+#. Enter the URL of your JavaScript file in the :guilabel:`Source URL` field.
 #. Click :guilabel:`Save`.
 
 Using custom scripts
@@ -55,7 +54,7 @@ then subscribe to the event for future updates (for example, when the URL change
     }
 
     // After that, we subscribe to the Read the Docs Addons event to access data
-    // on future dispatchs (e.g. when a URL changes on a SPA)
+    // on future dispatches (e.g. when a URL changes on a SPA)
     document.addEventListener("readthedocs-addons-data-ready", function (event) {
       handleReadTheDocsData(event.detail.data());
     });

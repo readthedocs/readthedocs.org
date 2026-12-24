@@ -8,6 +8,8 @@ from django.urls import reverse
 from django_dynamic_fixture import get
 from taggit.models import Tag
 
+from readthedocs.api.v3.models import ProjectPermission
+from readthedocs.api.v3.models import RTDToken
 from readthedocs.builds.constants import ALL_VERSIONS, EXTERNAL
 from readthedocs.builds.models import (
     Build,
@@ -15,7 +17,7 @@ from readthedocs.builds.models import (
 )
 from readthedocs.integrations.models import HttpExchange, Integration
 from readthedocs.oauth.models import RemoteOrganization, RemoteRepository
-from readthedocs.projects.models import Domain, EnvironmentVariable, Project, WebHook, AutomationRule
+from readthedocs.projects.models import Domain, EnvironmentVariable, Feature, Project, WebHook, AutomationRule
 from readthedocs.redirects.models import Redirect
 from readthedocs.rtd_tests.utils import create_user
 
@@ -137,7 +139,14 @@ class URLAccessMixin:
                 continue
 
             request_data = self.request_data.get(name, {}).copy()
-            for key in list(re.compile(regex).groupindex.keys()):
+            # Extract named URL parameters from both path() routes and re_path() patterns.
+            # path() uses route strings like ``<slug:tag>`` while re_path() uses regex
+            # named groups like ``(?P<tag>...)``.
+            if "(?P<" in regex:
+                named_keys = list(re.compile(regex).groupindex.keys())
+            else:
+                named_keys = re.findall(r"<(?:[\w]+:)?(\w+)>", regex)
+            for key in named_keys:
                 if key in list(request_data.keys()):
                     added_kwargs[key] = request_data[key]
                     continue
@@ -214,6 +223,16 @@ class ProjectMixin(URLAccessMixin):
             project=self.pip,
             redirect_type="sphinx_html",
         )
+        get(
+            Feature,
+            feature_id=Feature.ALLOW_DIRECT_ARTIFACTS_UPLOAD,
+            projects=[self.pip],
+        )
+        self.token, _ = RTDToken.objects.create_token(
+            project=self.pip,
+            name="api token",
+            permissions=[ProjectPermission.UPLOAD],
+        )
         self.default_kwargs = {
             "project_slug": self.pip.slug,
             "subproject_slug": self.subproject.slug,
@@ -228,6 +247,7 @@ class ProjectMixin(URLAccessMixin):
             "integration_pk": self.integration.pk,
             "exchange_pk": self.integration_exchange.pk,
             "environmentvariable_pk": self.environment_variable.pk,
+            "token_pk": self.token.pk,
             "automation_rule_pk": self.automation_rule.pk,
             "steps": 1,
             "invalid_project_slug": "invalid_slug",
@@ -320,6 +340,8 @@ class PrivateProjectAdminAccessTest(PrivateProjectMixin, TestCase):
         "/dashboard/pip/environmentvariables/{environmentvariable_id}/delete/": {
             "status_code": 405
         },
+        "/dashboard/pip/domains/{domain_id}/delete/": {"status_code": 405},
+        "/dashboard/pip/tokens/{token_pk}/delete/": {"status_code": 405},
         "/dashboard/pip/translations/delete/sub/": {"status_code": 405},
         "/dashboard/pip/version/latest/delete_html/": {"status_code": 405},
         "/dashboard/pip/rules/{automation_rule_id}/delete/": {"status_code": 405},
@@ -334,9 +356,11 @@ class PrivateProjectAdminAccessTest(PrivateProjectMixin, TestCase):
         return {
             "integration_id": self.integration.id,
             "environmentvariable_id": self.environment_variable.id,
+            "token_pk": self.token.pk,
             "automation_rule_id": self.automation_rule.id,
             "webhook_id": self.webhook.id,
             "redirect_pk": self.redirect.pk,
+            "domain_id": self.domain.pk,
             "steps": 1,
             "position": 0,
         }
@@ -368,9 +392,11 @@ class PrivateProjectUserAccessTest(PrivateProjectMixin, TestCase):
         return {
             "integration_id": self.integration.id,
             "environmentvariable_id": self.environment_variable.id,
+            "token_pk": self.token.pk,
             "automation_rule_id": self.automation_rule.id,
             "webhook_id": self.webhook.id,
             "redirect_pk": self.redirect.pk,
+            "domain_id": self.domain.pk,
             "steps": 1,
             "position": 0,
         }

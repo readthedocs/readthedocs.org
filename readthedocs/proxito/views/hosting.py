@@ -1,7 +1,5 @@
 """Views for hosting features."""
 
-from functools import lru_cache
-
 import packaging
 import structlog
 from django.conf import settings
@@ -30,6 +28,8 @@ from readthedocs.core.resolver import Resolver
 from readthedocs.core.unresolver import UnresolverError
 from readthedocs.core.unresolver import unresolver
 from readthedocs.core.utils.extend import SettingsOverrideObject
+from readthedocs.core.utils.objects import cached_method
+from readthedocs.filetreediff import get_base_version
 from readthedocs.filetreediff import get_diff
 from readthedocs.projects.constants import ADDONS_FLYOUT_SORTING_CALVER
 from readthedocs.projects.constants import ADDONS_FLYOUT_SORTING_CUSTOM_PATTERN
@@ -109,7 +109,7 @@ class BaseReadTheDocsConfigJson(CDNCacheTagsMixin, APIView):
     renderer_classes = [JSONRenderer]
     project_cache_tag = "rtd-addons"
 
-    @lru_cache(maxsize=1)
+    @cached_method
     def _resolve_resources(self):
         url = self.request.GET.get("url")
         project_slug = self.request.GET.get("project-slug")
@@ -239,12 +239,12 @@ class RemoveFieldsMixin:
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
 
+        # Only remove the fields from this instance.
+        # ``self.Meta`` is shared with the parent serializer,
+        # removing them there would also remove them from the API responses.
         for field in self.FIELDS_TO_REMOVE:
             if field in self.fields:
                 del self.fields[field]
-
-            if field in self.Meta.fields:
-                del self.Meta.fields[self.Meta.fields.index(field)]
 
 
 # NOTE: the following serializers are required only to remove some fields we
@@ -278,6 +278,8 @@ class VersionAddonsSerializer(RemoveFieldsMixin, VersionSerializer):
 class BuildAddonsSerializer(RemoveFieldsMixin, BuildSerializer):
     FIELDS_TO_REMOVE = [
         "_links",
+        # Keep the addons payload small.
+        "config",
     ]
 
 
@@ -406,7 +408,7 @@ class AddonsResponseBase:
                 ).data,
             },
             "builds": {
-                "current": BuildAddonsSerializer(build).data if build else None,
+                "current": BuildAddonsSerializer(build, resolver=resolver).data if build else None,
             },
             # TODO: consider creating one serializer per field here.
             # The resulting JSON will be the same, but maybe it's easier/cleaner?
@@ -480,7 +482,7 @@ class AddonsResponseBase:
                         # It contains the name of the filter and the search syntax to prepend
                         # to the user's query.
                         # It uses "Search query sintax":
-                        # https://docs.readthedocs.io/en/stable/server-side-search/syntax.html
+                        # https://docs.readthedocs.com/platform/stable/server-side-search/syntax.html
                         # [
                         #     "Include subprojects",
                         #     f"subprojects:{project.slug}/{version.slug}",
@@ -649,7 +651,7 @@ class AddonsResponseBase:
         if not project.addons.filetreediff_enabled:
             return None
 
-        base_version = project.addons.options_base_version or project.get_latest_version()
+        base_version = get_base_version(project)
         if not base_version or not self._has_permission(request=request, version=base_version):
             return None
 

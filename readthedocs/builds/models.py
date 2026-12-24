@@ -1,12 +1,13 @@
 """Models for the builds app."""
 
 import datetime
-import fnmatch
+import json
 import os.path
 import re
+from functools import cached_property
 from functools import partial
+from io import BytesIO
 
-import regex
 import structlog
 from django.conf import settings
 from django.contrib.contenttypes.fields import GenericRelation
@@ -15,12 +16,11 @@ from django.urls import reverse
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 from django_extensions.db.models import TimeStampedModel
-from polymorphic.models import PolymorphicModel
 
-import readthedocs.builds.automation_actions as actions
 from readthedocs.builds.constants import BRANCH
 from readthedocs.builds.constants import BUILD_FINAL_STATES
 from readthedocs.builds.constants import BUILD_STATE
+from readthedocs.builds.constants import BUILD_STATE_CANCELLED
 from readthedocs.builds.constants import BUILD_STATE_FINISHED
 from readthedocs.builds.constants import BUILD_STATE_TRIGGERED
 from readthedocs.builds.constants import BUILD_STATUS_CHOICES
@@ -29,11 +29,9 @@ from readthedocs.builds.constants import EXTERNAL
 from readthedocs.builds.constants import EXTERNAL_VERSION_STATES
 from readthedocs.builds.constants import INTERNAL
 from readthedocs.builds.constants import LATEST
-from readthedocs.builds.constants import OLD_VERSION_PREDEFINED_MATCH_PATTERNS
+from readthedocs.builds.constants import MAX_BUILD_COMMAND_SIZE
 from readthedocs.builds.constants import STABLE
-from readthedocs.builds.constants import VERSION_PREDEFINED_MATCH_PATTERN_VALUES
 from readthedocs.builds.constants import VERSION_TYPES
-from readthedocs.builds.managers import AutomationRuleMatchManager
 from readthedocs.builds.managers import BuildConfigManager
 from readthedocs.builds.managers import ExternalBuildManager
 from readthedocs.builds.managers import ExternalVersionManager
@@ -51,6 +49,7 @@ from readthedocs.builds.utils import get_gitlab_username_repo
 from readthedocs.builds.utils import get_vcs_url
 from readthedocs.builds.version_slug import generate_unique_version_slug
 from readthedocs.builds.version_slug import version_slug_validator
+from readthedocs.core.resolver import Resolver
 from readthedocs.core.utils import extract_valid_attributes_for_model
 from readthedocs.core.utils import trigger_build
 from readthedocs.notifications.models import Notification
@@ -71,9 +70,12 @@ from readthedocs.projects.constants import SPHINX_HTMLDIR
 from readthedocs.projects.constants import SPHINX_SINGLEHTML
 from readthedocs.projects.models import APIProject
 from readthedocs.projects.models import Project
-from readthedocs.projects.ordering import ProjectItemPositionManager
+from readthedocs.projects.notifications import MESSAGE_PROJECT_VERSION_SLUG_CHANGED
 from readthedocs.projects.validators import validate_build_config_file
 from readthedocs.projects.version_handling import determine_stable_version
+from readthedocs.redirects.constants import EXACT_REDIRECT
+from readthedocs.redirects.constants import SPLAT_PLACEHOLDER
+from readthedocs.storage import build_commands_storage
 from readthedocs.storage import build_media_storage
 
 
@@ -141,11 +143,6 @@ class Version(TimeStampedModel):
     )
     built = models.BooleanField(_("Built"), default=False)
 
-    # TODO: this field (`uploaded`) could be removed. It was used to mark a
-    # version as "Manually uploaded" by the core team, but this is not required
-    # anymore. Users can use `build.commands` for these cases now.
-    uploaded = models.BooleanField(_("Uploaded"), default=False)
-
     privacy_level = models.CharField(
         _("Privacy Level"),
         max_length=20,
@@ -173,6 +170,14 @@ class Version(TimeStampedModel):
         help_text=_("Type of documentation the version was built with."),
     )
 
+    # NOTE: we can also do a normalization, and have a build attribute
+    # that links to the latest successful build of the version.
+    is_uploaded = models.BooleanField(
+        _("Artifacts uploaded using the upload API"),
+        default=False,
+        db_default=False,
+    )
+
     build_data = models.JSONField(
         _("Data generated at build time by the doctool (`readthedocs-build.yaml`)."),
         default=None,
@@ -195,7 +200,7 @@ class Version(TimeStampedModel):
 
     class Meta:
         unique_together = [("project", "slug")]
-        ordering = ["-verbose_name"]
+        ordering = ["verbose_name"]
 
     def __str__(self):
         return self.verbose_name
@@ -281,11 +286,13 @@ class Version(TimeStampedModel):
         # the Project model
         return self.latest_build
 
-    @property
+    @cached_property
     def latest_build(self):
+        # Cached on the instance: the version list template reads this several
+        # times per row, and each read was a query.
         return self.builds.order_by("-date").first()
 
-    @property
+    @cached_property
     def latest_successful_build(self):
         return (
             self.builds.filter(
@@ -358,7 +365,7 @@ class Version(TimeStampedModel):
         Because documentation projects can be hosted on separate domains, this function ALWAYS
         returns with a full "http(s)://<domain>/" prefix.
         """
-        if not self.built and not self.uploaded:
+        if not self.built:
             # External versions (PR builds) should link to the build detail page
             # since they're read-only and we can't "edit" them
             if self.type == EXTERNAL:
@@ -388,7 +395,22 @@ class Version(TimeStampedModel):
         )
 
     def delete(self, *args, **kwargs):
+        from readthedocs.builds.tasks import remove_build_commands_storage_paths
         from readthedocs.projects.tasks.utils import clean_project_resources
+
+        # Remove build artifacts from storage for cold storage builds.
+        # Send paths in batches to avoid high memory usage and
+        # oversized Celery broker messages for projects with many builds.
+        batch_size = 1000
+        paths_to_delete = []
+        for build in self.builds.filter(cold_storage=True).iterator():
+            paths_to_delete.append(build.storage_path)
+            if len(paths_to_delete) >= batch_size:
+                remove_build_commands_storage_paths.delay(paths_to_delete)
+                paths_to_delete = []
+
+        if paths_to_delete:
+            remove_build_commands_storage_paths.delay(paths_to_delete)
 
         log.info("Removing files for version.", version_slug=self.slug)
         clean_project_resources(self.project, self)
@@ -425,12 +447,39 @@ class Version(TimeStampedModel):
         self.save()
         self.purge_cdn(version_slug=version_slug)
 
+    def notify_slug_changed(self, from_slug):
+        """Attach a notification to the project suggesting a redirect from the old slug."""
+        if not self.project.supports_multiple_versions:
+            return
+
+        resolver = Resolver()
+        from_url = resolver.resolve_path(self.project, version_slug=from_slug) + "*"
+        to_url = resolver.resolve_path(self.project, version_slug=self.slug) + SPLAT_PLACEHOLDER
+        query = {
+            "redirect_type": EXACT_REDIRECT,
+            "from_url": from_url,
+            "to_url": to_url,
+            "http_status": 301,
+        }
+        redirect_url = reverse("projects_redirects_create", args=[self.project.slug], query=query)
+        Notification.objects.add(
+            attached_to=self.project,
+            message_id=MESSAGE_PROJECT_VERSION_SLUG_CHANGED,
+            dismissable=True,
+            send_email=True,
+            format_values={
+                "from_slug": from_slug,
+                "to_slug": self.slug,
+                "redirect_url": redirect_url,
+            },
+        )
+
     def save(self, *args, **kwargs):
         if not self.slug:
             self.slug = generate_unique_version_slug(self.verbose_name, self)
         super().save(*args, **kwargs)
 
-    def post_save(self, was_active=False):
+    def post_save(self, was_active=False, was_uploaded=False):
         """
         Run extra steps after updating a version.
 
@@ -442,17 +491,39 @@ class Version(TimeStampedModel):
 
         - When a version is deactivated, we need to clean up its
           files from storage, and search index.
+          Uploaded versions are deleted instead, a new upload recreates them.
         - When a version is activated, we need to trigger a build.
+        - When an uploaded version is handed back to Read the Docs builds,
+          its uploaded files are removed and a build is triggered.
         - We also need to purge the cache from the CDN,
           since the version could have been activated/deactivated,
           or its privacy level could have changed.
+
+        :param was_active: whether the version was active before the save.
+        :param was_uploaded: whether the version was uploaded before the save.
         """
         # If the version is deactivated, we need to clean up the files.
         if was_active and not self.active:
+            # Uploaded versions have no inactive state: they are deleted,
+            # and a new upload recreates them.
+            if self.is_uploaded:
+                log.info(
+                    "Deleting deactivated uploaded version.",
+                    project_slug=self.project.slug,
+                    version_slug=self.slug,
+                )
+                self.delete()
+                return
             self.clean_resources()
             return
         # If the version is activated, we need to trigger a build.
         if not was_active and self.active:
+            trigger_build(project=self.project, version=self)
+        # Handing an uploaded version back to Read the Docs: the uploaded files go away
+        # and a build is triggered, so a failed build never leaves them being served.
+        # A version activated at the same time has no files and was built above.
+        elif was_uploaded and not self.is_uploaded and self.active:
+            self.clean_resources()
             trigger_build(project=self.project, version=self)
         # Purge the cache from the CDN for any other changes.
         self.purge_cdn()
@@ -626,6 +697,7 @@ class APIVersion(Version):
         self.project = APIProject(**kwargs.pop("project", {}))
         self.canonical_url = kwargs.pop("canonical_url", None)
         self.git_identifier = kwargs.pop("git_identifier", None)
+        self.base_commit = kwargs.pop("base_commit", None)
         # These fields only exist on the API return, not on the model, so we'll
         # remove them to avoid throwing exceptions due to unexpected fields
         for key in ["resource_uri", "absolute_url", "downloads"]:
@@ -731,21 +803,24 @@ class Build(models.Model):
     )
     date = models.DateTimeField(_("Date"), auto_now_add=True, db_index=True)
     healthcheck = models.DateTimeField(_("Healthcheck"), null=True, blank=True)
+    dispatched_date = models.DateTimeField(
+        _("Dispatched date"),
+        null=True,
+        blank=True,
+    )
     success = models.BooleanField(_("Success"), default=True)
-
-    # TODO: remove these fields (setup, setup_error, output, error, exit_code)
-    # since they are not used anymore in the new implementation and only really
-    # old builds (>5 years ago) only were using these fields.
-    setup = models.TextField(_("Setup"), null=True, blank=True)
-    setup_error = models.TextField(_("Setup error"), null=True, blank=True)
-    output = models.TextField(_("Output"), default="", blank=True)
-    error = models.TextField(_("Error"), default="", blank=True)
-    exit_code = models.IntegerField(_("Exit code"), null=True, blank=True)
 
     # Metadata from were the build happened.
     # This is also used after the version is deleted.
     commit = models.CharField(
         _("Commit"),
+        max_length=255,
+        null=True,
+        blank=True,
+    )
+    # Set on pull request builds that contain the base version's latest built commit.
+    base_commit = models.CharField(
+        _("Base commit"),
         max_length=255,
         null=True,
         blank=True,
@@ -820,6 +895,12 @@ class Build(models.Model):
         related_query_name="build",
         content_type_field="attached_to_content_type",
         object_id_field="attached_to_id",
+    )
+
+    is_uploaded = models.BooleanField(
+        _("Artifacts uploaded using the upload API"),
+        default=False,
+        db_default=False,
     )
 
     # Managers
@@ -900,6 +981,79 @@ class Build(models.Model):
         super().save(*args, **kwargs)
         self._readthedocs_yaml_config = None
         self._readthedocs_yaml_config_changed = False
+
+    def delete(self, *args, **kwargs):
+        # Delete from storage if the build steps are stored outside the database.
+        if self.cold_storage:
+            try:
+                build_commands_storage.delete(self.storage_path)
+            except Exception:
+                log.info(
+                    "Failed to delete build commands from storage.",
+                    build_id=self.id,
+                    storage_path=self.storage_path,
+                    exc_info=True,
+                )
+        return super().delete(*args, **kwargs)
+
+    def move_to_cold_storage(self):
+        """
+        Move build steps to cold storage if they are not already there.
+
+        Build steps are removed from the database and stored in a file in the storage backend.
+        This is useful for old builds that are not accessed frequently, to save space in the database.
+        """
+        from readthedocs.api.v2.serializers import BuildCommandSerializer
+
+        if self.cold_storage:
+            return
+
+        commands = BuildCommandSerializer(self.commands, many=True).data
+        if commands:
+            for cmd in commands:
+                if len(cmd["output"]) > MAX_BUILD_COMMAND_SIZE:
+                    cmd["output"] = cmd["output"][-MAX_BUILD_COMMAND_SIZE:]
+                    cmd["output"] = (
+                        "\n\n"
+                        "... (truncated) ..."
+                        "\n\n"
+                        "Command output too long. Truncated to last 1MB."
+                        "\n\n" + cmd["output"]
+                    )
+                    log.debug("Truncating build command for build.", build_id=self.id)
+            output = BytesIO(json.dumps(commands).encode("utf8"))
+            try:
+                build_commands_storage.save(name=self.storage_path, content=output)
+                self.commands.all().delete()
+            except IOError:
+                log.exception("Cold Storage save failure")
+                return
+
+        self.cold_storage = True
+        self.save()
+
+    @property
+    def storage_path(self):
+        """
+        Storage path where the build commands will be stored.
+
+        The path is in the format: <date>/<build_id>.json
+
+        Example: 2024-01-01/1111.json
+        """
+        date = self.date.date()
+        return f"{date}/{self.id}.json"
+
+    @property
+    def uploaded_artifacts_storage_path(self):
+        """
+        Storage path where the uploaded zip with the build artifacts are stored.
+
+        The path is in the format: <project_slug>/<build_id>/artifacts.zip
+
+        Example: pip/1111/artifacts.zip
+        """
+        return f"{self.project.slug}/{self.id}/artifacts.zip"
 
     def get_absolute_url(self):
         return reverse("builds_detail", args=[self.project.slug, self.pk])
@@ -992,6 +1146,16 @@ class Build(models.Model):
 
         return None
 
+    def get_result_display(self):
+        """Human-readable build result combining state and success."""
+        if self.state == BUILD_STATE_FINISHED:
+            if self.success:
+                return _("Build passed")
+            return _("Build failed")
+        if self.state == BUILD_STATE_CANCELLED:
+            return _("Build cancelled")
+        return _("Building")
+
     @property
     def finished(self):
         """Return if build has an end state."""
@@ -1010,6 +1174,7 @@ class Build(models.Model):
             type = self.version.type
         return type == EXTERNAL
 
+    # NOTE: this isn't used
     @property
     def can_rebuild(self):
         """
@@ -1044,11 +1209,10 @@ class Build(models.Model):
         self.state = BUILD_STATE_TRIGGERED
         self.status = ""
         self.success = True
-        self.output = ""
-        self.error = ""
-        self.exit_code = None
         self.builder = ""
         self.cold_storage = False
+        # A previous attempt's answer doesn't hold for this one.
+        self.base_commit = None
         self.commands.all().delete()
         self.notifications.all().delete()
         self.save()
@@ -1116,318 +1280,3 @@ class BuildCommandResult(BuildCommandResultMixin, models.Model):
         if self.start_time is not None and self.end_time is not None:
             diff = self.end_time - self.start_time
             return diff.seconds
-
-
-class VersionAutomationRule(PolymorphicModel, TimeStampedModel):
-    """Versions automation rules for projects."""
-
-    ACTIVATE_VERSION_ACTION = "activate-version"
-    DELETE_VERSION_ACTION = "delete-version"
-    HIDE_VERSION_ACTION = "hide-version"
-    MAKE_VERSION_PUBLIC_ACTION = "make-version-public"
-    MAKE_VERSION_PRIVATE_ACTION = "make-version-private"
-    SET_DEFAULT_VERSION_ACTION = "set-default-version"
-    TRIGGER_BUILD_ACTION = "trigger-build"
-
-    ACTIONS = (
-        (ACTIVATE_VERSION_ACTION, _("Activate version")),
-        (HIDE_VERSION_ACTION, _("Hide version")),
-        (MAKE_VERSION_PUBLIC_ACTION, _("Make version public")),
-        (MAKE_VERSION_PRIVATE_ACTION, _("Make version private")),
-        (SET_DEFAULT_VERSION_ACTION, _("Set version as default")),
-        (DELETE_VERSION_ACTION, _("Delete version")),
-        (TRIGGER_BUILD_ACTION, _("Trigger build for version")),
-    )
-
-    allowed_actions_on_create = {}
-    allowed_actions_on_delete = {}
-    allowed_actions_on_existing = {}
-
-    project = models.ForeignKey(
-        Project,
-        related_name="version_automation_rules",
-        on_delete=models.CASCADE,
-    )
-    priority = models.PositiveIntegerField(
-        _("Rule priority"),
-        help_text=_("A lower number (0) means a higher priority"),
-        default=0,
-    )
-    description = models.CharField(
-        _("Description"),
-        max_length=255,
-        null=True,
-        blank=True,
-    )
-    match_arg = models.CharField(
-        _("Match argument"),
-        help_text=_("Value used for the rule to match the version"),
-        max_length=255,
-    )
-    predefined_match_arg = models.CharField(
-        _("Predefined match argument"),
-        help_text=_(
-            "Match argument defined by us, it is used if is not None, "
-            "otherwise match_arg will be used."
-        ),
-        max_length=255,
-        choices=OLD_VERSION_PREDEFINED_MATCH_PATTERNS,
-        null=True,
-        blank=True,
-        default=None,
-    )
-    action = models.CharField(
-        _("Action"),
-        help_text=_("Action to apply to matching versions"),
-        max_length=32,
-        choices=ACTIONS,
-    )
-    action_arg = models.CharField(
-        _("Action argument"),
-        help_text=_("Value used for the action to perfom an operation"),
-        max_length=255,
-        null=True,
-        blank=True,
-    )
-    version_type = models.CharField(
-        _("Version type"),
-        help_text=_("Type of version the rule should be applied to"),
-        max_length=32,
-        choices=VERSION_TYPES,
-    )
-
-    _position_manager = ProjectItemPositionManager(position_field_name="priority")
-
-    class Meta:
-        unique_together = (("project", "priority"),)
-        ordering = ("priority", "-modified", "-created")
-
-    def get_match_arg(self):
-        """Get the match arg defined for `predefined_match_arg` or the match from user."""
-        match_arg = VERSION_PREDEFINED_MATCH_PATTERN_VALUES.get(
-            self.predefined_match_arg,
-        )
-        return match_arg or self.match_arg
-
-    def run(self, version, **kwargs):
-        """
-        Run an action if `version` matches the version type.
-
-        :type version: readthedocs.builds.models.Version
-        :returns: True if the action was performed
-        """
-        if version.type != self.version_type:
-            return False
-
-        self.apply_action(version)
-        AutomationRuleMatch.objects.register_match(
-            rule=self,
-            version=version,
-        )
-        return True
-
-    def match(self, version, match_arg=None):
-        """
-        Checks if the version matches the rule.
-
-        :type version: readthedocs.builds.models.Version
-        :param str match_arg: Additional argument to perform the match
-        :returns: True if the version matches the rule, False otherwise
-        """
-        return False
-
-    def apply_action(self, version):
-        """
-        Apply the action from allowed_actions_on_*.
-
-        :type version: readthedocs.builds.models.Version
-        :raises: NotImplementedError if the action
-                 isn't implemented or supported for this rule.
-        """
-        action = (
-            self.allowed_actions_on_create.get(self.action)
-            or self.allowed_actions_on_delete.get(self.action)
-            or self.allowed_actions_on_existing.get(self.action)
-        )
-        if action is None:
-            raise NotImplementedError
-        action(version, self.action_arg)
-
-    def move(self, steps):
-        """
-        Change the priority of this Automation Rule.
-
-        This is done by moving it ``n`` steps,
-        relative to the other priority rules.
-        The priority from the other rules are updated too.
-
-        :param steps: Number of steps to be moved
-                      (it can be negative)
-        """
-        total = self.project.automation_rules.count()
-        current_priority = self.priority
-        new_priority = (current_priority + steps) % total
-        self.priority = new_priority
-        self.save()
-
-    def save(self, *args, **kwargs):
-        """Override method to update the other priorities before save."""
-
-        # TODO: update the position manager to be able to handle the WebhookAutomationRule case
-        if self._meta.model != WebhookAutomationRule:
-            self._position_manager.change_position_before_save(self)
-
-        if not self.description:
-            self.description = self.get_description()
-        super().save(*args, **kwargs)
-
-    def delete(self, *args, **kwargs):
-        """Override method to update the other priorities after delete."""
-        super().delete(*args, **kwargs)
-        self._position_manager.change_position_after_delete(self)
-
-    def get_description(self):
-        if self.description:
-            return self.description
-        return f"{self.get_action_display()}"
-
-    def get_edit_url(self):
-        raise NotImplementedError
-
-    def __str__(self):
-        class_name = self.__class__.__name__
-        return f"({self.priority}) {class_name}/{self.get_action_display()}"
-
-
-class RegexAutomationRule(VersionAutomationRule):
-    TIMEOUT = 1  # timeout in seconds
-
-    allowed_actions_on_create = {
-        VersionAutomationRule.ACTIVATE_VERSION_ACTION: actions.activate_version,
-        VersionAutomationRule.HIDE_VERSION_ACTION: actions.hide_version,
-        VersionAutomationRule.MAKE_VERSION_PUBLIC_ACTION: actions.set_public_privacy_level,
-        VersionAutomationRule.MAKE_VERSION_PRIVATE_ACTION: actions.set_private_privacy_level,
-        VersionAutomationRule.SET_DEFAULT_VERSION_ACTION: actions.set_default_version,
-    }
-
-    allowed_actions_on_delete = {
-        VersionAutomationRule.DELETE_VERSION_ACTION: actions.delete_version,
-    }
-
-    class Meta:
-        proxy = True
-
-    def match(self, version, match_arg=None):
-        """
-        Find a match using regex.search.
-
-        .. note::
-
-           We use the regex module with the timeout
-           arg to avoid ReDoS.
-
-           We could use a finite state machine type of regex too,
-           but there isn't a stable library at the time of writing this code.
-        """
-        if match_arg is None:
-            match_arg = self.get_match_arg()
-
-        try:
-            match = regex.search(
-                match_arg,
-                version.verbose_name,
-                # Compatible with the re module
-                flags=regex.VERSION0,
-                timeout=self.TIMEOUT,
-            )
-            return bool(match)
-        except TimeoutError:
-            log.warning(
-                "Timeout while parsing regex.",
-                pattern=match_arg,
-                version_slug=version.slug,
-            )
-        except Exception:
-            log.exception("Error parsing regex.", exc_info=True)
-        return False
-
-    def get_edit_url(self):
-        return reverse(
-            "projects_automation_rule_regex_edit",
-            args=[self.project.slug, self.pk],
-        )
-
-
-class WebhookAutomationRule(VersionAutomationRule):
-    """
-    Automation rule for filtering builds based on files changed in webhook events.
-
-    This rule is executed when a webhook push event is received, and checks if the
-    files modified/added/deleted in the push match the rule patterns. If they do,
-    the build is triggered for the affected version.
-    """
-
-    allowed_actions_on_existing = {
-        VersionAutomationRule.TRIGGER_BUILD_ACTION: actions.trigger_build_for_version,
-    }
-
-    class Meta:
-        proxy = True
-
-    def match(self, changed_files):
-        """
-        Check if any file in the list matches the rule pattern using ``fnmatch``.
-
-        :param changed_files: List of file paths that were modified/added/deleted
-        :return: True if any file matches the rule pattern, False otherwise
-        """
-        match_arg = self.get_match_arg()
-        for file_path in changed_files:
-            if fnmatch.fnmatch(file_path, match_arg):
-                return True
-        return False
-
-    def get_edit_url(self):
-        return reverse(
-            "projects_automation_rule_webhook_edit",
-            args=[self.project.slug, self.pk],
-        )
-
-
-class AutomationRuleMatch(TimeStampedModel):
-    ACTIONS_PAST_TENSE = {
-        VersionAutomationRule.ACTIVATE_VERSION_ACTION: _("Version activated"),
-        VersionAutomationRule.HIDE_VERSION_ACTION: _("Version hidden"),
-        VersionAutomationRule.MAKE_VERSION_PUBLIC_ACTION: _("Version set to public privacy"),
-        VersionAutomationRule.MAKE_VERSION_PRIVATE_ACTION: _("Version set to private privacy"),
-        VersionAutomationRule.SET_DEFAULT_VERSION_ACTION: _("Version set as default"),
-        VersionAutomationRule.DELETE_VERSION_ACTION: _("Version deleted"),
-        VersionAutomationRule.TRIGGER_BUILD_ACTION: _("Build triggered for version"),
-    }
-
-    rule = models.ForeignKey(
-        "projects.AutomationRule",
-        verbose_name=_("Matched rule"),
-        related_name="matches",
-        on_delete=models.CASCADE,
-    )
-
-    # Metadata from when the match happened.
-    version_name = models.CharField(max_length=255)
-    match_arg = models.CharField(max_length=255)
-    action = models.CharField(
-        max_length=255,
-        choices=VersionAutomationRule.ACTIONS,
-    )
-    version_type = models.CharField(
-        max_length=32,
-        choices=VERSION_TYPES,
-    )
-
-    objects = AutomationRuleMatchManager()
-
-    class Meta:
-        ordering = ("-modified", "-created")
-
-    def get_action_past_tense(self):
-        return self.ACTIONS_PAST_TENSE.get(self.action)

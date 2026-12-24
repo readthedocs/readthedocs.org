@@ -21,6 +21,7 @@ from readthedocs.builds.models import Build
 from readthedocs.core.filters import FilterContextMixin
 from readthedocs.core.permissions import AdminPermission
 from readthedocs.core.utils import cancel_build
+from readthedocs.core.utils.objects import cached_method
 from readthedocs.doc_builder.exceptions import BuildAppError
 from readthedocs.projects.models import Project
 from readthedocs.projects.views.base import ProjectSpamMixin
@@ -32,6 +33,10 @@ log = structlog.get_logger(__name__)
 class BuildBase:
     model = Build
 
+    # The list view calls this several times per request (filters, pagination,
+    # the active builds query); each call resolved the project and the
+    # permission queryset again.
+    @cached_method
     def get_queryset(self):
         self.project_slug = self.kwargs.get("project_slug", None)
         self.project = get_object_or_404(
@@ -53,6 +58,19 @@ class BuildList(
     ListView,
 ):
     filterset_class = BuildListFilter
+
+    # Crawlers page through the whole build history of public projects,
+    # and deep pages are expensive to query.
+    max_builds_anonymous = 500
+
+    def get_queryset(self):
+        queryset = super().get_queryset()
+        if not self.request.user.is_authenticated:
+            # Limit the builds before checking their privacy level,
+            # otherwise all the builds from the project are read.
+            recent_builds = self.project.builds.order_by("-date").values("pk")
+            queryset = queryset.filter(pk__in=recent_builds[: self.max_builds_anonymous])
+        return queryset
 
     def _get_versions(self, project):
         project.versions(manager=INTERNAL).public(
@@ -86,6 +104,13 @@ class BuildList(
         )
         builds = self.get_filtered_queryset()
         context["build_qs"] = builds
+
+        if not self.request.user.is_authenticated:
+            # True if the project has more than ``max_builds_anonymous`` builds.
+            # Reads at most that many index entries, unlike ``count()``.
+            older_builds = self.project.builds.all()[self.max_builds_anonymous :]
+            if older_builds.exists():
+                context["max_builds"] = self.max_builds_anonymous
 
         return context
 

@@ -89,7 +89,7 @@ meaning that your subprojects should be free to follow their own release cycle.
 
 This is solved by having an individual :term:`flyout menu` active for the project that's viewed.
 When the user navigates to a subproject,
-they are presented with a flyout menu matching the subproject's versions and :doc:`/downloadable-documentation`.
+they are presented with a flyout menu matching the subproject's versions and :doc:`/offline-formats`.
 
 Search
 ------
@@ -104,5 +104,5 @@ This is currently the only way to share search results between projects,
 we do not yet support sharing search results between sibling subprojects or arbitrary projects.
 
 The subprojects filter in the search modal can be turned off from the parent project's
-:guilabel:`Settings`, in the left bar, under :guilabel:`Search`,
+:menuselection:`Settings --> Search`,
 by disabling :guilabel:`Show subprojects filter in search modal`.

@@ -32,7 +32,6 @@ extensions = [
     "sphinx.ext.extlinks",
     "sphinx.ext.intersphinx",
     "sphinxcontrib.httpdomain",
-    "sphinxcontrib.video",
     "sphinxemoji.sphinxemoji",
     "sphinxext.opengraph",
 ]
@@ -62,7 +61,7 @@ if docset == "user":
 
 ogp_site_name = "Read the Docs Documentation"
 ogp_use_first_image = True  # https://github.com/readthedocs/blog/pull/118
-ogp_image = "https://docs.readthedocs.io/en/latest/_static/img/logo-opengraph.png"
+ogp_image = "https://docs.readthedocs.com/platform/stable/_static/img/logo-opengraph.png"
 # Inspired by https://github.com/executablebooks/MyST-Parser/pull/404/
 ogp_custom_meta_tags = (
     '<meta name="twitter:card" content="summary_large_image" />',
@@ -70,7 +69,7 @@ ogp_custom_meta_tags = (
 ogp_enable_meta_description = True
 ogp_description_length = 300
 
-templates_path = ["_templates"]
+templates_path = [os.path.join(os.path.dirname(__file__), "_templates")]
 
 # This may be elevated as a general issue for documentation and behavioral
 # change to the Sphinx build:
@@ -79,9 +78,26 @@ templates_path = ["_templates"]
 # for instance /en/stable/
 html_baseurl = os.environ.get("READTHEDOCS_CANONICAL_URL", "/")
 
+# Sitemap for search engines, served next to the docs at <version>/sitemap.xml.
+# Only on Read the Docs builds. The docs-upload workflow mirrors this build to
+# another domain with canonicals pointing here, and must not ship a sitemap.
+if os.environ.get("READTHEDOCS") == "True":
+    extensions.append("sphinx_sitemap")
+    # ``html_baseurl`` already includes the language and version,
+    # so only append the page link.
+    sitemap_url_scheme = "{link}"
+    # Primary language only, no alternate ``hreflang`` entries.
+    sitemap_locales = [None]
+    sitemap_excludes = [
+        "404.html",
+        "genindex.html",
+        "search.html",
+        "http-routingtable.html",
+    ]
+
 master_doc = "index"
 copyright = "Read the Docs, Inc & contributors"
-version = "2026.4.14"
+version = "2026.12.23"
 release = version
 exclude_patterns = ["_build", "shared", "_includes"]
 # Exclude design docs from dev documentation
@@ -101,7 +117,6 @@ intersphinx_mapping = {
     "nbsphinx": ("https://nbsphinx.readthedocs.io/en/latest/", None),
     "myst-nb": ("https://myst-nb.readthedocs.io/en/stable/", None),
     "ipywidgets": ("https://ipywidgets.readthedocs.io/en/stable/", None),
-    "jupytext": ("https://jupytext.readthedocs.io/en/stable/", None),
     "ipyleaflet": ("https://ipyleaflet.readthedocs.io/en/latest/", None),
     "poliastro": ("https://docs.poliastro.space/en/stable/", None),
     "myst-parser": ("https://myst-parser.readthedocs.io/en/stable/", None),
@@ -109,11 +124,17 @@ intersphinx_mapping = {
     "jupyterbook": ("https://jupyterbook.org/en/stable/", None),
     "executablebook": ("https://executablebooks.org/en/latest/", None),
     "rst-to-myst": ("https://rst-to-myst.readthedocs.io/en/stable/", None),
-    "rtd": ("https://docs.readthedocs.io/en/stable/", None),
-    "rtd-dev": ("https://dev.readthedocs.io/en/latest/", None),
     "rtd-blog": ("https://blog.readthedocs.com/", None),
     "jupyter": ("https://docs.jupyter.org/en/latest/", None),
 }
+
+# Cross-reference the required docset only
+# to avoid Sphinx falling back to old references that won't exist after a PR is merged.
+# The dev docs link to the user docs (rtd), and the user docs link to the dev docs (rtd-dev).
+if docset == "dev":
+    intersphinx_mapping["rtd"] = ("https://docs.readthedocs.com/platform/stable/", None)
+else:
+    intersphinx_mapping["rtd-dev"] = ("https://docs.readthedocs.com/dev/latest/", None)
 
 # Intersphinx: Do not try to resolve unresolved labels that aren't explicitly prefixed.
 # The default setting for intersphinx_disabled_reftypes can cause some pretty bad
@@ -179,7 +200,7 @@ html_context = {
 # See dev/style_guide.rst for documentation
 rst_epilog = """
 .. |org_brand| replace:: Read the Docs Community
-.. |com_brand| replace:: Read the Docs for Business
+.. |com_brand| replace:: Read the Docs Business
 .. |git_providers_and| replace:: GitHub, Bitbucket, and GitLab
 .. |git_providers_or| replace:: GitHub, Bitbucket, or GitLab
 """

@@ -427,6 +427,9 @@ class ProjectsEndpointTests(APIEndpointMixin):
         self.assertEqual(list(project.tags.names()), ["template tag", "test tag"])
         self.assertIn(self.me, project.users.all())
         self.assertEqual(project.builds.count(), 1)
+        assert [h.history_change_reason for h in project.history.all()] == [
+            "origin=api-v3 class=ProjectsViewSetBase"
+        ]
 
         response_json = response.json()
         response_json["created"] = "2019-04-29T10:00:00Z"

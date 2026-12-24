@@ -10,6 +10,7 @@ from django.urls import reverse
 from django_dynamic_fixture import get
 
 from readthedocs.allauth.providers.githubapp.provider import GitHubAppProvider
+from readthedocs.core.forms import UserProfileDashboardPreferencesForm
 from readthedocs.notifications.models import Notification
 from readthedocs.oauth.constants import GITHUB, GITHUB_APP
 from readthedocs.oauth.migrate import InstallationTargetGroup, MigrationTarget, GitHubAccountTarget
@@ -77,6 +78,7 @@ class TestMigrateToGitHubAppView(TestCase):
         )
         self.project_with_remote_repository = get(
             Project,
+            slug="project-a",
             users=[self.user],
             remote_repository=self.remote_repository_a,
         )
@@ -99,6 +101,7 @@ class TestMigrateToGitHubAppView(TestCase):
         )
         self.project_with_remote_repository_no_admin = get(
             Project,
+            slug="project-b",
             users=[self.user],
             remote_repository=self.remote_repository_b,
         )
@@ -121,6 +124,7 @@ class TestMigrateToGitHubAppView(TestCase):
         )
         self.project_with_remote_repository_no_member = get(
             Project,
+            slug="project-c",
             users=[self.user],
             remote_repository=self.remote_repository_c,
         )
@@ -155,6 +159,7 @@ class TestMigrateToGitHubAppView(TestCase):
         )
         self.project_with_remote_organization = get(
             Project,
+            slug="project-d",
             users=[self.user],
             remote_repository=self.remote_repository_d,
         )
@@ -168,11 +173,13 @@ class TestMigrateToGitHubAppView(TestCase):
         # Project without a remote repository.
         self.project_without_remote_repository = get(
             Project,
+            slug="project-e",
             users=[self.user],
             repo="https://github.com/user/repo-e",
         )
         self.project_without_remote_repository_bitbucket = get(
             Project,
+            slug="project-f",
             users=[self.user],
             repo="https://bitbucket.org/user/repo-f",
         )
@@ -229,19 +236,39 @@ class TestMigrateToGitHubAppView(TestCase):
             )
         return new_remote_repository
 
+    def _legacy_projects(self):
+        return Project.objects.filter(users=self.user, remote_repository__vcs_provider=GITHUB)
+
     def test_user_without_github_account(self):
         self.user.socialaccount_set.all().delete()
+        self._legacy_projects().update(remote_repository=None)
         response = self.client.get(self.url)
         assert response.status_code == 302
         response = self.client.get(reverse("projects_dashboard"))
         content = response.content.decode()
-        print(content)
         assert (
             "You don\\u0026#x27\\u003Bt have any GitHub account connected." in content
         )
 
+    def test_user_without_github_account_with_legacy_projects(self):
+        self.user.socialaccount_set.all().delete()
+        connect_url = reverse("migrate_to_github_app", query={"step": "connect"})
+
+        response = self.client.get(self.url)
+        assert response.status_code == 302
+        assert response["Location"] == connect_url
+
+        response = self.client.get(self.url, data={"step": "install"})
+        assert response.status_code == 302
+        assert response["Location"] == connect_url
+
+        response = self.client.get(connect_url)
+        assert response.status_code == 200
+        assert response.context["step_connect_completed"] is False
+
     def test_user_without_github_account_but_with_github_app_account(self):
         self.user.socialaccount_set.exclude(provider=GitHubAppProvider.id).delete()
+        self._legacy_projects().update(remote_repository=None)
         response = self.client.get(self.url)
         assert response.status_code == 302
         response = self.client.get(reverse("projects_dashboard"))
@@ -249,6 +276,36 @@ class TestMigrateToGitHubAppView(TestCase):
             "You have already migrated your account to the new GitHub App"
             in response.content.decode()
         )
+
+    def test_github_app_account_with_legacy_projects_goes_to_install(self):
+        self.user.socialaccount_set.exclude(provider=GitHubAppProvider.id).delete()
+        response = self.client.get(self.url)
+        assert response.status_code == 302
+        assert response["Location"] == reverse("migrate_to_github_app", query={"step": "install"})
+
+        response = self.client.get(self.url, data={"step": "install"})
+        assert response.status_code == 200
+        assert response.context["step_connect_completed"] is True
+
+    def test_github_app_account_with_legacy_projects_installed_goes_to_migrate(self):
+        for project in self._legacy_projects():
+            self._create_github_app_remote_repository(project.remote_repository)
+        self.user.socialaccount_set.exclude(provider=GitHubAppProvider.id).delete()
+        response = self.client.get(self.url)
+        assert response.status_code == 302
+        assert response["Location"] == reverse("migrate_to_github_app", query={"step": "migrate"})
+
+    def test_old_and_github_app_accounts_go_to_install(self):
+        response = self.client.get(self.url)
+        assert response.status_code == 302
+        assert response["Location"] == reverse("migrate_to_github_app", query={"step": "install"})
+
+    def test_old_and_github_app_accounts_installed_go_to_migrate(self):
+        for project in self._legacy_projects():
+            self._create_github_app_remote_repository(project.remote_repository)
+        response = self.client.get(self.url)
+        assert response.status_code == 302
+        assert response["Location"] == reverse("migrate_to_github_app", query={"step": "migrate"})
 
     @requests_mock.Mocker(kw="request")
     def test_migration_page_initial_state(self, request):
@@ -343,7 +400,7 @@ class TestMigrateToGitHubAppView(TestCase):
     @requests_mock.Mocker(kw="request")
     def test_migration_page_step_connect_done(self, request):
         request.get("https://api.github.com/user", status_code=200)
-        response = self.client.get(self.url)
+        response = self.client.get(self.url, data={"step": "overview"})
         assert response.status_code == 200
         context = response.context
 
@@ -436,7 +493,7 @@ class TestMigrateToGitHubAppView(TestCase):
         self._create_github_app_remote_repository(self.remote_repository_b)
         self._create_github_app_remote_repository(self.remote_repository_d)
 
-        response = self.client.get(self.url)
+        response = self.client.get(self.url, data={"step": "overview"})
         assert response.status_code == 200
         context = response.context
 
@@ -540,7 +597,7 @@ class TestMigrateToGitHubAppView(TestCase):
             self.url, data={"project": self.project_with_remote_repository.slug}
         )
         assert response.status_code == 302
-        response = self.client.get(self.url)
+        response = self.client.get(self.url, data={"step": "overview"})
         assert response.status_code == 200
         context = response.context
 
@@ -638,7 +695,7 @@ class TestMigrateToGitHubAppView(TestCase):
 
         response = self.client.post(self.url)
         assert response.status_code == 302
-        response = self.client.get(self.url)
+        response = self.client.get(self.url, data={"step": "overview"})
         context = response.context
 
         assert context["step"] == "overview"
@@ -731,7 +788,7 @@ class TestMigrateToGitHubAppView(TestCase):
             self.url, data={"project": self.project_with_remote_repository.slug}
         )
         assert response.status_code == 302
-        response = self.client.get(self.url)
+        response = self.client.get(self.url, data={"step": "overview"})
         context = response.context
 
         assert context["step"] == "overview"
@@ -823,7 +880,7 @@ class TestMigrateToGitHubAppView(TestCase):
     @requests_mock.Mocker(kw="request")
     def test_migration_page_step_revoke_done(self, request):
         request.get("https://api.github.com/user", status_code=401)
-        response = self.client.get(self.url)
+        response = self.client.get(self.url, data={"step": "overview"})
         assert response.status_code == 200
         context = response.context
 
@@ -907,3 +964,112 @@ class TestMigrateToGitHubAppView(TestCase):
         assert context["has_projects_pending_migration"] is True
         assert "installation_target_groups" not in context
         assert "migration_targets" not in context
+
+
+class TestUserProfileDashboardPreferencesEdit(TestCase):
+    def setUp(self):
+        self.user = get(User)
+        self.profile = self.user.profile
+        self.url = reverse("profiles_dashboard_preferences_edit")
+        self.client.force_login(self.user)
+
+    def test_theme_post_default(self):
+        data = {"theme": "default"}
+        response = self.client.post(self.url, data)
+        assert response.status_code == 302
+
+        self.profile.refresh_from_db()
+        assert self.profile.theme == "default"
+
+        assert not self.profile.use_dark_theme()
+        assert self.profile.use_light_theme()
+
+    def test_theme_post_light(self):
+        data = {"theme": "light"}
+        response = self.client.post(self.url, data)
+        assert response.status_code == 302
+
+        self.profile.refresh_from_db()
+        assert self.profile.theme == "light"
+
+        assert not self.profile.use_dark_theme()
+        assert self.profile.use_light_theme()
+
+    def test_theme_post_dark(self):
+        data = {"theme": "dark"}
+        response = self.client.post(self.url, data)
+        assert response.status_code == 302
+
+        self.profile.refresh_from_db()
+        assert self.profile.theme == "dark"
+
+        assert self.profile.use_dark_theme()
+        assert not self.profile.use_light_theme()
+
+    def test_theme_post_system(self):
+        data = {"theme": "system"}
+        response = self.client.post(self.url, data)
+        assert response.status_code == 302
+
+        self.profile.refresh_from_db()
+        assert self.profile.theme == "system"
+
+        assert not self.profile.use_dark_theme()
+        assert not self.profile.use_light_theme()
+
+    def test_invalid_data_post(self):
+        invalid_data = {"theme": "invalid_theme"}
+        response = self.client.post(self.url, invalid_data)
+        assert response.status_code == 200
+
+        self.profile.refresh_from_db()
+        # Verify theme remains unchanged
+        assert self.profile.theme == "default"
+
+        form = UserProfileDashboardPreferencesForm(data=invalid_data)
+        assert not form.is_valid()
+        assert len(form.errors) == 1
+        assert "theme" in form.errors
+        assert len(form.errors["theme"]) == 1
+
+    def test_language_post_sets_cookie(self):
+        data = {"theme": "default", "language": "es"}
+        response = self.client.post(self.url, data)
+        assert response.status_code == 302
+        assert response.cookies[settings.LANGUAGE_COOKIE_NAME].value == "es"
+
+        # The cookie is picked up by the locale middleware on the next request.
+        response = self.client.get(self.url)
+        assert response.wsgi_request.LANGUAGE_CODE == "es"
+
+    def test_language_omitted_leaves_cookie_alone(self):
+        self.client.cookies[settings.LANGUAGE_COOKIE_NAME] = "fr"
+        response = self.client.post(self.url, {"theme": "dark"})
+        assert response.status_code == 302
+        assert settings.LANGUAGE_COOKIE_NAME not in response.cookies
+
+        response = self.client.get(self.url)
+        assert response.wsgi_request.LANGUAGE_CODE == "fr"
+
+    def test_language_post_redirects_to_preferences(self):
+        data = {"theme": "default", "language": "es"}
+        response = self.client.post(self.url, data)
+        assert response.status_code == 302
+        assert response["Location"] == self.url
+        assert response.cookies[settings.LANGUAGE_COOKIE_NAME].value == "es"
+
+    def test_language_initial_is_current_language(self):
+        self.client.cookies[settings.LANGUAGE_COOKIE_NAME] = "fr"
+        response = self.client.get(self.url)
+        assert response.status_code == 200
+        assert response.context["form"].fields["language"].initial == "fr"
+
+    def test_language_invalid_post(self):
+        data = {"theme": "dark", "language": "xx"}
+        response = self.client.post(self.url, data)
+        assert response.status_code == 200
+        assert settings.LANGUAGE_COOKIE_NAME not in response.cookies
+        assert "language" in response.context["form"].errors
+
+        self.profile.refresh_from_db()
+        assert self.profile.theme == "default"
