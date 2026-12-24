@@ -4,6 +4,7 @@ import requests
 import structlog
 from allauth.account.signals import email_confirmed
 from django.conf import settings
+from django.db.models.functions import Lower
 from django.db.models.signals import post_save
 from django.db.models.signals import pre_delete
 from django.dispatch import Signal
@@ -14,6 +15,7 @@ from simple_history.signals import pre_create_historical_record
 from readthedocs.analytics.utils import get_client_ip
 from readthedocs.core.models import UserProfile
 from readthedocs.organizations.models import Organization
+from readthedocs.projects.models import EmailHook
 from readthedocs.projects.models import Project
 
 
@@ -101,6 +103,36 @@ def delete_projects_and_organizations(sender, instance, *args, **kwargs):
 
     for organization in Organization.objects.single_owner(user):
         organization.delete()
+
+
+@receiver(pre_delete, sender=settings.AUTH_USER_MODEL)
+def delete_email_hooks(sender, instance, *args, **kwargs):
+    """
+    Delete build email notifications matching the deleted user's verified emails.
+
+    EmailHook records store raw email addresses without a foreign key to User,
+    so they are not cascade-deleted when a user deletes their account.
+    """
+    user = instance
+    verified_emails = set()
+    unverified_emails = set()
+
+    for email, verified in user.emailaddress_set.values_list("email", "verified"):
+        if not email:
+            continue
+        lowered = email.lower()
+        if verified:
+            verified_emails.add(lowered)
+        else:
+            unverified_emails.add(lowered)
+
+    if user.email and user.email.lower() not in unverified_emails:
+        verified_emails.add(user.email.lower())
+
+    if verified_emails:
+        EmailHook.objects.annotate(email_lower=Lower("email")).filter(
+            email_lower__in=verified_emails
+        ).delete()
 
 
 @receiver(pre_create_historical_record)
