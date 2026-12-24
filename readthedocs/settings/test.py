@@ -23,6 +23,15 @@ class CommunityTestSettings(CommunityBaseSettings):
     TEMPLATE_DEBUG = False
     ELASTICSEARCH_DSL_AUTOSYNC = False
     ELASTICSEARCH_DSL_AUTO_REFRESH = True
+    # Ride out a slow moment of the Elasticsearch container on CI.
+    ELASTICSEARCH_DSL = {
+        "default": {
+            "hosts": "http://elastic:password@search:9200",
+            "request_timeout": 30,
+            "retry_on_timeout": True,
+            "max_retries": 3,
+        },
+    }
 
     CELERY_TASK_ALWAYS_EAGER = True
 
@@ -123,6 +132,8 @@ class CommunityTestSettings(CommunityBaseSettings):
         es_indexes = super(CommunityTestSettings, self).ES_INDEXES
         for index_conf in es_indexes.values():
             index_conf["name"] = "test_{}".format(index_conf["name"])
+            # There is only one node, replicas would never be assigned.
+            index_conf["settings"]["number_of_replicas"] = 0
 
         return es_indexes
 
