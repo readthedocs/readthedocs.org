@@ -3,6 +3,7 @@ version: 2
 formats:
   - epub
   - htmlzip
+  - pdf
 
 sphinx:
   configuration: docs/conf.py
@@ -14,6 +15,11 @@ python:
 
 build:
   os: ubuntu-26.04
+  apt_packages:
+    # Used to convert images and show emoji in the PDF
+    - fonts-noto-color-emoji
+    - imagemagick
+    - librsvg2-bin
   tools:
     python: "3.14"
 
