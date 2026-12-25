@@ -100,7 +100,8 @@ class ProxitoMiddleware(MiddlewareMixin):
             response_headers = [header.lower() for header in response.headers.keys()]
             domain = unresolved_domain.domain
             for http_header in domain.http_headers.all():
-                if http_header.name.lower() in response_headers:
+                header_name = http_header.response_name
+                if header_name.lower() in response_headers:
                     log.error(
                         "Overriding an existing response HTTP header.",
                         http_header=http_header.name,
@@ -112,21 +113,27 @@ class ProxitoMiddleware(MiddlewareMixin):
                     domain=domain.domain,
                 )
 
-                if http_header.only_if_secure_request and not request.is_secure():
+                # HSTS must never be sent over plain HTTP (RFC 6797, section 7.2),
+                # no matter how the header was configured.
+                only_if_secure_request = (
+                    http_header.only_if_secure_request
+                    or header_name.lower() == "strict-transport-security"
+                )
+                if only_if_secure_request and not request.is_secure():
                     continue
 
                 # HTTP headers here are limited to
                 # ``HTTPHeader.HEADERS_CHOICES`` since adding arbitrary HTTP
                 # headers is potentially dangerous
-                response[http_header.name] = http_header.value
+                response[header_name] = http_header.value
 
     def add_hsts_headers(self, request, response):
         """
-        Set the Strict-Transport-Security (HSTS) header for docs sites.
+        Set the Strict-Transport-Security (HSTS) header for the public domain.
 
-        * For the public domain, set the HSTS header if settings.PUBLIC_DOMAIN_USES_HTTPS
-        * For custom domains, check the HSTS values on the Domain object.
-          The domain object should be saved already in request.domain.
+        The header is set only if ``settings.PUBLIC_DOMAIN_USES_HTTPS`` is enabled.
+        For custom domains, it's managed as any other ``HTTPHeader``,
+        see ``add_user_headers``.
         """
         if not request.is_secure():
             # Only set the HSTS header if the request is over HTTPS
@@ -144,17 +151,6 @@ class ProxitoMiddleware(MiddlewareMixin):
                 "includeSubDomains",
                 "preload",
             ]
-        elif unresolved_domain and unresolved_domain.is_from_custom_domain:
-            domain = unresolved_domain.domain
-            # TODO: migrate Domains with HSTS set using these fields to
-            # ``HTTPHeader`` and remove this chunk of code from here.
-            if domain.hsts_max_age:
-                hsts_header_values.append(f"max-age={domain.hsts_max_age}")
-                # These other options don't make sense without max_age > 0
-                if domain.hsts_include_subdomains:
-                    hsts_header_values.append("includeSubDomains")
-                if domain.hsts_preload:
-                    hsts_header_values.append("preload")
 
         if hsts_header_values:
             # See https://tools.ietf.org/html/rfc6797
