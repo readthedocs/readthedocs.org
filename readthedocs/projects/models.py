@@ -1986,22 +1986,6 @@ class Domain(TimeStampedModel):
         auto_now_add=True,
     )
 
-    # Strict-Transport-Security header options
-    # These are not exposed to users because it's easy to misconfigure things
-    # and hard to back out changes cleanly
-    hsts_max_age = models.PositiveIntegerField(
-        default=0,
-        help_text=_("Set a custom max-age (eg. 31536000) for the HSTS header"),
-    )
-    hsts_include_subdomains = models.BooleanField(
-        default=False,
-        help_text=_("If hsts_max_age > 0, set the includeSubDomains flag with the HSTS header"),
-    )
-    hsts_preload = models.BooleanField(
-        default=False,
-        help_text=_("If hsts_max_age > 0, set the preload flag with the HSTS header"),
-    )
-
     objects = DomainQueryset.as_manager()
 
     class Meta:
@@ -2057,6 +2041,8 @@ class HTTPHeader(TimeStampedModel, models.Model):
     expose them all without hardcoding them.
     """
 
+    STRICT_TRANSPORT_SECURITY = "strict_transport_security"
+
     HEADERS_CHOICES = (
         ("access_control_allow_origin", "Access-Control-Allow-Origin"),
         ("access_control_allow_headers", "Access-Control-Allow-Headers"),
@@ -2067,6 +2053,9 @@ class HTTPHeader(TimeStampedModel, models.Model):
         ("referrer_policy", "Referrer-Policy"),
         ("x_frame_options", "X-Frame-Options"),
         ("x_content_type_options", "X-Content-Type-Options"),
+        # Not exposed to users because it's easy to misconfigure
+        # and hard to back out changes cleanly.
+        (STRICT_TRANSPORT_SECURITY, "Strict-Transport-Security"),
     )
 
     domain = models.ForeignKey(
@@ -2082,6 +2071,19 @@ class HTTPHeader(TimeStampedModel, models.Model):
     only_if_secure_request = models.BooleanField(
         help_text="Only set this header if the request is secure (HTTPS)",
     )
+
+    @property
+    def response_name(self):
+        """
+        Name used to send this header in the response.
+
+        Headers are sent with the name as stored (``x_frame_options``), and NGINX
+        renames them. HSTS has to reach the browser with its real name even when
+        NGINX doesn't rename it, otherwise it's silently ignored.
+        """
+        if self.name == self.STRICT_TRANSPORT_SECURITY:
+            return self.get_name_display()
+        return self.name
 
     def __str__(self):
         return self.name
