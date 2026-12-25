@@ -15,8 +15,8 @@ from readthedocs.oauth.models import GitHubAppInstallation
 from readthedocs.oauth.models import RemoteRepository
 from readthedocs.oauth.notifications import MESSAGE_OAUTH_UNSUPPORTED_GIT_PROVIDER
 from readthedocs.oauth.notifications import MESSAGE_OAUTH_WEBHOOK_INTEGRATION_MISMATCH
-from readthedocs.oauth.notifications import MESSAGE_OAUTH_WEBHOOK_NO_ACCOUNT
-from readthedocs.oauth.notifications import MESSAGE_OAUTH_WEBHOOK_NO_PERMISSIONS
+from readthedocs.oauth.notifications import MESSAGE_OAUTH_WEBHOOK_NO_ACCOUNT_GITHUB
+from readthedocs.oauth.notifications import MESSAGE_OAUTH_WEBHOOK_NO_PERMISSIONS_GITHUB
 from readthedocs.oauth.services import GitHubService
 from readthedocs.oauth.tasks import attach_webhook
 from readthedocs.projects.models import Project
@@ -93,7 +93,7 @@ class AttachWebhookTests(TestCase):
 
         assert success is False
         setup_webhook.assert_not_called()
-        assert self._project_notifications(MESSAGE_OAUTH_WEBHOOK_NO_ACCOUNT).exists()
+        assert self._project_notifications(MESSAGE_OAUTH_WEBHOOK_NO_ACCOUNT_GITHUB).exists()
         self.project.refresh_from_db()
         assert self.project.has_valid_webhook is False
 
@@ -146,7 +146,7 @@ class AttachWebhookTests(TestCase):
         )
 
         assert success is False
-        assert self._project_notifications(MESSAGE_OAUTH_WEBHOOK_NO_ACCOUNT).exists()
+        assert self._project_notifications(MESSAGE_OAUTH_WEBHOOK_NO_ACCOUNT_GITHUB).exists()
 
     def test_integration_provider_mismatch_returns_false(self):
         """An integration incompatible with the project's provider is rejected."""
@@ -181,5 +181,5 @@ class AttachWebhookTests(TestCase):
 
         assert success is False
         assert self._project_notifications(
-            MESSAGE_OAUTH_WEBHOOK_NO_PERMISSIONS
+            MESSAGE_OAUTH_WEBHOOK_NO_PERMISSIONS_GITHUB
         ).exists()

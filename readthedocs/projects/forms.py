@@ -798,7 +798,10 @@ class ProjectPullRequestForm(forms.ModelForm, ProjectPRBuildsMixin):
         self.setup_external_builds_option()
 
         if not self.instance.is_github_app_project:
-            self.fields.pop("show_build_overview_in_comment")
+            if self.instance.is_github_project:
+                self.setup_build_overview_requires_github_app()
+            else:
+                self.fields.pop("show_build_overview_in_comment")
 
         if not settings.ALLOW_PRIVATE_REPOS:
             self.fields.pop("external_builds_privacy_level")
@@ -812,6 +815,20 @@ class ProjectPullRequestForm(forms.ModelForm, ProjectPRBuildsMixin):
         addons = getattr(self.instance, "addons", None)
         if addons is not None:
             form_field.initial = addons.notifications_show_on_external
+
+    def setup_build_overview_requires_github_app(self):
+        field = self.fields["show_build_overview_in_comment"]
+        field.disabled = True
+        # Shown in a tooltip, the template shows a message with a link to migrate.
+        field.help_text = _("Only available for projects connected to our GitHub App.")
+        # The comment isn't posted without the GitHub App, so don't show it as enabled.
+        self.initial["show_build_overview_in_comment"] = False
+
+    def clean_show_build_overview_in_comment(self):
+        # Keep the stored value, so the comment is posted once the project is migrated.
+        if self.fields["show_build_overview_in_comment"].disabled:
+            return self.instance.show_build_overview_in_comment
+        return self.cleaned_data["show_build_overview_in_comment"]
 
     def save(self, commit=True):
         project = super().save(commit=commit)

@@ -25,7 +25,60 @@ MESSAGE_PROJECTS_TO_MIGRATE_TO_GITHUB_APP = "oauth:migration:projects-to-migrate
 MESSAGE_OAUTH_BITBUCKET_RECONNECT = "oauth:bitbucket:reconnect"
 MESSAGE_OAUTH_GITHUB_APP_REPOSITORY_ACCESS_LOST = "oauth:github-app:repository-access-lost"
 
+# Copies of the messages above for projects on the old GitHub OAuth integration,
+# the GitHub App doesn't have these problems.
+MESSAGE_OAUTH_WEBHOOK_NO_ACCOUNT_GITHUB = "oauth:webhook:no-account-github"
+MESSAGE_OAUTH_WEBHOOK_NO_PERMISSIONS_GITHUB = "oauth:webhook:no-permissions-github"
+MESSAGE_OAUTH_BUILD_STATUS_FAILURE_GITHUB = "oauth:status:send-failed-github"
+
 messages = [
+    Message(
+        id=MESSAGE_OAUTH_WEBHOOK_NO_ACCOUNT_GITHUB,
+        header=_("Unable to attach webhook to this project"),
+        body=_(
+            textwrap.dedent(
+                """
+                Could not add webhook for "{{instance.name}}",
+                because you don't have a GitHub account connected to our old GitHub integration.
+                Projects connected to our GitHub App don't need a webhook.
+                <a href="{% url "migrate_to_github_app" %}">Migrate this project to our GitHub App</a>.
+                """
+            ).strip(),
+        ),
+        type=ERROR,
+    ),
+    Message(
+        id=MESSAGE_OAUTH_WEBHOOK_NO_PERMISSIONS_GITHUB,
+        header=_("Unable to attach webhook to this project"),
+        body=_(
+            textwrap.dedent(
+                """
+                Could not add webhook for "{{instance.name}}",
+                because your GitHub account doesn't have admin permissions on the repository.
+                Projects connected to our GitHub App don't need a webhook.
+                <a href="{% url "migrate_to_github_app" %}">Migrate this project to our GitHub App</a>.
+                """
+            ).strip(),
+        ),
+        type=ERROR,
+    ),
+    Message(
+        id=MESSAGE_OAUTH_BUILD_STATUS_FAILURE_GITHUB,
+        header=_("GitHub build status report failed"),
+        body=_(
+            textwrap.dedent(
+                """
+                Could not send GitHub build status report for "{{instance.name}}".
+                This project uses our old GitHub integration,
+                which needs a maintainer with access to the repository to have their GitHub account connected.
+                Projects connected to our GitHub App report the build status
+                without depending on anyone's account.
+                <a href="{% url "migrate_to_github_app" %}">Migrate this project to our GitHub App</a>.
+                """
+            ).strip(),
+        ),
+        type=ERROR,
+    ),
     Message(
         id=MESSAGE_OAUTH_WEBHOOK_NO_ACCOUNT,
         header=_("Unable to attach webhook to this project"),
