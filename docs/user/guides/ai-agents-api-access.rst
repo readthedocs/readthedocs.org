@@ -7,8 +7,6 @@ With API access, your agent can check why a build failed, trigger a new build, o
 Your API token has every permission that your user has, and it doesn't expire.
 An agent reads text that you didn't write, such as build output and pull request descriptions,
 and that text can tell the agent to reveal any secret it can read.
-Keep the token out of the agent's environment,
-and let the agent's network proxy add it to requests for Read the Docs instead.
 
 .. seealso::
 
@@ -18,24 +16,34 @@ and let the agent's network proxy add it to requests for Read the Docs instead.
    :doc:`/reference/agent-skills`
      Teach your agent how to use the Read the Docs API and configuration file.
 
+How it works
+------------
+
+A cloud agent runs in a sandbox, and every request it sends to the internet goes through a proxy.
+The proxy is run by your agent's provider, outside of the sandbox, so the agent can't read what is stored there.
+
+You store your API token in the proxy instead of in the sandbox:
+
+#. Your agent sends a request to the Read the Docs API without a token.
+#. The proxy adds your token to the request and sends it to Read the Docs.
+#. Read the Docs responds as if the agent had sent your token.
+
+Your agent gets the response, and never sees the token.
+
 Set up your agent
 -----------------
 
-The proxy needs to know which requests get the token, and how to send it:
+Give your agent's proxy these two settings:
 
-* Add the token only to requests for the domain that serves the API.
-* Send the token in the ``Authorization`` header, with the value ``Token <token>``.
+Domain
+  The proxy adds your token only to requests for this domain.
+  Use ``app.readthedocs.org`` on |org_brand|, and ``app.readthedocs.com`` on |com_brand|.
+
+Header
+  The proxy sends your token in the ``Authorization`` header, with the value ``Token <token>``.
   You can find your token in :menuselection:`<Username dropdown> --> Settings --> API tokens`.
 
-.. note::
-
-   |org_brand|
-      The API is served from ``app.readthedocs.org``.
-
-   |com_brand|
-      The API is served from ``app.readthedocs.com``.
-
-Each agent has its own way to set this up:
+Where you enter these settings depends on your agent:
 
 .. tabs::
 
