@@ -19,7 +19,7 @@ API v3
 
    :query q: Search query (see :doc:`/server-side-search/syntax`)
    :query page: Jump to a specific page
-   :query page_size: Limits the results per page, default is 50
+   :query page_size: Limits the results per page; default is 15, max is 30. A maximum of 1,000 results will be returned.
 
    .. Response
 
@@ -193,7 +193,7 @@ API v2 (deprecated)
    :query project: Project slug
    :query version: Version slug
    :query page: Jump to a specific page
-   :query page_size: Limits the results per page, default is 50
+   :query page_size: Limits the results per page; default is 15, max is 30. A maximum of 1,000 results will be returned.
 
    .. Response
 
