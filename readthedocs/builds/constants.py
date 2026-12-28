@@ -203,3 +203,9 @@ ARTIFACT_TYPES_WITHOUT_MULTIPLE_FILES_SUPPORT = (
     "epub",
     "pdf",
 )
+
+# Number of builds of a project shown to logged out users in the build list,
+# and where the build count in the project header stops counting.
+# Crawlers page through the whole build history of public projects,
+# and deep pages are expensive to query.
+MAX_BUILDS_ANONYMOUS = 500

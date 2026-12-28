@@ -16,6 +16,7 @@ from requests.utils import quote
 
 from readthedocs.builds.constants import BUILD_FINAL_STATES
 from readthedocs.builds.constants import INTERNAL
+from readthedocs.builds.constants import MAX_BUILDS_ANONYMOUS
 from readthedocs.builds.filters import BuildListFilter
 from readthedocs.builds.models import Build
 from readthedocs.core.filters import FilterContextMixin
@@ -59,9 +60,7 @@ class BuildList(
 ):
     filterset_class = BuildListFilter
 
-    # Crawlers page through the whole build history of public projects,
-    # and deep pages are expensive to query.
-    max_builds_anonymous = 500
+    max_builds_anonymous = MAX_BUILDS_ANONYMOUS
 
     def get_queryset(self):
         queryset = super().get_queryset()
