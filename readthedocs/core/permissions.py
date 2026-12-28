@@ -184,12 +184,18 @@ class AdminPermissionBase:
 
     @classmethod
     def is_admin(cls, user, obj):
+        if not user.is_authenticated:
+            return False
+
         # This explicitly uses "user in project.users.all" so that
         # users on projects can be cached using prefetch_related or prefetch_related_objects
         return user in cls.admins(obj) or user.is_superuser
 
     @classmethod
     def is_member(cls, user, obj):
+        if not user.is_authenticated:
+            return False
+
         return user in cls.members(obj) or user.is_superuser
 
 

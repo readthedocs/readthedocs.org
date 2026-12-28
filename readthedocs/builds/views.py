@@ -118,6 +118,10 @@ class BuildList(
 class BuildDetail(BuildBase, ProjectSpamMixin, DetailView):
     pk_url_kwarg = "build_pk"
 
+    @cached_method
+    def get_object(self, queryset=None):
+        return super().get_object(queryset)
+
     def get_project(self):
         return self.get_object().project
 

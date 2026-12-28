@@ -1,8 +1,8 @@
 from unittest import mock
 
 from django.conf import settings
-from django.contrib.auth.models import User
-from django.test import TestCase, override_settings
+from django.contrib.auth.models import AnonymousUser, User
+from django.test import RequestFactory, TestCase, override_settings
 from django.urls import reverse
 from django_dynamic_fixture import get
 
@@ -12,6 +12,7 @@ from readthedocs.builds.constants import (
     BUILD_STATE_TRIGGERED,
 )
 from readthedocs.builds.models import Build, Version
+from readthedocs.builds.views import BuildDetail
 from readthedocs.organizations.models import Organization
 from readthedocs.projects.constants import PRIVATE, PUBLIC
 from readthedocs.projects.models import Project
@@ -151,6 +152,15 @@ class BuildViewsTests(TestCase):
         url = reverse("builds_detail", args=[self.project.slug, self.build.pk])
         response = self.client.get(url)
         self.assertEqual(response.status_code, 410)
+
+    def test_builds_detail_view_loads_the_build_once(self):
+        request = RequestFactory().get("/")
+        request.user = AnonymousUser()
+        view = BuildDetail()
+        view.setup(request, project_slug=self.project.slug, build_pk=self.build.pk)
+        build = view.get_object()
+        with self.assertNumQueries(0):
+            assert view.get_object() == build
 
     @mock.patch("readthedocs.builds.views.BuildList.max_builds_anonymous", 2)
     def test_builds_list_view_is_limited_for_anonymous_users(self):
