@@ -25,6 +25,17 @@ class VersionCommitNameTests(TestCase):
         # we shorten commit hashes to keep things readable
         self.assertEqual(version.identifier_friendly, "3d92b728")
 
+    def test_branch_name_made_friendly_when_sha256(self):
+        commit_hash = "6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321"
+        version = new(
+            Version,
+            identifier=commit_hash,
+            slug=STABLE,
+            verbose_name=STABLE,
+            type=TAG,
+        )
+        assert version.identifier_friendly == "6ef19b41"
+
     def test_branch_name(self):
         version = new(
             Version,
