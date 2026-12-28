@@ -26,7 +26,7 @@ from readthedocs.projects.constants import (
     SPHINX_HTMLDIR,
     SPHINX_SINGLEHTML,
 )
-from readthedocs.projects.models import Domain, Feature, HTMLFile, Project
+from readthedocs.projects.models import Domain, Feature, HTMLFile, HTTPHeader, Project
 from readthedocs.proxito.views.serve import ServeLLMSTXTBase
 from readthedocs.redirects.models import Redirect
 from readthedocs.rtd_tests.storage import (
@@ -354,40 +354,71 @@ class TestFullDocServing(BaseDocServing):
             Domain,
             project=self.project,
             domain=hostname,
-            hsts_max_age=0,
-            hsts_include_subdomains=False,
-            hsts_preload=False,
         )
 
         response = self.client.get("/", headers={"host": hostname})
-        self.assertFalse("strict-transport-security" in response)
+        assert "Strict-Transport-Security" not in response.headers
 
         response = self.client.get("/", headers={"host": hostname}, secure=True)
-        self.assertFalse("strict-transport-security" in response)
+        assert "Strict-Transport-Security" not in response.headers
 
-        domain.hsts_max_age = 3600
-        domain.save()
+        http_header = fixture.get(
+            HTTPHeader,
+            domain=domain,
+            name="strict_transport_security",
+            value="max-age=3600",
+            only_if_secure_request=True,
+        )
 
         response = self.client.get("/", headers={"host": hostname})
-        self.assertFalse("strict-transport-security" in response)
+        assert "Strict-Transport-Security" not in response.headers
 
-        response = self.client.get("/", headers={"host": hostname}, secure=True)
-        self.assertTrue("strict-transport-security" in response)
-        self.assertEqual(
-            response["strict-transport-security"],
-            "max-age=3600",
+        for value in ["max-age=3600", "max-age=3600; includeSubDomains; preload"]:
+            http_header.value = value
+            http_header.save()
+
+            # Check redirects and served files.
+            for path in ["/", "/en/latest/"]:
+                response = self.client.get(path, headers={"host": hostname}, secure=True)
+                # Header lookups are case-insensitive, but browsers don't treat
+                # underscores as dashes, so check the exact names sent.
+                headers = dict(response.items())
+                assert headers["Strict-Transport-Security"] == value
+                assert "strict_transport_security" not in headers
+
+    def test_custom_domain_hsts_is_never_sent_over_http(self):
+        hostname = "docs.random.com"
+        domain = fixture.get(Domain, project=self.project, domain=hostname, https=False)
+        fixture.get(
+            HTTPHeader,
+            domain=domain,
+            name="strict_transport_security",
+            value="max-age=3600",
+            only_if_secure_request=False,
         )
 
-        domain.hsts_include_subdomains = True
-        domain.hsts_preload = True
-        domain.save()
+        for path in ["/", "/en/latest/"]:
+            response = self.client.get(path, headers={"host": hostname})
+            headers = dict(response.items())
+            assert "Strict-Transport-Security" not in headers
+            assert "strict_transport_security" not in headers
 
-        response = self.client.get("/", headers={"host": hostname}, secure=True)
-        self.assertTrue("strict-transport-security" in response)
-        self.assertEqual(
-            response["strict-transport-security"],
-            "max-age=3600; includeSubDomains; preload",
+            response = self.client.get(path, headers={"host": hostname}, secure=True)
+            assert dict(response.items())["Strict-Transport-Security"] == "max-age=3600"
+
+    def test_custom_domain_existing_headers_keep_stored_name(self):
+        hostname = "docs.random.com"
+        domain = fixture.get(Domain, project=self.project, domain=hostname)
+        fixture.get(
+            HTTPHeader,
+            domain=domain,
+            name="x_frame_options",
+            value="DENY",
+            only_if_secure_request=False,
         )
+
+        response = self.client.get("/en/latest/", headers={"host": hostname}, secure=True)
+        assert dict(response.items())["x_frame_options"] == "DENY"
 
     def test_single_version_serving_projects_dir(self):
         self.project.versioning_scheme = SINGLE_VERSION_WITHOUT_TRANSLATIONS
