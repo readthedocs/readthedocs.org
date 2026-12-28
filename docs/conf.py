@@ -36,8 +36,10 @@ extensions = [
     "sphinxext.opengraph",
 ]
 
+# Use absolute paths, since ``sphinx_llm.txt`` runs a second build from the project's directory.
 multiproject_projects = {
     "user": {
+        "path": os.path.abspath("user"),
         "use_config_file": False,
         "config": {
             "project": "Read the Docs user documentation",
@@ -45,6 +47,7 @@ multiproject_projects = {
         },
     },
     "dev": {
+        "path": os.path.abspath("dev"),
         "use_config_file": False,
         "config": {
             "project": "Read the Docs developer documentation",
@@ -58,6 +61,13 @@ docset = get_project(multiproject_projects)
 # Disable custom 404 on dev docs
 if docset == "user":
     extensions.append("notfound.extension")
+
+# Publish an ``llms.txt`` file and a Markdown version of each page with every version of the user docs.
+if docset == "user":
+    extensions.append("sphinx_llm.txt")
+    llms_txt_nested_enabled = False
+    llms_txt_suffix_mode = "replace"
+    llms_txt_suppress_unknown_node_warnings = True
 
 ogp_site_name = "Read the Docs Documentation"
 ogp_use_first_image = True  # https://github.com/readthedocs/blog/pull/118
