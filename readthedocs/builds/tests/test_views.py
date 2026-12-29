@@ -152,6 +152,13 @@ class BuildViewsTests(TestCase):
         response = self.client.get(url)
         self.assertEqual(response.status_code, 410)
 
+    def test_builds_list_view_loads_the_version_project_with_the_builds(self):
+        url = reverse("builds_project_list", args=[self.project.slug])
+        response = self.client.get(url)
+        build = response.context["build_qs"].get()
+        with self.assertNumQueries(0):
+            assert build.version.project == self.project
+
     @mock.patch("readthedocs.builds.views.BuildList.max_builds_anonymous", 2)
     def test_builds_list_view_is_limited_for_anonymous_users(self):
         url = reverse("builds_project_list", args=[self.project.slug])
