@@ -25,12 +25,13 @@ The baseline is the 31 pull requests merged from 2026-12-15 to 2026-12-28: 6.9 m
 
 ## Known gaps
 
+- Coverage does not reach Codecov: the upload logs `Token required because branch is protected` with an empty token, on `main` too, and the step does not fail the job. It needs `CODECOV_TOKEN` in the CircleCI project.
 - `migrate` takes about 105 seconds of CPU in Django's migration state rendering (441 migrations). Only squashing migrations would shorten it.
 - The two telemetry migrations are not applied in CI.
 
 ## Map of the code
 
-- `.circleci/config.yml`: every job starts on push; only `coverage-report` waits.
+- `.circleci/config.yml`: every job starts on push; only `coverage-report` waits, for the three test jobs it combines.
 - `tox.ini`: the `migrations` environment.
 - `readthedocs/projects/tests/mockers.py`: what the build task tests mock.
 
