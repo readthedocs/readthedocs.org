@@ -103,8 +103,8 @@ jobs:
           PYTEST_COVERAGE: --cov-config .coveragerc --cov --no-cov-on-fail
           # Docker reports the host's CPUs, so pytest-xdist's `-n auto` needs
           # the job's vCPU count.
-          PYTEST_XDIST_AUTO_NUM_WORKERS: 4
-    resource_class: large.gen2
+          PYTEST_XDIST_AUTO_NUM_WORKERS: 8
+    resource_class: xlarge.gen2
     steps:
       - setup-checkout
       - skip-if-docs-only
