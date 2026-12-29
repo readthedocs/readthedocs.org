@@ -35,6 +35,7 @@ class BuildEnvironmentMocker:
         self._mock_git_repository()
         self._mock_artifact_builders()
         self._mock_storage()
+        self._mock_scale_in_protection()
 
         # Save the mock instances to be able to check them later from inside
         # each test case.
@@ -170,6 +171,13 @@ class BuildEnvironmentMocker:
 
     def _mock_storage(self):
         self.patches["get_build_media_storage_class"] = mock.patch("readthedocs.projects.tasks.storage._get_build_media_storage_class")
+
+    def _mock_scale_in_protection(self):
+        # The task creates a boto3 client, which waits on the AWS metadata
+        # service for a region when there is none (about 2 seconds per call in CI).
+        self.patches["set_builder_scale_in_protection"] = mock.patch(
+            "readthedocs.projects.tasks.builds.set_builder_scale_in_protection",
+        )
 
     def _mock_api(self):
         headers = {"Content-Type": "application/json"}
