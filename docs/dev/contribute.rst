@@ -254,7 +254,7 @@ Here is a list of links for contributors that look for work:
   <https://github.com/readthedocs/readthedocs.org/issues?q=is:issue+is:open+no:label>`_:
   Go and triage them!
 - `Tickets labelled with Needed: more information
-  <https://github.com/readthedocs/readthedocs.org/issues?utf8=✓&q=is:open+is:issue+label:"Needed:+more+information">`_:
+  <https://github.com/readthedocs/readthedocs.org/issues?q=is:open+is:issue+label:"Needed:+more+information">`_:
   Come back to these tickets once in a while and close those that did not get
   any new information from the reporter. If new information is available, go
   and re-triage the ticket.
