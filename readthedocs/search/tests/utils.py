@@ -1,4 +1,3 @@
-import random
 import time
 
 from django.core.management import call_command
@@ -40,25 +39,11 @@ def get_search_query_from_project_file(
         query = query_data.split()[0]
 
     elif type == "section" and field == "title":
-        # generates query from section title
-        query_data = query_data[0]["title"].split()
-        start = 0
-        end = random.randint(1, len(query_data))
-        query = query_data[start:end]
-        query = " ".join(query)
+        query = query_data[0]["title"]
 
     elif type == "section" and field == "content":
-        # generates query from section content
-        query_data = query_data[0]["content"].split()
-        start = random.randint(0, 6)
-
-        # 5 words to generate query to make sure that
-        # query does not only contains 'is', 'and', 'the'
-        # and other stop words
-        end = start + 5
-
-        query = query_data[start:end]
-        query = " ".join(query)
+        # 5 words, so the query isn't only stop words like "is", "and" or "the".
+        query = " ".join(query_data[0]["content"].split()[:5])
 
     return query
 

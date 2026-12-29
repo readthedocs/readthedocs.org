@@ -1,6 +1,5 @@
 import json
 import os
-from random import shuffle
 
 import pytest
 from django_dynamic_fixture import get
@@ -66,7 +65,6 @@ def all_projects(es_index, mock_processed_json, db, settings):
         projects_list.append(project)
 
     PageDocument().update(html_files)
-    shuffle(projects_list)
     return projects_list
 
 
