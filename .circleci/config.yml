@@ -1,8 +1,11 @@
 # CI Pipeline
 #
-# All jobs start on push and run in parallel:
-#   checks, migrations, tests, tests-proxito, tests-search (needs ES),
-#   tests-embedapi (4 Sphinx versions)
+# Stage 1 (parallel):   checks, migrations, tests, tests-proxito, tests-search (needs ES),
+#                       tests-embedapi (4 Sphinx versions)
+# Stage 2:              coverage-report (combines and uploads to codecov)
+#
+# Every test job starts on push, so a pull request waits for the slowest
+# job and not for the sum of two stages.
 #
 # Test marker coverage — every test runs in exactly one job:
 #   tests:          -m "not search and not proxito and not embed_api"
@@ -23,8 +26,9 @@
 #     both "search" and "proxito" (e.g. test_proxied_api.py). These need
 #     the ES sidecar AND proxito Django settings, so they run in
 #     tests-search with --ds=readthedocs.settings.proxito.test.
-#   - Each test job uploads its own coverage to Codecov, which merges the
-#     uploads for a commit. No job waits for another.
+#   - Coverage files are copied to unique names (cp .coverage .coverage.tests)
+#     after each tox run because tox doesn't pass COVERAGE_FILE through to
+#     the test env. The coverage-report job combines them.
 #   - skip-if-docs-only compares against origin/main, so it only works for
 #     PRs targeting main. PRs targeting other branches will always run tests.
 
@@ -111,16 +115,17 @@ jobs:
       # tox-uv makes tox use uv for virtualenv creation and dep resolution.
       - run: pip install --user tox tox-uv
       - run: tox -e py314
-      - run: .tox/py314/bin/coverage xml
-      - codecov/upload:
-          files: coverage.xml
-          flags: tests
+      - run: cp .coverage .coverage.tests
       - save_cache:
           key: pip-tests-v2-{{ checksum "requirements-cache-key.txt" }}
           paths:
             - ~/.local/lib
             - ~/.local/bin
             - .tox
+      - persist_to_workspace:
+          root: .
+          paths:
+            - .coverage.tests
 
   tests-search:
     # Search tests — needs Elasticsearch sidecar.
@@ -151,16 +156,17 @@ jobs:
               -u elastic:password \
               'http://search:9200/_cluster/health?wait_for_status=yellow&timeout=30s'
       - run: tox -e search
-      - run: .tox/search/bin/coverage xml
-      - codecov/upload:
-          files: coverage.xml
-          flags: search
+      - run: cp .coverage .coverage.search
       - save_cache:
           key: pip-search-v2-{{ checksum "requirements-cache-key.txt" }}
           paths:
             - ~/.local/lib
             - ~/.local/bin
             - .tox
+      - persist_to_workspace:
+          root: .
+          paths:
+            - .coverage.search
 
   tests-proxito:
     # Proxito tests — uses readthedocs.settings.proxito.test Django settings.
@@ -179,16 +185,17 @@ jobs:
             - pip-proxito-v2-{{ checksum "requirements-cache-key.txt" }}
       - run: pip install --user tox tox-uv
       - run: tox -e proxito
-      - run: .tox/proxito/bin/coverage xml
-      - codecov/upload:
-          files: coverage.xml
-          flags: proxito
+      - run: cp .coverage .coverage.proxito
       - save_cache:
           key: pip-proxito-v2-{{ checksum "requirements-cache-key.txt" }}
           paths:
             - ~/.local/lib
             - ~/.local/bin
             - .tox
+      - persist_to_workspace:
+          root: .
+          paths:
+            - .coverage.proxito
 
   tests-embedapi:
     # Embed API tests — tests against 4 Sphinx versions.
@@ -208,6 +215,28 @@ jobs:
             - ~/.local/lib
             - ~/.local/bin
             - .tox
+
+  coverage-report:
+    # Combines coverage from tests, tests-search, and tests-proxito,
+    # then uploads a single unified report to codecov.
+    docker:
+      - image: 'cimg/python:3.14'
+    steps:
+      - checkout
+      - attach_workspace:
+          at: .
+      - run:
+          name: Combine coverage and generate report
+          command: |
+            pip install --user coverage
+            if ls .coverage.* 1>/dev/null 2>&1; then
+              coverage combine .coverage.*
+              coverage xml
+              coverage report --show-missing
+            else
+              echo "No coverage files found — skipping report"
+            fi
+      - codecov/upload
 
   checks:
     docker:
@@ -251,3 +280,9 @@ workflows:
       - tests-proxito
       - tests-search
       - tests-embedapi
+      # Combine coverage and upload to codecov
+      - coverage-report:
+          requires:
+            - tests
+            - tests-proxito
+            - tests-search

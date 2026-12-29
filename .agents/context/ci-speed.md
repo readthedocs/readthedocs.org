@@ -14,8 +14,7 @@ The baseline is the 31 pull requests merged from 2026-12-15 to 2026-12-28: 6.9 m
 - The telemetry database is going to be deleted, so CI does not migrate it.
 - Measure before changing anything, and keep a change only if real CI runs show it is faster.
 - Don't remove security scans or tests for payments and login to save time.
-- Pull requests should not wait on coverage. He said yes to keeping coverage but not blocking on it.
-- One pull request for these changes. He accepted the proposal to run them together after first seeing them as separate ones.
+- One pull request for these four changes. He accepted the proposal to run them together after first seeing them as separate ones.
 
 ## Implementer's calls
 
@@ -23,7 +22,6 @@ The baseline is the 31 pull requests merged from 2026-12-15 to 2026-12-28: 6.9 m
 - `set_builder_scale_in_protection` is patched in `BuildEnvironmentMocker` and not through an environment variable, so plain `pytest` runs get it too.
 - `tests-search` and `tests-embedapi` start on push. They used to wait so a broken build would not start Elasticsearch.
 - Migrations have their own job with the docs-only skip.
-- Each test job uploads its own coverage to Codecov with a flag, and Codecov merges them. This replaced the `coverage-report` job, which combined the files after the slowest test job.
 
 ## Known gaps
 
@@ -32,7 +30,7 @@ The baseline is the 31 pull requests merged from 2026-12-15 to 2026-12-28: 6.9 m
 
 ## Map of the code
 
-- `.circleci/config.yml`: every job starts on push and none waits for another.
+- `.circleci/config.yml`: every job starts on push; only `coverage-report` waits.
 - `tox.ini`: the `migrations` environment.
 - `readthedocs/projects/tests/mockers.py`: what the build task tests mock.
 
