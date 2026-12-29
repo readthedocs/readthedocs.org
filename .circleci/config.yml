@@ -1,6 +1,6 @@
 # CI Pipeline
 #
-# Stage 1 (parallel):   checks, tests, tests-proxito
+# Stage 1 (parallel):   checks, migrations, tests, tests-proxito
 # Stage 2 (parallel):   tests-search (needs ES), tests-embedapi (4 Sphinx versions)
 # Stage 3:              coverage-report (combines and uploads to codecov)
 #
@@ -256,11 +256,20 @@ jobs:
           - pre-commit-cache-{{ checksum "pre-commit-cache-key.txt" }}
       - run: pip install --user tox tox-uv
       - run: tox -e pre-commit
-      - run: tox -e migrations
       - save_cache:
           key: pre-commit-cache-{{ checksum "pre-commit-cache-key.txt" }}
           paths:
           - ~/.cache/pre-commit
+
+  migrations:
+    # Checks for missing migrations and that all migrations apply.
+    docker:
+      - image: 'cimg/python:3.14'
+    steps:
+      - setup-checkout
+      - skip-if-docs-only
+      - run: pip install --user tox tox-uv
+      - run: tox -e migrations
 
 workflows:
   version: 2
@@ -268,6 +277,7 @@ workflows:
     jobs:
       # Stage 1: fast, lightweight jobs (parallel)
       - checks
+      - migrations
       - tests
       - tests-proxito
       # Stage 2: heavier jobs, only after test jobs pass (parallel)
