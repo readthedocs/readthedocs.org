@@ -123,6 +123,15 @@ class TestFastPath(BaseDocServing):
         self.get("/en/latest/", fast_path=False)
         self.get("/en/latest/", fast_path=False)
 
+    @mock.patch("readthedocs.proxito.fastpath.newrelic")
+    def test_new_relic_transaction_name(self, newrelic):
+        self.get("/en/latest/", fast_path=False)
+        newrelic.set_transaction_name.assert_not_called()
+        self.get("/en/latest/")
+        newrelic.set_transaction_name.assert_called_once_with(
+            "readthedocs.proxito.fastpath:FastPath"
+        )
+
     def test_django_answers_projects_with_forced_redirects(self):
         Redirect.objects.create(
             project=self.project, redirect_type="exact", from_url="/a", to_url="/b", force=True

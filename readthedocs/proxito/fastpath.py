@@ -34,6 +34,12 @@ from readthedocs.proxito.views.mixins import ServeDocsMixin
 from readthedocs.storage import build_media_storage
 
 
+try:
+    import newrelic.agent as newrelic
+except ImportError:
+    # It's only installed in production.
+    newrelic = None
+
 log = structlog.get_logger(__name__)
 
 # WSGI environ keys: the cache key of the record the fast path didn't find,
@@ -167,6 +173,9 @@ class FastPath:
         except Exception:
             log.exception("Fast path failed, falling back to Django.")
         else:
+            if newrelic:
+                # Count these requests as one transaction, instead of one for each URL.
+                newrelic.set_transaction_name("readthedocs.proxito.fastpath:FastPath")
             # nginx serves the file named in ``X-Accel-Redirect``.
             start_response("200 OK", headers)
             return []
