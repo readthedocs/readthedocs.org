@@ -14,6 +14,7 @@ The baseline is the 31 pull requests merged from 2026-12-15 to 2026-12-28: 6.9 m
 - The telemetry database is going to be deleted, so CI does not migrate it.
 - Measure before changing anything, and keep a change only if real CI runs show it is faster.
 - Don't remove security scans or tests for payments and login to save time.
+- Keep coverage as it is for now: the `coverage-report` job stays. A change that uploaded coverage from each test job was taken out at his request.
 - One pull request for these four changes. He accepted the proposal to run them together after first seeing them as separate ones.
 
 ## Implementer's calls
