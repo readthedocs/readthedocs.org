@@ -43,7 +43,6 @@ class BuildAdmin(admin.ModelAdmin):
     fields = (
         "project",
         "version",
-        "type",
         "state",
         "success",
         "cold_storage",
@@ -68,13 +67,12 @@ class BuildAdmin(admin.ModelAdmin):
         "project_slug",
         "version_slug",
         "success",
-        "type",
         "state",
         "date",
         "builder",
         "length",
     )
-    list_filter = ("type", "state", "success")
+    list_filter = ("state", "success")
     list_select_related = ("project", "version")
     raw_id_fields = ("project", "version")
     inlines = (BuildCommandResultInline,)

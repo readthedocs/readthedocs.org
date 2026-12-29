@@ -209,11 +209,7 @@ class ProjectBadgeView(View):
             )
 
         if version:
-            last_build = (
-                version.builds.filter(type="html", state=BUILD_STATE_FINISHED)
-                .order_by("-date")
-                .first()
-            )
+            last_build = version.builds.filter(state=BUILD_STATE_FINISHED).order_by("-date").first()
             if last_build:
                 if last_build.success:
                     status = self.STATUS_PASSING

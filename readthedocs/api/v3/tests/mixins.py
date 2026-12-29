@@ -104,7 +104,6 @@ class APIEndpointMixin(TestCase):
             Build,
             id=1,
             date=self.created,
-            type="html",
             state="finished",
             success=True,
             readthedocs_yaml_config=self.readthedocs_yaml_config,
@@ -133,7 +132,6 @@ class APIEndpointMixin(TestCase):
         self.others_build = fixture.get(
             Build,
             date=self.created,
-            type="html",
             state="finished",
             success=True,
             readthedocs_yaml_config=self.readthedocs_yaml_config,
