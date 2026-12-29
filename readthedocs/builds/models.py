@@ -90,6 +90,8 @@ class Version(TimeStampedModel):
         verbose_name=_("Project"),
         related_name="versions",
         on_delete=models.CASCADE,
+        # Covered by the unique index on (project, slug).
+        db_index=False,
     )
     type = models.CharField(
         _("Type"),
@@ -763,6 +765,8 @@ class Build(models.Model):
         verbose_name=_("Project"),
         related_name="builds",
         on_delete=models.CASCADE,
+        # Covered by the index on (project, date).
+        db_index=False,
     )
     version = models.ForeignKey(
         Version,
@@ -770,6 +774,8 @@ class Build(models.Model):
         null=True,
         related_name="builds",
         on_delete=models.SET_NULL,
+        # Covered by the index on (version, date).
+        db_index=False,
     )
     type = models.CharField(
         _("Type"),
@@ -919,7 +925,6 @@ class Build(models.Model):
             # Useful for `/_/addons/` API endpoint.
             # Query: ``version.builds.filter(success=True, state=BUILD_STATE_FINISHED)``
             models.Index(fields=["version", "state", "date", "success"]),
-            models.Index(fields=["version", "state", "type"]),
         ]
 
     def __init__(self, *args, **kwargs):

@@ -425,6 +425,8 @@ class RemoteRepositoryRelation(TimeStampedModel):
         RemoteRepository,
         related_name="remote_repository_relations",
         on_delete=models.CASCADE,
+        # Covered by the unique index on (remote_repository, account).
+        db_index=False,
     )
     user = models.ForeignKey(
         User, related_name="remote_repository_relations", on_delete=models.CASCADE
