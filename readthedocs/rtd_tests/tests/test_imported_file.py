@@ -1,4 +1,6 @@
 import os
+import shutil
+import tempfile
 from unittest import mock
 
 import pytest
@@ -14,18 +16,20 @@ from readthedocs.projects.constants import MEDIA_TYPE_HTML
 from readthedocs.projects.models import HTMLFile, ImportedFile, Project
 from readthedocs.projects.tasks.search import index_build
 from readthedocs.search.documents import PageDocument
+from readthedocs.search.tests.utils import SearchIndexTestMixin
 
 base_dir = os.path.dirname(os.path.dirname(__file__))
 
 
 @pytest.mark.search
 @override_settings(ELASTICSEARCH_DSL_AUTOSYNC=True)
-class ImportedFileTests(TestCase):
+class ImportedFileTests(SearchIndexTestMixin, TestCase):
     @property
     def storage(self):
         return storages["build-media"]
 
     def setUp(self):
+        super().setUp()
         self.project = get(Project)
 
         # Disable File Tree Diff because these tests are not prepared
@@ -41,22 +45,11 @@ class ImportedFileTests(TestCase):
             success=True,
         )
 
-        self.test_dir = os.path.join(base_dir, "files")
+        # A copy, so tests can change the files.
+        self.test_dir = os.path.join(self.enterContext(tempfile.TemporaryDirectory()), "files")
+        shutil.copytree(os.path.join(base_dir, "files"), self.test_dir, symlinks=True)
         with override_settings(DOCROOT=self.test_dir):
             self._copy_storage_dir(self.version)
-
-        self._create_index()
-
-    def _create_index(self):
-        try:
-            PageDocument.init()
-        except Exception:
-            # If the index already exists, the init fails.
-            pass
-
-    def tearDown(self):
-        # Delete index
-        PageDocument._index.delete(ignore=404)
 
     def _copy_storage_dir(self, version):
         """Copy the test directory (rtd_tests/files) to storage"""
@@ -309,10 +302,9 @@ class ImportedFileTests(TestCase):
         )
 
     def test_update_content(self):
-        test_dir = os.path.join(base_dir, "files")
         self.assertEqual(ImportedFile.objects.count(), 0)
 
-        with open(os.path.join(test_dir, "test.html"), "w+") as f:
+        with open(os.path.join(self.test_dir, "test.html"), "w+") as f:
             f.write("Woo")
 
         with override_settings(DOCROOT=self.test_dir):
@@ -331,7 +323,7 @@ class ImportedFileTests(TestCase):
         )
         self.assertEqual(document.sections[0].content, "Woo")
 
-        with open(os.path.join(test_dir, "test.html"), "w+") as f:
+        with open(os.path.join(self.test_dir, "test.html"), "w+") as f:
             f.write("Something Else")
 
         with override_settings(DOCROOT=self.test_dir):

@@ -1,24 +1,16 @@
 import pytest
-from django.core.management import call_command
 from django.test import TestCase, override_settings
 from django_dynamic_fixture import get
 from elasticsearch.exceptions import NotFoundError
 
 from readthedocs.projects.models import Project
 from readthedocs.search.documents import ProjectDocument
+from readthedocs.search.tests.utils import SearchIndexTestMixin
 
 
 @pytest.mark.search
 @override_settings(ELASTICSEARCH_DSL_AUTOSYNC=True)
-class TestSignals(TestCase):
-    def setUp(self):
-        call_command("search_index", "--delete", "-f")
-        call_command("search_index", "--create")
-
-    def tearDown(self):
-        super().tearDown()
-        call_command("search_index", "--delete", "-f")
-
+class TestSignals(SearchIndexTestMixin, TestCase):
     def test_project_index_is_updated(self):
         project = get(
             Project,

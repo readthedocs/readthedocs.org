@@ -1,9 +1,7 @@
 import json
 import os
-from random import shuffle
 
 import pytest
-from django.core.management import call_command
 from django_dynamic_fixture import get
 
 from readthedocs.builds.constants import STABLE
@@ -14,21 +12,19 @@ from readthedocs.projects.models import HTMLFile, Project
 from readthedocs.search.documents import PageDocument
 
 from .dummy_data import ALL_PROJECTS, PROJECT_DATA_FILES
+from .utils import reset_search_indexes
 
 
 @pytest.fixture
 def es_index():
-    call_command("search_index", "--delete", "-f")
-    call_command("search_index", "--create")
-
-    yield
-    call_command("search_index", "--delete", "-f")
+    reset_search_indexes()
 
 
 @pytest.fixture
 def all_projects(es_index, mock_processed_json, db, settings):
     settings.ELASTICSEARCH_DSL_AUTOSYNC = True
     projects_list = []
+    html_files = []
     for project_slug in ALL_PROJECTS:
         project = get(
             Project,
@@ -64,11 +60,11 @@ def all_projects(es_index, mock_processed_json, db, settings):
                     path=file_name,
                     build=1,
                 )
-                PageDocument().update(html_file)
+                html_files.append(html_file)
 
         projects_list.append(project)
 
-    shuffle(projects_list)
+    PageDocument().update(html_files)
     return projects_list
 
 
