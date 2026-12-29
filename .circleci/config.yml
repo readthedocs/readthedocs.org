@@ -114,7 +114,7 @@ jobs:
       - install-rclone
       # tox-uv makes tox use uv for virtualenv creation and dep resolution.
       - run: pip install --user tox tox-uv
-      - run: tox -e py314
+      - run: tox -e py314 -- --durations=80 --durations-min=0.5
       - run: cp .coverage .coverage.tests
       - save_cache:
           key: pip-tests-v2-{{ checksum "requirements-cache-key.txt" }}
