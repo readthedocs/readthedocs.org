@@ -902,6 +902,14 @@ class APIBuildTests(TestCase):
         assert r.data["version"] is None
         assert r.data["commands"][0]["command"] == command
 
+    def test_build_type_is_always_html(self):
+        build = get(Build, project=self.project, version=self.version)
+        client = APIClient()
+        client.force_authenticate(user=self.user)
+        r = client.get(reverse("build-detail", args=(build.pk,)))
+        assert r.status_code == 200
+        assert r.data["type"] == "html"
+
     @override_settings(RTD_SAVE_BUILD_COMMANDS_TO_STORAGE=True)
     @mock.patch("readthedocs.builds.utils.build_commands_storage")
     def test_build_detail_reads_commands_from_storage(self, build_commands_storage):

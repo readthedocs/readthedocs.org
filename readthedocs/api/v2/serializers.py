@@ -266,6 +266,8 @@ class BuildSerializer(serializers.ModelSerializer):
     docs_url = serializers.SerializerMethodField()
     state_display = serializers.ReadOnlyField(source="get_state_display")
     commit_url = serializers.ReadOnlyField(source="get_commit_url")
+    # The field was removed from the model, it's kept for backwards compatibility.
+    type = serializers.SerializerMethodField()
     # Jsonfield needs an explicit serializer
     # https://github.com/dmkoch/django-jsonfield/issues/188#issuecomment-300439829
     config = serializers.JSONField(required=False, allow_null=True)
@@ -273,6 +275,9 @@ class BuildSerializer(serializers.ModelSerializer):
     class Meta:
         model = Build
         exclude = ("builder",)
+
+    def get_type(self, obj):
+        return "html"
 
     def get_docs_url(self, obj):
         if obj.version:
