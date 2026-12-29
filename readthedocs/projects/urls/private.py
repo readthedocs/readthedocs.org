@@ -14,6 +14,7 @@ from readthedocs.projects.views.private import AutomationRuleDelete
 from readthedocs.projects.views.private import AutomationRuleList
 from readthedocs.projects.views.private import AutomationRuleMove
 from readthedocs.projects.views.private import AutomationRuleUpdate
+from readthedocs.projects.views.private import ChooseProject
 from readthedocs.projects.views.private import DomainCreate
 from readthedocs.projects.views.private import DomainDelete
 from readthedocs.projects.views.private import DomainList
@@ -436,3 +437,12 @@ webhook_urls = [
 ]
 
 urlpatterns += webhook_urls
+
+# This goes last so it doesn't shadow the pages of a project named "choose".
+urlpatterns += [
+    path(
+        "choose/<str:next_name>/",
+        ChooseProject.as_view(),
+        name="projects_choose",
+    ),
+]

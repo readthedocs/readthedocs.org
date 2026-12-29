@@ -13,8 +13,11 @@ from django.http import Http404
 from django.http import HttpResponse
 from django.http import HttpResponseBadRequest
 from django.http import HttpResponseRedirect
+from django.http import QueryDict
 from django.middleware.csrf import get_token
 from django.shortcuts import get_object_or_404
+from django.shortcuts import redirect
+from django.urls import NoReverseMatch
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
@@ -173,6 +176,48 @@ class ProjectDashboard(PrivateViewMixin, FilterContextMixin, ListView):
     def get(self, request, *args, **kwargs):
         self.validate_primary_email(request.user)
         return super().get(self, request, *args, **kwargs)
+
+
+class ChooseProject(PrivateViewMixin, ListView):
+    """
+    Send the user to a page of one of their projects.
+
+    This lets docs and support link to a project page without knowing the project,
+    like ``/dashboard/choose/projects_edit/``.
+    Users with one project are redirected, others choose from a list.
+    """
+
+    model = Project
+    template_name = "projects/project_choose.html"
+
+    def get_queryset(self):
+        return Project.objects.for_user(self.request.user).order_by("name")
+
+    def get(self, request, *args, **kwargs):
+        self.next_name = self.kwargs["next_name"]
+        self.next_querystring = self.request.GET.get("next_querystring")
+
+        try:
+            reverse(self.next_name, kwargs={"project_slug": "project"})
+        except NoReverseMatch:
+            raise Http404
+
+        projects = self.get_queryset()
+        if projects.count() == 1:
+            redirect_url = reverse(
+                self.next_name,
+                kwargs={"project_slug": projects[0].slug},
+                query=QueryDict(self.next_querystring),
+            )
+            return redirect(redirect_url)
+
+        return super().get(request, *args, **kwargs)
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["next_name"] = self.next_name
+        context["next_querystring"] = self.next_querystring
+        return context
 
 
 # SuccessMessageMixin is used when we are operating on the Project model itself,

@@ -5,7 +5,7 @@ from allauth.account.models import EmailAddress
 from django.contrib.auth.models import User
 from django.contrib.messages import get_messages
 from django.test import TestCase, override_settings
-from django.urls import reverse
+from django.urls import resolve, reverse
 from django_dynamic_fixture import get
 
 from readthedocs.analytics.models import PageView
@@ -699,3 +699,64 @@ class TestProjectSearchSettingsUpdate(TestCase):
         addons.refresh_from_db()
         assert addons.search_enabled is True
         assert addons.search_show_subprojects_filter is False
+
+
+class TestChooseProject(TestCase):
+    def setUp(self):
+        self.user = get(User)
+        self.project = get(Project, slug="project", name="Project", users=[self.user])
+        self.client.force_login(self.user)
+        self.url = reverse("projects_choose", kwargs={"next_name": "projects_edit"})
+
+    def test_one_project_redirects(self):
+        resp = self.client.get(self.url)
+        self.assertRedirects(
+            resp,
+            reverse("projects_edit", kwargs={"project_slug": "project"}),
+            fetch_redirect_response=False,
+        )
+
+    def test_one_project_redirect_keeps_querystring(self):
+        resp = self.client.get(self.url, data={"next_querystring": "a=1&b=x%26y"})
+        self.assertRedirects(
+            resp,
+            reverse("projects_edit", kwargs={"project_slug": "project"}) + "?a=1&b=x%26y",
+            fetch_redirect_response=False,
+        )
+
+    def test_several_projects_lists_only_the_users_projects(self):
+        get(Project, slug="another", name="Another", users=[self.user])
+        get(Project, slug="not-mine")
+        resp = self.client.get(self.url)
+        assert resp.status_code == 200
+        assert resp.context["next_name"] == "projects_edit"
+        assert [project.slug for project in resp.context["project_list"]] == [
+            "another",
+            "project",
+        ]
+
+    def test_no_projects(self):
+        self.project.delete()
+        resp = self.client.get(self.url)
+        assert resp.status_code == 200
+        assert not resp.context["project_list"]
+
+    def test_unknown_page_is_not_found(self):
+        resp = self.client.get(reverse("projects_choose", kwargs={"next_name": "nope"}))
+        assert resp.status_code == 404
+
+    def test_url_name_that_takes_no_project_is_not_found(self):
+        resp = self.client.get(
+            reverse("projects_choose", kwargs={"next_name": "projects_dashboard"})
+        )
+        assert resp.status_code == 404
+
+    def test_pages_of_a_project_named_choose_still_resolve(self):
+        assert resolve("/dashboard/choose/edit/").url_name == "projects_edit"
+        assert resolve("/dashboard/choose/projects_edit/").url_name == "projects_choose"
+
+    def test_login_required(self):
+        self.client.logout()
+        resp = self.client.get(self.url)
+        assert resp.status_code == 302
+        assert resp["Location"].startswith("/accounts/login/")
