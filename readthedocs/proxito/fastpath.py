@@ -11,8 +11,7 @@ what ``ProxitoMiddleware`` says the project serves (``build_record``),
 and the response headers that are the same for every page.
 
 It answers only when it is sure of the response.
-Redirects, 404s, translations, subprojects, private versions and anything unusual
-fall back to Django.
+Redirects, 404s, private versions and anything unusual fall back to Django.
 """
 
 import re
@@ -26,7 +25,6 @@ from django.core.handlers.wsgi import WSGIRequest
 from django.utils.encoding import iri_to_uri
 
 from readthedocs.builds.constants import INTERNAL
-from readthedocs.projects.constants import MULTIPLE_VERSIONS_WITH_TRANSLATIONS
 from readthedocs.projects.constants import OLD_LANGUAGES_CODE_MAPPING
 from readthedocs.projects.constants import PUBLIC
 from readthedocs.projects.constants import SINGLE_VERSION_WITHOUT_TRANSLATIONS
@@ -43,9 +41,9 @@ CACHE_KEY = "proxito.fast_path.cache_key"
 RECORD = "proxito.fast_path.record"
 
 VERSION_AND_FILE = re.compile(r"^/(?P<version>[a-z0-9A-Z][-._a-z0-9A-Z]*?)/(?P<filename>.*)\Z")
-# Paths with a view of their own in ``readthedocs.proxito.urls``, and subprojects.
+# Paths with a view of their own in ``readthedocs.proxito.urls``.
 NOT_A_PAGE = re.compile(
-    r"^/(_/|_proxito_404_|robots\.txt$|sitemap\.xml$|llms\.txt$|llms-full\.txt$|page/|projects/)"
+    r"^/(_/|_proxito_404_|robots\.txt$|sitemap\.xml$|llms\.txt$|llms-full\.txt$|page/)"
 )
 # Response headers that depend on the page. The rest are the same for every page of a domain.
 PAGE_HEADERS = {
@@ -69,32 +67,39 @@ class Fallback(Exception):
 
 def build_record(request):
     """
-    What the fast path needs to find the pages of the domain of this request.
+    What the fast path needs to find the pages of the project this request was for.
 
-    ``None`` when Django has to answer every request to the domain.
+    Returns the path all its pages start with, such as ``/en/`` or ``/projects/sub/en/``,
+    and the record, or ``None`` when Django has to answer every request under that path.
+    Returns nothing when the request says nothing about other pages.
     """
-    unresolved_domain = request.unresolved_domain
-    project = unresolved_domain.project
-    versions = project.versions(manager=INTERNAL).filter(active=True, privacy_level=PUBLIC)
-    versions = list(versions.values_list("slug", flat=True))
+    unresolved = request.unresolved_url
+    project, version = unresolved.project, unresolved.version
+    # A translation is served under the URLs of its main language project.
+    scheme = (project.main_language_project or project).versioning_scheme
+    single_version = scheme == SINGLE_VERSION_WITHOUT_TRANSLATIONS
+    page = unresolved.filename[1:] if single_version else version.slug + unresolved.filename
+    path = request.path_info
+    if not path.endswith("/" + page) or version.privacy_level != PUBLIC:
+        return
+    prefix = path[: len(path) - len(page)]
     if (
         settings.RTD_ALLOW_ORGANIZATIONS
         or settings.ALLOW_PRIVATE_REPOS
-        or unresolved_domain.is_from_external_domain
-        or request.path_version_slug not in versions
-        or project.custom_prefix
-        or project.custom_subproject_prefix
+        or request.unresolved_domain.is_from_external_domain
+    ):
+        return "", None
+    parent = unresolved.parent_project
+    if (
+        parent.custom_prefix
+        or parent.custom_subproject_prefix
         or project.language in OLD_LANGUAGES_CODE_MAPPING
         or project.redirects.filter(force=True, enabled=True).exists()
     ):
-        return None
-    return {
-        "slug": project.slug,
-        "language": project.language,
-        "versioning_scheme": project.versioning_scheme,
-        "default_version": project.get_default_version(),
-        "versions": versions,
-    }
+        return prefix, None
+    versions = project.versions(manager=INTERNAL).filter(active=True, privacy_level=PUBLIC)
+    versions = [version.slug] if single_version else list(versions.values_list("slug", flat=True))
+    return prefix, {"slug": project.slug, "single_version": single_version, "versions": versions}
 
 
 def with_headers(record, headers):
@@ -108,16 +113,10 @@ def serve(record, request):
     """
     Return the headers of the response to a page request.
 
-    Raises ``Fallback`` unless the request is for a file of a public version
-    of the domain's own project.
+    Raises ``Fallback`` unless the request is for a file of a public version.
     """
-    version, filename = record["default_version"], request.path_info
-    if record["versioning_scheme"] == MULTIPLE_VERSIONS_WITH_TRANSLATIONS:
-        language, _, filename = filename[1:].partition("/")
-        if language != record["language"]:
-            raise Fallback
-        filename = "/" + filename
-    if record["versioning_scheme"] != SINGLE_VERSION_WITHOUT_TRANSLATIONS:
+    version, filename = record["versions"][0], request.path_info
+    if not record["single_version"]:
         match = VERSION_AND_FILE.match(filename)
         if not match:
             raise Fallback
@@ -170,16 +169,13 @@ class FastPath:
             return []
 
         def cache_record(status, headers, exc_info=None):
-            if (
-                RECORD in environ
-                and status.startswith("200")
-                and "X-Accel-Redirect" in dict(headers)
-            ):
-                cache.set(
-                    environ[CACHE_KEY],
-                    with_headers(environ[RECORD], headers),
-                    timeout=settings.RTD_PROXITO_FAST_PATH_CACHE_TIMEOUT,
-                )
+            served = status.startswith("200") and "X-Accel-Redirect" in dict(headers)
+            if served and environ.get(RECORD):
+                prefix, record = environ[RECORD]
+                records = cache.get(environ[CACHE_KEY]) or {}
+                records[prefix] = with_headers(record, headers)
+                timeout = settings.RTD_PROXITO_FAST_PATH_CACHE_TIMEOUT
+                cache.set(environ[CACHE_KEY], records, timeout=timeout)
             return start_response(status, headers, exc_info)
 
         return self.application(environ, cache_record)
@@ -194,10 +190,15 @@ class FastPath:
             or "//" in path
         ):
             raise Fallback
+        # The records of a domain, by the path the pages of each project start with.
         cache_key = f"proxito:fast-path:{request.scheme}:{request.get_host().lower()}"
-        record = cache.get(cache_key, False)
-        if record is False:
+        records = cache.get(cache_key) or {}
+        prefix = max((prefix for prefix in records if path.startswith(prefix)), key=len, default="")
+        request.path_info = path[len(prefix) - 1 :] if prefix else path
+        if prefix not in records or request.path_info.startswith("/projects/"):
+            # A project that Django hasn't served a page of yet.
             environ[CACHE_KEY] = cache_key
-        if not record:
             raise Fallback
-        return serve(record, request)
+        if not records[prefix] or NOT_A_PAGE.match(request.path_info):
+            raise Fallback
+        return serve(records[prefix], request)

@@ -21,12 +21,13 @@ from readthedocs.proxito import fastpath
 def fast_path_headers(environ, response):
     """The fast path's answer, without its queries showing up in ``assertNumQueries``."""
     request = response.wsgi_request
-    if not getattr(request, "unresolved_domain", None) or not hasattr(request, "path_version_slug"):
+    if not getattr(request, "unresolved_url", None):
         return None
     logged = len(connection.queries_log)
     try:
-        record = fastpath.with_headers(fastpath.build_record(request), response.items())
-        with mock.patch.object(fastpath.cache, "get", return_value=record):
+        prefix, record = fastpath.build_record(request) or ("", None)
+        records = {prefix: fastpath.with_headers(record, response.items())}
+        with mock.patch.object(fastpath.cache, "get", return_value=records):
             return fastpath.FastPath(application=None).get_headers(environ)
     except fastpath.Fallback:
         return None

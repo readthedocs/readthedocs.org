@@ -81,17 +81,46 @@ class TestFastPath(BaseDocServing):
         assert fast == django
         assert fast["X-Frame-Options"] == "DENY"
 
+    def check_same_as_django(self, path):
+        fast = self.get(path)
+        records = cache.get(f"proxito:fast-path:http:{self.host}")
+        cache.clear()
+        django = self.get(path, fast_path=False)
+        django.pop("Content-Length")
+        assert fast == django
+        cache.set(f"proxito:fast-path:http:{self.host}", records)
+
+    def test_translations_and_subprojects(self):
+        self.subproject_alias.versioning_scheme = "single_version_without_translations"
+        self.subproject_alias.save()
+        sampled = [
+            "/en/latest/",
+            "/es/latest/",
+            "/projects/subproject/en/latest/",
+            "/projects/subproject/es/latest/",
+            "/projects/this-is-an-alias/",
+        ]
+        for path in sampled:
+            self.get(path, fast_path=False)
+        self.check_same_as_django("/en/latest/guide/")
+        self.check_same_as_django("/es/latest/guide/")
+        self.check_same_as_django("/projects/subproject/en/latest/guide/index.html")
+        self.check_same_as_django("/projects/subproject/es/latest/api.html")
+        self.check_same_as_django("/projects/this-is-an-alias/guide/api.html")
+
     def test_django_answers_everything_but_pages_of_public_versions(self):
         self.get("/en/latest/", fast_path=False)
         self.get("/en/latest/")
         self.get("/", fast_path=False)
-        self.get("/es/latest/", fast_path=False)
-        self.get("/projects/subproject/en/latest/", fast_path=False)
         self.get("/en/unknown/", fast_path=False)
         self.get("/_/static/file.js", fast_path=False)
+        self.get("/projects/unknown/en/latest/", fast_path=False)
         self.get("/en/latest/", host="unknown.dev.readthedocs.io", fast_path=False)
-        # None of those changed what the fast path knows about the domain.
-        self.get("/en/latest/")
+        self.version.privacy_level = "private"
+        self.version.save()
+        cache.clear()
+        self.get("/en/latest/", fast_path=False)
+        self.get("/en/latest/", fast_path=False)
 
     def test_django_answers_projects_with_forced_redirects(self):
         Redirect.objects.create(

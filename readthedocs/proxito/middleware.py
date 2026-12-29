@@ -431,14 +431,8 @@ class ProxitoMiddleware(MiddlewareMixin):
             response["X-RTD-Resolver-Filename"] = header_value
 
     def offer_fast_path_record(self, request):
-        """Give the fast path a record of this domain, when it asked for one."""
-        unresolved_domain = request.unresolved_domain
-        if (
-            CACHE_KEY in request.META
-            and unresolved_domain
-            and getattr(request, "path_project_slug", None) == unresolved_domain.project.slug
-            and getattr(request, "path_version_slug", None)
-        ):
+        """Give the fast path a record of the project it served, when it asked for one."""
+        if CACHE_KEY in request.META and request.unresolved_url:
             request.META[RECORD] = build_record(request)
 
     def process_response(self, request, response):  # noqa
