@@ -27,7 +27,7 @@ def fast_path_headers(environ, response):
     try:
         prefix, record = fastpath.build_record(request) or ("", None)
         records = {prefix: fastpath.with_headers(record, response.items())}
-        with mock.patch.object(fastpath.cache, "get", return_value=records):
+        with mock.patch.object(fastpath.cache, "get", return_value=(None, records)):
             return fastpath.FastPath(application=None).get_headers(environ)
     except fastpath.Fallback:
         return None

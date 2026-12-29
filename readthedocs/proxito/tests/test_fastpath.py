@@ -114,6 +114,7 @@ class TestFastPath(BaseDocServing):
         self.get("/", fast_path=False)
         self.get("/en/unknown/", fast_path=False)
         self.get("/_/static/file.js", fast_path=False)
+        self.get("/en/latest/../latest/", fast_path=False)
         self.get("/projects/unknown/en/latest/", fast_path=False)
         self.get("/en/latest/", host="unknown.dev.readthedocs.io", fast_path=False)
         self.version.privacy_level = "private"

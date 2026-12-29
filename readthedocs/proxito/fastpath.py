@@ -15,6 +15,7 @@ Redirects, 404s, private versions and anything unusual fall back to Django.
 """
 
 import re
+import time
 from html import escape
 
 import structlog
@@ -45,6 +46,8 @@ VERSION_AND_FILE = re.compile(r"^/(?P<version>[a-z0-9A-Z][-._a-z0-9A-Z]*?)/(?P<f
 NOT_A_PAGE = re.compile(
     r"^/(_/|_proxito_404_|robots\.txt$|sitemap\.xml$|llms\.txt$|llms-full\.txt$|page/)"
 )
+# Empty, ``.`` and ``..`` path segments.
+ODD_PATH = re.compile(r"//|/\.\.?(/|$)")
 # Response headers that depend on the page. The rest are the same for every page of a domain.
 PAGE_HEADERS = {
     "cache-tag",
@@ -172,10 +175,11 @@ class FastPath:
             served = status.startswith("200") and "X-Accel-Redirect" in dict(headers)
             if served and environ.get(RECORD):
                 prefix, record = environ[RECORD]
-                records = cache.get(environ[CACHE_KEY]) or {}
-                records[prefix] = with_headers(record, headers)
+                # Adding a project doesn't make the records of the others live longer.
                 timeout = settings.RTD_PROXITO_FAST_PATH_CACHE_TIMEOUT
-                cache.set(environ[CACHE_KEY], records, timeout=timeout)
+                expires, records = cache.get(environ[CACHE_KEY]) or (time.time() + timeout, {})
+                records[prefix] = with_headers(record, headers)
+                cache.set(environ[CACHE_KEY], (expires, records), timeout=expires - time.time())
             return start_response(status, headers, exc_info)
 
         return self.application(environ, cache_record)
@@ -187,12 +191,12 @@ class FastPath:
             request.method not in ("GET", "HEAD")
             or "HTTP_X_RTD_SLUG" in environ
             or NOT_A_PAGE.match(path)
-            or "//" in path
+            or ODD_PATH.search(path)
         ):
             raise Fallback
         # The records of a domain, by the path the pages of each project start with.
         cache_key = f"proxito:fast-path:{request.scheme}:{request.get_host().lower()}"
-        records = cache.get(cache_key) or {}
+        _, records = cache.get(cache_key) or (None, {})
         prefix = max((prefix for prefix in records if path.startswith(prefix)), key=len, default="")
         request.path_info = path[len(prefix) - 1 :] if prefix else path
         if prefix not in records or request.path_info.startswith("/projects/"):
