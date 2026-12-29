@@ -181,17 +181,24 @@ class FastPath:
             return []
 
         def cache_record(status, headers, exc_info=None):
-            served = status.startswith("200") and "X-Accel-Redirect" in dict(headers)
-            if served and environ.get(RECORD):
-                prefix, record = environ[RECORD]
-                # Adding a project doesn't make the records of the others live longer.
-                timeout = settings.RTD_PROXITO_FAST_PATH_CACHE_TIMEOUT
-                expires, records = cache.get(environ[CACHE_KEY]) or (time.time() + timeout, {})
-                records[prefix] = with_headers(record, headers)
-                cache.set(environ[CACHE_KEY], (expires, records), timeout=expires - time.time())
+            try:
+                self.cache_record(environ, status, headers)
+            except Exception:
+                log.exception("Fast path could not cache a record.")
             return start_response(status, headers, exc_info)
 
         return self.application(environ, cache_record)
+
+    def cache_record(self, environ, status, headers):
+        """Keep what Django's response to a page says about the other pages of its project."""
+        served = status.startswith("200") and "X-Accel-Redirect" in dict(headers)
+        if served and environ.get(RECORD):
+            prefix, record = environ[RECORD]
+            # Adding a project doesn't make the records of the others live longer.
+            timeout = settings.RTD_PROXITO_FAST_PATH_CACHE_TIMEOUT
+            expires, records = cache.get(environ[CACHE_KEY]) or (time.time() + timeout, {})
+            records[prefix] = with_headers(record, headers)
+            cache.set(environ[CACHE_KEY], (expires, records), timeout=expires - time.time())
 
     def get_headers(self, environ):
         request = WSGIRequest(environ)

@@ -139,6 +139,13 @@ class TestFastPath(BaseDocServing):
         self.get("/en/latest/guide/", fast_path=False)
         self.get("/en/latest/guide/", fast_path=False)
 
+    def test_django_answers_when_the_cache_is_down(self):
+        with mock.patch("readthedocs.proxito.fastpath.cache") as cache_down:
+            cache_down.get.side_effect = ConnectionError
+            assert self.get("/en/latest/guide/", fast_path=False)["status"] == "200 OK"
+            cache_down.get.side_effect = [None, ConnectionError]
+            assert self.get("/en/latest/guide/", fast_path=False)["status"] == "200 OK"
+
     def test_django_answers_when_the_fast_path_fails(self):
         self.get("/en/latest/guide/", fast_path=False)
         with mock.patch("readthedocs.proxito.fastpath.serve", side_effect=KeyError):
