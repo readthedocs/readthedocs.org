@@ -180,7 +180,7 @@ class Backend(BaseVCS):
         .. note::
 
            This check is better done just after the clone step,
-           to ensure that no commands controled by the user are run.
+           to ensure that no commands controlled by the user are run.
         """
         remote_name = "rtd-test-ssh-key"
         ssh_url = self.project.repo
@@ -472,6 +472,17 @@ class Backend(BaseVCS):
     def commit(self):
         _, stdout, _ = self.run("git", "rev-parse", "HEAD", record=False)
         return stdout.strip()
+
+    def contains_commit(self, commit):
+        """
+        Whether ``commit`` is an ancestor of ``HEAD``.
+
+        A commit missing from the shallow clone is reported as not contained.
+        """
+        exit_code, _, _ = self.run(
+            "git", "merge-base", "--is-ancestor", commit, "HEAD", record=False
+        )
+        return exit_code == 0
 
     @property
     def submodules(self) -> Iterable[str]:
