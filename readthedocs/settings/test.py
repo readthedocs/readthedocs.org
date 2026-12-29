@@ -30,6 +30,9 @@ class CommunityTestSettings(CommunityBaseSettings):
     # enables them explicitly.
     RTD_BUILD_ISOLATED_BUFFERS = {}
 
+    # Don't keep custom 404 pages between tests.
+    RTD_CUSTOM_404_CACHE_DIR = None
+
     # Skip automatic detection of Docker limits for testing
     BUILD_TIME_LIMIT = 600
     BUILD_MEMORY_LIMIT = "200m"

@@ -4,6 +4,7 @@ import os
 import re
 import socket
 import subprocess
+import tempfile
 
 import structlog
 from datetime import timedelta
@@ -1004,6 +1005,10 @@ class CommunityBaseSettings(Settings):
     # (302/303/307). This doesn't affect browser caching.
     RTD_TEMPORARY_REDIRECT_CDN_CACHE_CONTROL_MAX_AGE = 1200   # 20 minutes
     RTD_PERMANENT_REDIRECT_CDN_CACHE_CONTROL_MAX_AGE = 86400  # 24 hours
+
+    # Directory where El Proxito keeps custom 404 pages on local disk.
+    # Set it to ``None`` to always read them from storage.
+    RTD_CUSTOM_404_CACHE_DIR = os.path.join(tempfile.gettempdir(), "readthedocs-custom-404")
 
     # Organization settings
     RTD_ALLOW_ORGANIZATIONS = False
