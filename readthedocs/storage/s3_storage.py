@@ -58,6 +58,8 @@ class RTDS3Storage(RTDBaseStorage, S3Boto3Storage):
         when opening the file, and boto3's transfer manager sends another one
         before the ``GetObject``.
         """
+        # S3Boto3Storage does this normalization before interacting with
+        # the path in all its methods, following the same pattern here.
         name = self._normalize_name(clean_name(path))
         try:
             response = self.bucket.Object(name).get()
