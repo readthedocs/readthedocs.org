@@ -89,7 +89,6 @@ def prepare_build(
     build = Build.objects.create(
         project=project,
         version=version,
-        type="html",
         state=BUILD_STATE_TRIGGERED,
         success=True,
         commit=commit,

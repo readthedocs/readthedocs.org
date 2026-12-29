@@ -24,7 +24,6 @@ from readthedocs.builds.constants import BUILD_STATE_CANCELLED
 from readthedocs.builds.constants import BUILD_STATE_FINISHED
 from readthedocs.builds.constants import BUILD_STATE_TRIGGERED
 from readthedocs.builds.constants import BUILD_STATUS_CHOICES
-from readthedocs.builds.constants import BUILD_TYPES
 from readthedocs.builds.constants import EXTERNAL
 from readthedocs.builds.constants import EXTERNAL_VERSION_STATES
 from readthedocs.builds.constants import INTERNAL
@@ -777,13 +776,6 @@ class Build(models.Model):
         # Covered by the index on (version, date).
         db_index=False,
     )
-    type = models.CharField(
-        _("Type"),
-        max_length=55,
-        choices=BUILD_TYPES,
-        default="html",
-    )
-
     # Describe build state as where in the build process the build is. This
     # allows us to show progression to the user in the form of a progress bar
     # or in the build listing
