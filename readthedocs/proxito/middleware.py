@@ -33,6 +33,9 @@ from readthedocs.projects.models import AddonsConfig
 from readthedocs.proxito.cache import add_cache_tags
 from readthedocs.proxito.cache import cache_response
 from readthedocs.proxito.cache import private_response
+from readthedocs.proxito.fastpath import CACHE_KEY
+from readthedocs.proxito.fastpath import RECORD
+from readthedocs.proxito.fastpath import build_record
 from readthedocs.proxito.redirects import redirect_to_https
 
 from .exceptions import DomainDNSHttp404
@@ -427,7 +430,13 @@ class ProxitoMiddleware(MiddlewareMixin):
             header_value = escape(uri_filename)
             response["X-RTD-Resolver-Filename"] = header_value
 
+    def offer_fast_path_record(self, request):
+        """Give the fast path a record of the project it served, when it asked for one."""
+        if CACHE_KEY in request.META and request.unresolved_url:
+            request.META[RECORD] = build_record(request)
+
     def process_response(self, request, response):  # noqa
+        self.offer_fast_path_record(request)
         self.add_proxito_headers(request, response)
         self.add_cache_headers(request, response)
         self.add_cdn_cache_headers(request, response)
