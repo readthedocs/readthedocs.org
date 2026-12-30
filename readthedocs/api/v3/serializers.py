@@ -40,6 +40,7 @@ from readthedocs.organizations.models import TeamMember
 from readthedocs.projects.constants import LANGUAGES
 from readthedocs.projects.constants import PROGRAMMING_LANGUAGES
 from readthedocs.projects.forms import TranslationForm
+from readthedocs.projects.forms import UserForm
 from readthedocs.projects.models import EnvironmentVariable
 from readthedocs.projects.models import Project
 from readthedocs.projects.models import ProjectRelationship
@@ -1394,6 +1395,13 @@ class OrganizationAccessSerializer(serializers.Serializer):
         result = self.form.save()
         self.instance = {"invited": isinstance(result, Invitation)}
         return self.instance
+
+
+class ProjectMaintainerCreateSerializer(OrganizationAccessSerializer):
+    form_class = UserForm
+
+    def form_kwargs(self):
+        return {"project": self.context["project"]}
 
 
 class OrganizationOwnerCreateSerializer(OrganizationAccessSerializer):

@@ -28,7 +28,10 @@ addons configuration, adding and removing translations, and cancelling a build.
 ## Implementer's calls
 
 - Left out on purpose because API tokens have full access and never expire:
-  project maintainers and invitations, project API tokens and account settings.
+  project API tokens and account settings.
+- Project maintainers and their invitations are on `claude/api-v3-parity-maintainers`, stacked on
+  the organizations branch because it reuses the token check and the invitation views. They return
+  404 when organizations are enabled, where the dashboard hides the Maintainers page.
 - Organization teams, team members, owners and pending invitations live on the branch
   `claude/api-v3-parity-organizations`, stacked on the base. Only organization owners can use them,
   like the dashboard. Adding a person goes through the dashboard forms, so someone outside the

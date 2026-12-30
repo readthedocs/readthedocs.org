@@ -12,6 +12,8 @@ from .views import OrganizationsOwnersViewSet
 from .views import OrganizationsTeamsMembersViewSet
 from .views import OrganizationsTeamsViewSet
 from .views import OrganizationsViewSet
+from .views import ProjectInvitationsViewSet
+from .views import ProjectMaintainersViewSet
 from .views import ProjectsViewSet
 from .views import RedirectsViewSet
 from .views import RemoteOrganizationViewSet
@@ -103,6 +105,22 @@ projects.register(
     r"redirects",
     RedirectsViewSet,
     basename="projects-redirects",
+    parents_query_lookups=["project__slug"],
+)
+
+# allows /api/v3/projects/pip/maintainers/
+projects.register(
+    r"maintainers",
+    ProjectMaintainersViewSet,
+    basename="projects-maintainers",
+    parents_query_lookups=["project__slug"],
+)
+
+# allows /api/v3/projects/pip/invitations/
+projects.register(
+    r"invitations",
+    ProjectInvitationsViewSet,
+    basename="projects-invitations",
     parents_query_lookups=["project__slug"],
 )
 

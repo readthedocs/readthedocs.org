@@ -1917,6 +1917,61 @@ Sharing method delete
     :statuscode 204: Sharing method deleted successfully.
 
 
+Maintainers
+~~~~~~~~~~~
+
+Maintainers are the users that can manage a project that doesn't belong to an organization.
+Access to the projects of an organization is managed with teams instead,
+and these endpoints return ``404`` on |com_brand|.
+
+.. note::
+
+   Adding or removing a maintainer and revoking an invitation are refused when the request uses an API token.
+   They will be enabled for tokens with limited permissions.
+   Until then, make these changes from the dashboard.
+
+.. http:get:: /api/v3/projects/(str:project_slug)/maintainers/
+
+    Retrieve the maintainers of a project.
+
+    **Example response**:
+
+    .. sourcecode:: json
+
+       {
+          "count": 1,
+          "next": null,
+          "previous": null,
+          "results": [{"username": "dstufft"}]
+       }
+
+.. http:post:: /api/v3/projects/(str:project_slug)/maintainers/
+
+    Invite a user to maintain the project.
+    They become a maintainer when they accept the invitation.
+
+    :<json string username_or_email: Username or email address of an existing user.
+
+    :statuscode 201: Invitation sent
+    :statuscode 400: The user doesn't exist or is already a maintainer
+
+.. http:delete:: /api/v3/projects/(str:project_slug)/maintainers/(str:username)/
+
+    Remove a maintainer. The last maintainer can't be removed.
+
+    :statuscode 204: Removed successfully
+    :statuscode 400: The user is the last maintainer
+
+.. http:get:: /api/v3/projects/(str:project_slug)/invitations/
+
+    Retrieve the pending invitations to maintain the project.
+
+.. http:delete:: /api/v3/projects/(str:project_slug)/invitations/(int:invitation_id)/
+
+    Revoke an invitation.
+
+    :statuscode 204: Revoked successfully
+
 Organizations
 ~~~~~~~~~~~~~
 

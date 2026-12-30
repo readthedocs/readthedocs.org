@@ -1,9 +1,11 @@
 import django_filters.rest_framework as filters
+from django.conf import settings
 from django.contrib.auth.models import User
 from django.contrib.contenttypes.models import ContentType
 from django.db.models import Exists
 from django.db.models import OuterRef
 from django.db.models import Prefetch
+from django.http import Http404
 from django.shortcuts import get_object_or_404
 from django.utils.translation import gettext as _
 from rest_flex_fields import is_expanded
@@ -84,6 +86,7 @@ from .serializers import OrganizationOwnerCreateSerializer
 from .serializers import OrganizationOwnerSerializer
 from .serializers import OrganizationSerializer
 from .serializers import ProjectCreateSerializer
+from .serializers import ProjectMaintainerCreateSerializer
 from .serializers import ProjectSerializer
 from .serializers import ProjectUpdateSerializer
 from .serializers import RedirectCreateSerializer
@@ -957,6 +960,59 @@ class OrganizationsInvitationsViewSet(
         for team in organization.teams.all():
             queryset |= Invitation.objects.for_object(team)
         return queryset.select_related("to_user", "content_type").order_by("pk")
+
+
+class ProjectAccessViewSetMixin(ProjectResourceViewSetMixin):
+    """
+    Who maintains a project that doesn't belong to an organization.
+
+    Access to the projects of an organization is managed with teams.
+    """
+
+    permission_classes = [IsAuthenticated & IsProjectAdmin, NoUserTokenToGrantAccess]
+
+    def initial(self, request, *args, **kwargs):
+        if settings.RTD_ALLOW_ORGANIZATIONS:
+            raise Http404
+        super().initial(request, *args, **kwargs)
+
+
+class ProjectMaintainersViewSet(
+    ProjectAccessViewSetMixin,
+    ListModelMixin,
+    CreateModelMixin,
+    DestroyModelMixin,
+    GenericViewSet,
+):
+    model = User
+    lookup_field = "username"
+    lookup_url_kwarg = "maintainer_username"
+
+    def get_queryset(self):
+        return self._get_parent_project().users.all()
+
+    def get_serializer_class(self):
+        if self.action == "create":
+            return ProjectMaintainerCreateSerializer
+        return UserSerializer
+
+    def perform_destroy(self, instance):
+        if self.get_queryset().count() <= 1:
+            raise ValidationError(_("User is the last owner, can't be removed"))
+        self._get_parent_project().users.remove(instance)
+
+
+class ProjectInvitationsViewSet(
+    ProjectAccessViewSetMixin,
+    InvitationViewSetMixin,
+    GenericViewSet,
+):
+    def get_queryset(self):
+        return (
+            Invitation.objects.for_object(self._get_parent_project())
+            .select_related("to_user", "content_type")
+            .order_by("pk")
+        )
 
 
 class NotificationsOrganizationViewSet(
