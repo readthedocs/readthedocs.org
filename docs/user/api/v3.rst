@@ -1807,6 +1807,12 @@ Integration sync
     :statuscode 400: The webhook couldn't be created, your account may not have access to the repository
 
 
+.. http:get:: /api/v3/projects/(str:project_slug)/integrations/(int:integration_id)/exchanges/
+
+    Retrieve the latest HTTP exchanges of the integration, newest first.
+    Each one has ``id``, ``date``, ``status_code``, ``request_headers``, ``request_body``,
+    ``response_headers`` and ``response_body``.
+
 Integration delete
 ++++++++++++++++++
 

@@ -24,6 +24,7 @@ from readthedocs.core.permissions import AdminPermission
 from readthedocs.core.resolver import Resolver
 from readthedocs.core.utils import slugify
 from readthedocs.core.utils.extend import SettingsOverrideObject
+from readthedocs.integrations.models import HttpExchange
 from readthedocs.integrations.models import Integration
 from readthedocs.notifications.messages import registry
 from readthedocs.notifications.models import Notification
@@ -1493,6 +1494,20 @@ class IntegrationLinksSerializer(ProjectResourceLinksSerializer):
             kwargs={"project_slug": obj.project.slug, "integration_pk": obj.pk},
         )
         return self._absolute_url(path)
+
+
+class HttpExchangeSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = HttpExchange
+        fields = [
+            "id",
+            "date",
+            "status_code",
+            "request_headers",
+            "request_body",
+            "response_headers",
+            "response_body",
+        ]
 
 
 class IntegrationSerializer(serializers.ModelSerializer):

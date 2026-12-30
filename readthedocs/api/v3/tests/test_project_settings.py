@@ -7,6 +7,7 @@ from django.urls import reverse
 
 from readthedocs.builds.constants import BUILD_STATE_CANCELLED
 from readthedocs.builds.constants import BUILD_STATE_TRIGGERED
+from readthedocs.integrations.models import HttpExchange
 from readthedocs.integrations.models import Integration
 
 from .mixins import APIEndpointMixin
@@ -71,6 +72,25 @@ class IntegrationsEndpointTests(ProjectResourceTestMixin):
         assert data["_links"]["webhook"].endswith(
             f"/api/v2/webhook/project/{self.integration.pk}/"
         )
+
+    def test_exchanges(self):
+        HttpExchange.objects.create(
+            related_object=self.integration,
+            request_headers={"X-GitHub-Event": "push"},
+            request_body="{}",
+            response_headers={},
+            response_body="ok",
+            status_code=200,
+        )
+        url = self.detail_url(self.integration) + "exchanges/"
+        self.assert_admin_only(url)
+        self.client.credentials(HTTP_AUTHORIZATION=f"Token {self.token.key}")
+        response = self.client.get(url)
+        assert response.status_code == 200
+        results = response.json()["results"]
+        assert len(results) == 1
+        assert results[0]["status_code"] == 200
+        assert results[0]["request_headers"] == {"X-GitHub-Event": "push"}
 
     @mock.patch("readthedocs.api.v3.views.attach_webhook")
     def test_create(self, attach_webhook):

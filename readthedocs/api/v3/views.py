@@ -73,6 +73,7 @@ from .renderers import AlphabeticalSortedJSONRenderer
 from .serializers import BuildCreateSerializer
 from .serializers import BuildSerializer
 from .serializers import EnvironmentVariableSerializer
+from .serializers import HttpExchangeSerializer
 from .serializers import IntegrationSerializer
 from .serializers import NotificationSerializer
 from .serializers import OrganizationSerializer
@@ -755,6 +756,12 @@ class IntegrationsViewSet(
         )
         code = status.HTTP_200_OK if synced else status.HTTP_400_BAD_REQUEST
         return Response({"synced": bool(synced)}, status=code)
+
+    @action(detail=True, methods=["get"])
+    def exchanges(self, request, **kwargs):
+        """The latest HTTP exchanges of the integration, as the dashboard shows them."""
+        page = self.paginate_queryset(self.get_object().exchanges.order_by("-date"))
+        return self.get_paginated_response(HttpExchangeSerializer(page, many=True).data)
 
 
 class RemoteRepositoryViewSet(
