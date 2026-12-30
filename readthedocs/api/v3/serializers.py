@@ -12,6 +12,7 @@ from rest_framework import serializers
 from taggit.serializers import TaggitSerializer
 from taggit.serializers import TagListSerializerField
 
+from readthedocs.builds.constants import INTERNAL
 from readthedocs.builds.constants import LATEST
 from readthedocs.builds.constants import STABLE
 from readthedocs.builds.models import Build
@@ -30,9 +31,11 @@ from readthedocs.oauth.models import RemoteOrganization
 from readthedocs.oauth.models import RemoteRepository
 from readthedocs.organizations.models import Organization
 from readthedocs.organizations.models import Team
+from readthedocs.projects.constants import ADDONS_FLYOUT_SORTING_CUSTOM_PATTERN
 from readthedocs.projects.constants import LANGUAGES
 from readthedocs.projects.constants import PROGRAMMING_LANGUAGES
 from readthedocs.projects.forms import TranslationForm
+from readthedocs.projects.models import AddonsConfig
 from readthedocs.projects.models import EnvironmentVariable
 from readthedocs.projects.models import Project
 from readthedocs.projects.models import ProjectRelationship
@@ -1475,6 +1478,68 @@ class ProjectResourceLinksSerializer(BaseLinksSerializer):
     def get_project(self, obj):
         path = reverse("projects-detail", kwargs={"project_slug": obj.project.slug})
         return self._absolute_url(path)
+
+
+class AddonsConfigSerializer(serializers.ModelSerializer):
+    options_base_version = serializers.SlugRelatedField(
+        slug_field="slug",
+        queryset=Version.objects.none(),
+        allow_null=True,
+        required=False,
+    )
+    filetreediff_ignored_files = serializers.ListField(
+        child=serializers.CharField(),
+        allow_null=True,
+        required=False,
+    )
+
+    class Meta:
+        model = AddonsConfig
+        fields = [
+            "enabled",
+            "options_root_selector",
+            "options_base_version",
+            "analytics_enabled",
+            "customscript_enabled",
+            "customscript_src",
+            "doc_diff_enabled",
+            "filetreediff_enabled",
+            "filetreediff_ignored_files",
+            "flyout_enabled",
+            "flyout_sorting",
+            "flyout_sorting_latest_stable_at_beginning",
+            "flyout_sorting_custom_pattern",
+            "flyout_position",
+            "hotkeys_enabled",
+            "search_enabled",
+            "search_show_subprojects_filter",
+            "linkpreviews_enabled",
+            "linkpreviews_selector",
+            "notifications_enabled",
+            "notifications_show_on_latest",
+            "notifications_show_on_non_stable",
+            "notifications_show_on_external",
+        ]
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["options_base_version"].queryset = self.instance.project.versions(
+            manager=INTERNAL
+        )
+        # Addons can only be disabled completely on Read the Docs for Business.
+        if not settings.RTD_ALLOW_ORGANIZATIONS:
+            self.fields["enabled"].read_only = True
+
+    def validate(self, attrs):
+        sorting = attrs.get("flyout_sorting", self.instance.flyout_sorting)
+        pattern = attrs.get(
+            "flyout_sorting_custom_pattern", self.instance.flyout_sorting_custom_pattern
+        )
+        if sorting == ADDONS_FLYOUT_SORTING_CUSTOM_PATTERN and not pattern:
+            raise serializers.ValidationError(
+                _("The flyout sorting custom pattern is required when selecting a custom pattern.")
+            )
+        return attrs
 
 
 class TranslationCreateSerializer(serializers.Serializer):

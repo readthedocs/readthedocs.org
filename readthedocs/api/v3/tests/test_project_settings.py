@@ -2,10 +2,14 @@
 
 import json
 
+import django_dynamic_fixture as fixture
+from django.test import override_settings
 from django.urls import reverse
 
 from readthedocs.builds.constants import BUILD_STATE_CANCELLED
 from readthedocs.builds.constants import BUILD_STATE_TRIGGERED
+from readthedocs.projects.constants import ADDONS_FLYOUT_SORTING_CUSTOM_PATTERN
+from readthedocs.projects.models import AddonsConfig
 
 from .mixins import APIEndpointMixin
 
@@ -45,6 +49,69 @@ class ProjectResourceTestMixin(APIEndpointMixin):
         self.client.credentials(HTTP_AUTHORIZATION=f"Token {self.others_token.key}")
         assert self.client.get(url).status_code == 403
         assert self.client.post(url, {}).status_code == 403
+
+
+class AddonsEndpointTests(ProjectResourceTestMixin):
+    def setUp(self):
+        super().setUp()
+        self.url = reverse("projects-addons", kwargs={"project_slug": self.project.slug})
+        # Created when a project is saved for the first time, the fixture skips that.
+        AddonsConfig.objects.get_or_create(project=self.project)
+
+    def test_permissions(self):
+        self.client.logout()
+        assert self.client.get(self.url).status_code == 401
+        assert self.client.patch(self.url, {}).status_code == 401
+
+        self.client.credentials(HTTP_AUTHORIZATION=f"Token {self.others_token.key}")
+        assert self.client.get(self.url).status_code == 403
+        assert self.client.patch(self.url, {}).status_code == 403
+
+    def test_detail(self):
+        response = self.client.get(self.url)
+        assert response.status_code == 200
+        data = response.json()
+        assert data["enabled"] is True
+        assert data["analytics_enabled"] is False
+        assert data["options_base_version"] is None
+
+    def test_update(self):
+        response = self.client.patch(
+            self.url,
+            {
+                "enabled": False,
+                "analytics_enabled": True,
+                "options_base_version": "v1.0",
+                "filetreediff_ignored_files": ["search.html"],
+            },
+            format="json",
+        )
+        assert response.status_code == 204
+        addons = self.project.addons
+        addons.refresh_from_db()
+        # Addons can't be disabled on Read the Docs Community.
+        assert addons.enabled
+        assert addons.analytics_enabled
+        assert addons.options_base_version == self.version
+        assert addons.filetreediff_ignored_files == ["search.html"]
+
+    @override_settings(RTD_ALLOW_ORGANIZATIONS=True)
+    def test_disable_addons_with_organizations(self):
+        response = self.client.patch(self.url, {"enabled": False}, format="json")
+        assert response.status_code == 204
+        self.project.addons.refresh_from_db()
+        assert not self.project.addons.enabled
+
+    def test_update_invalid(self):
+        response = self.client.patch(
+            self.url, {"flyout_sorting": ADDONS_FLYOUT_SORTING_CUSTOM_PATTERN}, format="json"
+        )
+        assert response.status_code == 400
+
+        response = self.client.patch(
+            self.url, {"options_base_version": "not-a-version"}, format="json"
+        )
+        assert response.status_code == 400
 
 
 class ProjectActionsTests(ProjectResourceTestMixin):

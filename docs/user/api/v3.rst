@@ -1688,6 +1688,99 @@ Environment variable delete
     :statuscode 204: Environment variable deleted successfully
 
 
+Addons
+~~~~~~
+
+Addons add features like the flyout menu, search and visual diff to your documentation.
+See :doc:`/addons` for more information.
+
+Addons details
+++++++++++++++
+
+.. http:get:: /api/v3/projects/(str:project_slug)/addons/
+
+    Retrieve the addons configuration of a project.
+
+    **Example request**:
+
+    .. code-block:: bash
+
+        $ curl \
+          -X GET \
+          -H "Authorization: Token <token>" https://app.readthedocs.org/api/v3/projects/pip/addons/
+
+    **Example response**:
+
+    .. sourcecode:: json
+
+        {
+            "analytics_enabled": false,
+            "customscript_enabled": false,
+            "customscript_src": null,
+            "doc_diff_enabled": true,
+            "enabled": true,
+            "filetreediff_enabled": true,
+            "filetreediff_ignored_files": null,
+            "flyout_enabled": true,
+            "flyout_position": null,
+            "flyout_sorting": "semver-readthedocs-compatible",
+            "flyout_sorting_custom_pattern": null,
+            "flyout_sorting_latest_stable_at_beginning": true,
+            "hotkeys_enabled": true,
+            "linkpreviews_enabled": false,
+            "linkpreviews_selector": null,
+            "notifications_enabled": true,
+            "notifications_show_on_external": false,
+            "notifications_show_on_latest": true,
+            "notifications_show_on_non_stable": true,
+            "options_base_version": null,
+            "options_root_selector": null,
+            "search_enabled": true,
+            "search_show_subprojects_filter": true
+        }
+
+    :requestheader Authorization: token to authenticate.
+
+    :statuscode 200: Success
+
+
+Addons update
++++++++++++++
+
+.. http:patch:: /api/v3/projects/(str:project_slug)/addons/
+
+    Update the addons configuration of a project, send only the fields to change.
+    ``options_base_version`` is the slug of a version of the project.
+
+    **Example request**:
+
+    .. code-block:: bash
+
+        $ curl \
+          -X PATCH \
+          -H "Authorization: Token <token>" https://app.readthedocs.org/api/v3/projects/pip/addons/ \
+          -H "Content-Type: application/json" \
+          -d @body.json
+
+    The content of ``body.json`` is like,
+
+    .. sourcecode:: json
+
+        {
+            "analytics_enabled": true,
+            "flyout_position": "bottom-left"
+        }
+
+    .. note::
+
+       ``enabled`` can only be changed in :doc:`Read the Docs Business </commercial/index>`.
+
+    :requestheader Authorization: token to authenticate.
+
+    :statuscode 204: Updated successfully
+    :statuscode 400: Some field is invalid
+
+
 Sharing methods
 ~~~~~~~~~~~~~~~
 

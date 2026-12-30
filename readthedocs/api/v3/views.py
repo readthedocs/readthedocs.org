@@ -67,6 +67,7 @@ from .permissions import IsOrganizationAdmin
 from .permissions import IsOrganizationAdminMember
 from .permissions import IsProjectAdmin
 from .renderers import AlphabeticalSortedJSONRenderer
+from .serializers import AddonsConfigSerializer
 from .serializers import BuildCreateSerializer
 from .serializers import BuildSerializer
 from .serializers import EnvironmentVariableSerializer
@@ -143,7 +144,7 @@ class ProjectsViewSetBase(
         if self.action in ("create", "list"):
             permission_classes = [IsAuthenticated]
         # Actions that change the state of the project require admin permissions on the project.
-        elif self.action in ("update", "partial_update", "destroy", "sync_versions"):
+        elif self.action in ("update", "partial_update", "destroy", "sync_versions", "addons"):
             permission_classes = [IsAuthenticated & IsProjectAdmin]
         # Any other action is read-only.
         else:
@@ -171,6 +172,9 @@ class ProjectsViewSetBase(
 
         if self.action in ("update", "partial_update"):
             return ProjectUpdateSerializer
+
+        if self.action == "addons":
+            return AddonsConfigSerializer
 
         # Default serializer so that sync_versions works with the BrowseableAPI
         return ProjectSerializer
@@ -231,6 +235,18 @@ class ProjectsViewSetBase(
         """
         project = super().perform_create(serializer)
         self.finish_import_project(self.request, project)
+
+    @action(detail=True, methods=["get", "patch"])
+    def addons(self, request, project_slug):
+        """Retrieve or update the addons configuration of a ``Project``."""
+        addons = self.get_object().addons
+        if request.method == "GET":
+            return Response(self.get_serializer(addons).data)
+
+        serializer = self.get_serializer(addons, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
     @action(detail=True, methods=["get"])
     def superproject(self, request, project_slug):
