@@ -9,6 +9,7 @@ from .views import NotificationsProjectViewSet
 from .views import NotificationsUserViewSet
 from .views import OrganizationsTeamsViewSet
 from .views import OrganizationsViewSet
+from .views import ProjectAnalyticsViewSet
 from .views import ProjectsViewSet
 from .views import RedirectsViewSet
 from .views import RemoteOrganizationViewSet
@@ -100,6 +101,15 @@ projects.register(
     r"redirects",
     RedirectsViewSet,
     basename="projects-redirects",
+    parents_query_lookups=["project__slug"],
+)
+
+# allows /api/v3/projects/pip/analytics/search/
+# allows /api/v3/projects/pip/analytics/traffic/
+projects.register(
+    r"analytics",
+    ProjectAnalyticsViewSet,
+    basename="projects-analytics",
     parents_query_lookups=["project__slug"],
 )
 

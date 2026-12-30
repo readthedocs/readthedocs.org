@@ -1,15 +1,22 @@
 import django_filters.rest_framework as filters
 from django.contrib.auth.models import User
 from django.contrib.contenttypes.models import ContentType
+from django.db.models import Count
 from django.db.models import Exists
 from django.db.models import OuterRef
 from django.db.models import Prefetch
+from django.db.models import Sum
+from django.db.models.functions import TruncDate
+from django.utils import timezone
+from django.utils.translation import gettext as _
 from rest_flex_fields import is_expanded
 from rest_flex_fields.views import FlexFieldsMixin
 from rest_framework import status
 from rest_framework.authentication import SessionAuthentication
 from rest_framework.authentication import TokenAuthentication
 from rest_framework.decorators import action
+from rest_framework.exceptions import PermissionDenied
+from rest_framework.exceptions import ValidationError
 from rest_framework.metadata import SimpleMetadata
 from rest_framework.mixins import CreateModelMixin
 from rest_framework.mixins import DestroyModelMixin
@@ -27,6 +34,7 @@ from rest_framework.viewsets import ModelViewSet
 from rest_framework.viewsets import ReadOnlyModelViewSet
 from rest_framework_extensions.mixins import NestedViewSetMixin
 
+from readthedocs.analytics.models import PageView
 from readthedocs.api.v2.permissions import ReadOnlyPermission
 from readthedocs.builds.constants import BUILD_FINAL_STATES
 from readthedocs.builds.constants import EXTERNAL
@@ -43,12 +51,18 @@ from readthedocs.oauth.models import RemoteRepositoryRelation
 from readthedocs.organizations.models import Organization
 from readthedocs.organizations.models import Team
 from readthedocs.projects.constants import SUBPROJECT_ALIAS_REGEX
+from readthedocs.projects.filters import SearchAnalyticsFilterSet
+from readthedocs.projects.filters import TrafficAnalyticsFilterSet
 from readthedocs.projects.models import Domain
 from readthedocs.projects.models import EnvironmentVariable
 from readthedocs.projects.models import Project
 from readthedocs.projects.models import ProjectRelationship
 from readthedocs.projects.views.mixins import ProjectImportMixin
 from readthedocs.redirects.models import Redirect
+from readthedocs.search.models import SearchQuery
+from readthedocs.subscriptions.constants import TYPE_PAGEVIEW_ANALYTICS
+from readthedocs.subscriptions.constants import TYPE_SEARCH_ANALYTICS
+from readthedocs.subscriptions.products import get_feature
 
 from .filters import BuildFilter
 from .filters import NotificationFilter
@@ -695,6 +709,78 @@ class ProjectResourceViewSetMixin(
 
     def perform_create(self, serializer):
         serializer.save(project=self._get_parent_project())
+
+
+class ProjectAnalyticsViewSet(ProjectResourceViewSetMixin, GenericViewSet):
+    """The search and traffic reports of the dashboard, for the last 30 days."""
+
+    pagination_class = None
+    filter_backends = ()
+
+    def _check_feature(self, feature_type):
+        if not get_feature(self._get_parent_project(), feature_type=feature_type):
+            raise PermissionDenied(_("This report isn't available in your current plan."))
+
+    def _filter(self, filterset_class, queryset):
+        filterset = filterset_class(data=self.request.GET, queryset=queryset)
+        if not filterset.is_valid():
+            raise ValidationError(filterset.errors)
+        since = timezone.now().date() - timezone.timedelta(days=30)
+        return filterset.qs, since
+
+    @action(detail=False, methods=["get"])
+    def search(self, request, **kwargs):
+        """Top search queries and the number of searches per day."""
+        self._check_feature(TYPE_SEARCH_ANALYTICS)
+        project = self._get_parent_project()
+        queryset, since = self._filter(
+            SearchAnalyticsFilterSet,
+            SearchQuery.objects.filter(project=project),
+        )
+        queries = (
+            queryset.values("query")
+            .annotate(count=Count("id"))
+            .order_by("-count", "query")
+            .values("query", "count", "total_results")[:100]
+        )
+        daily = (
+            queryset.filter(created__date__gte=since)
+            .values(date=TruncDate("created"))
+            .annotate(count=Count("id"))
+            .order_by("date")
+        )
+        return Response({"queries": list(queries), "daily": list(daily)})
+
+    @action(detail=False, methods=["get"])
+    def traffic(self, request, **kwargs):
+        """Most viewed pages, most requested missing pages and the views per day."""
+        self._check_feature(TYPE_PAGEVIEW_ANALYTICS)
+        project = self._get_parent_project()
+        queryset, since = self._filter(
+            TrafficAnalyticsFilterSet,
+            PageView.objects.filter(project=project),
+        )
+        top_pages = PageView.top_viewed_pages(project, limit=25, queryset=queryset)
+        not_found = PageView.top_viewed_pages(
+            project,
+            limit=25,
+            status=404,
+            per_version=True,
+            queryset=queryset,
+        )
+        daily = (
+            queryset.filter(date__gte=since, status=200)
+            .values("date")
+            .annotate(count=Sum("view_count"))
+            .order_by("date")
+        )
+        return Response(
+            {
+                "top_pages": [page._asdict() for page in top_pages],
+                "not_found_pages": [page._asdict() for page in not_found],
+                "daily": list(daily),
+            }
+        )
 
 
 class RemoteRepositoryViewSet(

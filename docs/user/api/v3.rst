@@ -1917,6 +1917,53 @@ Sharing method delete
     :statuscode 204: Sharing method deleted successfully.
 
 
+Analytics
+~~~~~~~~~
+
+The search and traffic reports of the dashboard, for the last 30 days.
+Only admins of the project can read them,
+and they return ``403`` when the plan of the project doesn't include the report.
+
+.. http:get:: /api/v3/projects/(str:project_slug)/analytics/search/
+
+    Retrieve the 100 most common search queries and the number of searches per day.
+
+    **Example response**:
+
+    .. sourcecode:: json
+
+       {
+          "daily": [{"count": 3, "date": "2026-12-30"}],
+          "queries": [
+             {"count": 2, "query": "install", "total_results": 3},
+             {"count": 1, "query": "webhooks", "total_results": 0}
+          ]
+       }
+
+    :query string results: ``zero`` to return only the queries without results,
+                           ``with`` to return only the ones with results.
+
+.. http:get:: /api/v3/projects/(str:project_slug)/analytics/traffic/
+
+    Retrieve the 25 most viewed pages, the 25 most requested pages that don't exist,
+    and the number of page views per day.
+
+    **Example response**:
+
+    .. sourcecode:: json
+
+       {
+          "daily": [{"count": 7, "date": "2026-12-30"}],
+          "not_found_pages": [
+             {"count": 4, "path": "/en/latest/missing.html", "url": "https://pip.readthedocs.io/en/latest/missing.html"}
+          ],
+          "top_pages": [
+             {"count": 5, "path": "/index.html", "url": "https://pip.readthedocs.io/en/stable/index.html"}
+          ]
+       }
+
+    :query string url: Return the report for one page only, for example ``/index.html``.
+
 Organizations
 ~~~~~~~~~~~~~
 
