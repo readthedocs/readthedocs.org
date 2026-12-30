@@ -226,6 +226,20 @@ class TestProjectAdvancedForm(TestCase):
             verbose_name="private",
         )
 
+    def test_direct_upload_omits_build_settings(self):
+        self.project.is_direct_upload = True
+        form = UpdateProjectForm(instance=self.project)
+        self.assertIn("default_version", form.fields)
+        for field in (
+            "default_branch",
+            "readthedocs_yaml_path",
+            "git_checkout_command",
+            "n_consecutive_failed_builds",
+            "external_builds_enabled",
+            "external_builds_privacy_level",
+        ):
+            self.assertNotIn(field, form.fields)
+
     def test_list_only_active_versions_on_default_version(self):
         form = UpdateProjectForm(instance=self.project)
         # This version is created automatically by the project on save

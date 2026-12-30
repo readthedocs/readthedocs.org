@@ -499,6 +499,22 @@ class ProjectConfigForm(forms.Form):
         super().__init__(*args, **kwargs)
 
 
+# Direct uploads share the project settings but have no build configuration.
+BASE_PROJECT_FIELDS = (
+    "name",
+    "repo",
+    "remote_repository",
+    "language",
+    "default_version",
+    "privacy_level",
+    "versioning_scheme",
+)
+BUILD_SOURCE_FIELDS = ("default_branch", "readthedocs_yaml_path", "git_checkout_command")
+BUILD_STATUS_FIELDS = ("n_consecutive_failed_builds",)
+EXTERNAL_BUILD_FIELDS = ("external_builds_privacy_level", "external_builds_enabled")
+RTD_BUILD_PROJECT_FIELDS = BUILD_SOURCE_FIELDS + BUILD_STATUS_FIELDS + EXTERNAL_BUILD_FIELDS
+
+
 class UpdateProjectForm(
     ProjectTriggerBuildMixin,
     ProjectForm,
@@ -509,27 +525,15 @@ class UpdateProjectForm(
     class Meta:
         model = Project
         fields = (
-            # Basics and repo settings
-            "name",
-            "repo",
-            "remote_repository",
-            "language",
-            "default_version",
-            "privacy_level",
-            "versioning_scheme",
-            "default_branch",
-            "readthedocs_yaml_path",
-            "git_checkout_command",
+            *BASE_PROJECT_FIELDS,
+            *BUILD_SOURCE_FIELDS,
             "search_indexing_enabled",
-            "n_consecutive_failed_builds",
-            # Meta data
+            *BUILD_STATUS_FIELDS,
             "programming_language",
             "project_url",
             "description",
             "tags",
-            # Booleans
-            "external_builds_privacy_level",
-            "external_builds_enabled",
+            *EXTERNAL_BUILD_FIELDS,
             "show_version_warning",
         )
 
@@ -628,14 +632,7 @@ class UpdateProjectForm(
         # Direct upload projects are never built by Read the Docs,
         # so the build settings have nothing to configure.
         if self.instance.is_direct_upload:
-            for field in [
-                "default_branch",
-                "readthedocs_yaml_path",
-                "git_checkout_command",
-                "n_consecutive_failed_builds",
-                "external_builds_enabled",
-                "external_builds_privacy_level",
-            ]:
+            for field in RTD_BUILD_PROJECT_FIELDS:
                 self.fields.pop(field, None)
 
         # We use crispy layout here strictly for multifield and field ordering,
