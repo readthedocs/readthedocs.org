@@ -1,4 +1,5 @@
 import datetime
+import re
 import urllib
 
 from django.conf import settings
@@ -12,8 +13,11 @@ from rest_framework import serializers
 from taggit.serializers import TaggitSerializer
 from taggit.serializers import TagListSerializerField
 
+from readthedocs.builds.constants import CUSTOM_MATCH
 from readthedocs.builds.constants import LATEST
 from readthedocs.builds.constants import STABLE
+from readthedocs.builds.constants import UNKNOWN
+from readthedocs.builds.constants import VERSION_TYPES
 from readthedocs.builds.models import Build
 from readthedocs.builds.models import BuildCommandResult
 from readthedocs.builds.models import Version
@@ -33,6 +37,7 @@ from readthedocs.organizations.models import Team
 from readthedocs.projects.constants import LANGUAGES
 from readthedocs.projects.constants import PROGRAMMING_LANGUAGES
 from readthedocs.projects.forms import TranslationForm
+from readthedocs.projects.models import AutomationRule
 from readthedocs.projects.models import EnvironmentVariable
 from readthedocs.projects.models import Project
 from readthedocs.projects.models import ProjectRelationship
@@ -1475,6 +1480,90 @@ class ProjectResourceLinksSerializer(BaseLinksSerializer):
     def get_project(self, obj):
         path = reverse("projects-detail", kwargs={"project_slug": obj.project.slug})
         return self._absolute_url(path)
+
+
+class AutomationRuleLinksSerializer(ProjectResourceLinksSerializer):
+    basename = "projects-automation-rules"
+    lookup_url_kwarg = "automationrule_pk"
+
+
+class AutomationRuleSerializer(serializers.ModelSerializer):
+    project = serializers.SlugRelatedField(slug_field="slug", read_only=True)
+    version_types = serializers.ListField(
+        child=serializers.ChoiceField(
+            choices=[(value, name) for value, name in VERSION_TYPES if value != UNKNOWN]
+        ),
+        allow_empty=False,
+    )
+    webhook_files_match_pattern = serializers.ListField(
+        child=serializers.CharField(),
+        allow_null=True,
+        required=False,
+    )
+    _links = AutomationRuleLinksSerializer(source="*", read_only=True)
+
+    class Meta:
+        model = AutomationRule
+        fields = [
+            "pk",
+            "created",
+            "modified",
+            "project",
+            "priority",
+            "enabled",
+            "description",
+            "version_types",
+            "version_predefined_match_pattern",
+            "version_match_pattern",
+            "webhook_files_match_pattern",
+            "webhook_labels_match_pattern",
+            "webhook_commit_message_match_pattern",
+            "action",
+            "_links",
+        ]
+        # The priority is changed with the ``move`` action.
+        read_only_fields = ["priority"]
+        extra_kwargs = {"version_predefined_match_pattern": {"required": False}}
+
+    def _validate_regex(self, value):
+        if not value:
+            return None
+        try:
+            re.compile(value)
+        except re.error:
+            raise serializers.ValidationError(_("Invalid Python regular expression."))
+        return value
+
+    validate_version_match_pattern = _validate_regex
+    validate_webhook_labels_match_pattern = _validate_regex
+    validate_webhook_commit_message_match_pattern = _validate_regex
+
+    def validate(self, attrs):
+        predefined = attrs.get(
+            "version_predefined_match_pattern",
+            getattr(self.instance, "version_predefined_match_pattern", None),
+        )
+        pattern = attrs.get(
+            "version_match_pattern",
+            getattr(self.instance, "version_match_pattern", None),
+        )
+        if not predefined:
+            if not pattern:
+                raise serializers.ValidationError(
+                    {"version_predefined_match_pattern": _("This field is required.")}
+                )
+            attrs["version_predefined_match_pattern"] = CUSTOM_MATCH
+        elif predefined == CUSTOM_MATCH and not pattern:
+            raise serializers.ValidationError(
+                {"version_match_pattern": _("A custom match requires a pattern.")}
+            )
+        return attrs
+
+
+class AutomationRuleMoveSerializer(serializers.Serializer):
+    steps = serializers.IntegerField(
+        help_text=_("Number of positions to move the rule, a negative number moves it up."),
+    )
 
 
 class TranslationCreateSerializer(serializers.Serializer):

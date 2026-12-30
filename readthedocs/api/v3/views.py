@@ -43,6 +43,7 @@ from readthedocs.oauth.models import RemoteRepositoryRelation
 from readthedocs.organizations.models import Organization
 from readthedocs.organizations.models import Team
 from readthedocs.projects.constants import SUBPROJECT_ALIAS_REGEX
+from readthedocs.projects.models import AutomationRule
 from readthedocs.projects.models import Domain
 from readthedocs.projects.models import EnvironmentVariable
 from readthedocs.projects.models import Project
@@ -67,6 +68,8 @@ from .permissions import IsOrganizationAdmin
 from .permissions import IsOrganizationAdminMember
 from .permissions import IsProjectAdmin
 from .renderers import AlphabeticalSortedJSONRenderer
+from .serializers import AutomationRuleMoveSerializer
+from .serializers import AutomationRuleSerializer
 from .serializers import BuildCreateSerializer
 from .serializers import BuildSerializer
 from .serializers import EnvironmentVariableSerializer
@@ -695,6 +698,25 @@ class ProjectResourceViewSetMixin(
 
     def perform_create(self, serializer):
         serializer.save(project=self._get_parent_project())
+
+
+class AutomationRulesViewSet(ProjectResourceViewSetMixin, UpdateMixin, ModelViewSet):
+    model = AutomationRule
+    lookup_url_kwarg = "automationrule_pk"
+
+    def get_serializer_class(self):
+        if self.action == "move":
+            return AutomationRuleMoveSerializer
+        return AutomationRuleSerializer
+
+    @action(detail=True, methods=["post"])
+    def move(self, request, **kwargs):
+        """Change the priority of the rule by moving it up or down the list."""
+        rule = self.get_object()
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        rule.move(serializer.validated_data["steps"])
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 class RemoteRepositoryViewSet(
