@@ -41,6 +41,7 @@ from readthedocs.oauth.models import RemoteRepositoryRelation
 from readthedocs.organizations.models import Organization
 from readthedocs.organizations.models import Team
 from readthedocs.projects.constants import SUBPROJECT_ALIAS_REGEX
+from readthedocs.projects.models import AutomationRule
 from readthedocs.projects.models import Domain
 from readthedocs.projects.models import EnvironmentVariable
 from readthedocs.projects.models import Project
@@ -65,6 +66,7 @@ from .permissions import IsOrganizationAdmin
 from .permissions import IsOrganizationAdminMember
 from .permissions import IsProjectAdmin
 from .renderers import AlphabeticalSortedJSONRenderer
+from .serializers import AutomationRuleSerializer
 from .serializers import BuildCreateSerializer
 from .serializers import BuildSerializer
 from .serializers import EnvironmentVariableSerializer
@@ -620,6 +622,33 @@ class EnvironmentVariablesViewSet(
     lookup_field = "pk"
     lookup_url_kwarg = "environmentvariable_pk"
     serializer_class = EnvironmentVariableSerializer
+    permission_classes = (IsAuthenticated & IsProjectAdmin,)
+
+    def get_queryset(self):
+        queryset = super().get_queryset()
+        return queryset.select_related("project")
+
+    def perform_create(self, serializer):
+        # Inject the project from the URL into the serializer
+        serializer.validated_data.update(
+            {
+                "project": self._get_parent_project(),
+            }
+        )
+        serializer.save()
+
+
+class AutomationRulesViewSet(
+    APIv3Settings,
+    NestedViewSetMixin,
+    ProjectQuerySetMixin,
+    FlexFieldsMixin,
+    ModelViewSet,
+):
+    model = AutomationRule
+    lookup_field = "pk"
+    lookup_url_kwarg = "automation_rule_pk"
+    serializer_class = AutomationRuleSerializer
     permission_classes = (IsAuthenticated & IsProjectAdmin,)
 
     def get_queryset(self):

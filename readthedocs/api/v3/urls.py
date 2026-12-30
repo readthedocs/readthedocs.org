@@ -1,4 +1,5 @@
 from .routers import DefaultRouterWithNesting
+from .views import AutomationRulesViewSet
 from .views import BuildsCreateViewSet
 from .views import BuildsViewSet
 from .views import EnvironmentVariablesViewSet
@@ -108,6 +109,15 @@ projects.register(
     r"environmentvariables",
     EnvironmentVariablesViewSet,
     basename="projects-environmentvariables",
+    parents_query_lookups=["project__slug"],
+)
+
+# allows /api/v3/projects/pip/automation-rules/
+# allows /api/v3/projects/pip/automation-rules/1053/
+projects.register(
+    r"automation-rules",
+    AutomationRulesViewSet,
+    basename="projects-automation-rules",
     parents_query_lookups=["project__slug"],
 )
 
