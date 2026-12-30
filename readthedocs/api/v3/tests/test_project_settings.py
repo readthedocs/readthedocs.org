@@ -1,5 +1,6 @@
 """Tests for the project settings that the dashboard exposes: domains, webhooks, integrations, etc."""
 
+import json
 from unittest import mock
 
 import dns.resolver
@@ -232,6 +233,15 @@ class WebhooksEndpointTests(ProjectResourceTestMixin):
         assert webhook.secret != "ignored"
         assert response.json()["secret"] == webhook.secret
 
+    def test_create_default_payload(self):
+        response = self.client.post(
+            self.list_url(),
+            {"url": "https://example.com/new/", "events": ["build:failed"]},
+            format="json",
+        )
+        assert response.status_code == 201
+        assert json.loads(response.json()["payload"])["slug"] == "{{ project.slug }}"
+
     def test_create_invalid(self):
         response = self.client.post(
             self.list_url(),
@@ -366,6 +376,28 @@ class AutomationRulesEndpointTests(ProjectResourceTestMixin):
         assert rule.version_types == ["branch", "external"]
         assert rule.webhook_files_match_pattern == ["docs/*.rst"]
         assert rule.action == AutomationRule.TRIGGER_BUILD_ACTION
+
+    def test_create_infers_custom_match(self):
+        response = self.client.post(
+            self.list_url(),
+            {
+                "version_types": ["tag"],
+                "version_match_pattern": "^v2.*$",
+                "action": "activate-version",
+            },
+            format="json",
+        )
+        assert response.status_code == 201
+        assert response.json()["version_predefined_match_pattern"] == "custom-match"
+
+    def test_create_without_pattern(self):
+        response = self.client.post(
+            self.list_url(),
+            {"version_types": ["tag"], "action": "activate-version"},
+            format="json",
+        )
+        assert response.status_code == 400
+        assert set(response.json()) == {"version_predefined_match_pattern"}
 
     def test_create_invalid(self):
         data = {

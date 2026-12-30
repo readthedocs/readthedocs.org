@@ -2040,6 +2040,7 @@ Webhook create
 .. http:post:: /api/v3/projects/(str:project_slug)/webhooks/
 
     The ``payload`` is a string with the JSON document to send.
+    Leave it out to use the default payload.
     The ``secret`` used to sign the payload is generated for you.
 
     **Example request**:
@@ -2334,6 +2335,7 @@ Automation rule create
     :<json array version_types: one or more of ``branch``, ``tag`` and ``external`` (pull requests).
     :<json string version_predefined_match_pattern: ``all-versions``, ``semver-versions``,
         or ``custom-match`` to use the regular expression from ``version_match_pattern``.
+        Optional when ``version_match_pattern`` is sent.
     :<json string action: one of ``activate-version``, ``hide-version``, ``make-version-public``,
         ``make-version-private``, ``set-default-version``, ``delete-version`` or ``trigger-build``.
 

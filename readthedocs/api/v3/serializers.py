@@ -42,6 +42,7 @@ from readthedocs.projects.constants import LANGUAGES
 from readthedocs.projects.constants import PROGRAMMING_LANGUAGES
 from readthedocs.projects.forms import DomainForm
 from readthedocs.projects.forms import TranslationForm
+from readthedocs.projects.forms import WebHookForm
 from readthedocs.projects.models import AddonsConfig
 from readthedocs.projects.models import AutomationRule
 from readthedocs.projects.models import Domain
@@ -1657,7 +1658,7 @@ class WebhookSerializer(serializers.ModelSerializer):
         allow_empty=False,
         queryset=WebHookEvent.objects.all(),
     )
-    payload = serializers.CharField(max_length=25000)
+    payload = serializers.CharField(max_length=25000, required=False)
     _links = WebhookLinksSerializer(source="*", read_only=True)
 
     class Meta:
@@ -1680,6 +1681,11 @@ class WebhookSerializer(serializers.ModelSerializer):
             return json.dumps(json.loads(payload), indent=2)
         except ValueError:
             raise serializers.ValidationError(_("The payload must be a valid JSON object."))
+
+    def create(self, validated_data):
+        # Same default as the dashboard's form.
+        validated_data.setdefault("payload", WebHookForm().fields["payload"].initial)
+        return super().create(validated_data)
 
 
 class IntegrationLinksSerializer(ProjectResourceLinksSerializer):
@@ -1766,6 +1772,7 @@ class AutomationRuleSerializer(serializers.ModelSerializer):
         ]
         # The priority is changed with the ``move`` action.
         read_only_fields = ["priority"]
+        extra_kwargs = {"version_predefined_match_pattern": {"required": False}}
 
     def _validate_regex(self, value):
         if not value:
@@ -1789,7 +1796,13 @@ class AutomationRuleSerializer(serializers.ModelSerializer):
             "version_match_pattern",
             getattr(self.instance, "version_match_pattern", None),
         )
-        if predefined == CUSTOM_MATCH and not pattern:
+        if not predefined:
+            if not pattern:
+                raise serializers.ValidationError(
+                    {"version_predefined_match_pattern": _("This field is required.")}
+                )
+            attrs["version_predefined_match_pattern"] = CUSTOM_MATCH
+        elif predefined == CUSTOM_MATCH and not pattern:
             raise serializers.ValidationError(
                 {"version_match_pattern": _("A custom match requires a pattern.")}
             )

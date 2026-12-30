@@ -27,6 +27,9 @@ addons configuration, adding and removing translations, deleting a project and c
   The other resources have plain serializers because their forms take text areas and comma separated values.
 - Webhook and integration secrets are returned to project admins, like the dashboard shows them.
   They can't be set through the API.
+- A webhook created without `payload` gets the dashboard form's default, and an automation rule
+  sent with only `version_match_pattern` is saved as `custom-match`. Both came out of the usability
+  review (https://claude.ai/artifact/C7wHsCjqpT1fQK9bstp6CC), which also lists the security findings.
 - Updates return 204 and deletes return 204, like the existing API v3 endpoints.
   Project deletion is queued with `delete_object`, like the dashboard.
 - No new entries in the project `_links`: the project JSON is compared in full by tests here and in
