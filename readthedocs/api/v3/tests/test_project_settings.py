@@ -7,6 +7,7 @@ from django.urls import reverse
 
 from readthedocs.builds.constants import BUILD_STATE_CANCELLED
 from readthedocs.builds.constants import BUILD_STATE_TRIGGERED
+from readthedocs.integrations.models import HttpExchange
 from readthedocs.projects.models import EmailHook
 from readthedocs.projects.models import WebHook
 from readthedocs.projects.models import WebHookEvent
@@ -103,6 +104,24 @@ class WebhooksEndpointTests(ProjectResourceTestMixin):
             payload="{}",
             events=[WebHookEvent.objects.get(name=WebHookEvent.BUILD_FAILED)],
         )
+
+    def test_exchanges(self):
+        HttpExchange.objects.create(
+            related_object=self.webhook,
+            request_headers={},
+            request_body="{}",
+            response_headers={},
+            response_body="",
+            status_code=500,
+        )
+        url = self.detail_url(self.webhook) + "exchanges/"
+        self.assert_admin_only(url)
+        self.client.credentials(HTTP_AUTHORIZATION=f"Token {self.token.key}")
+        response = self.client.get(url)
+        assert response.status_code == 200
+        results = response.json()["results"]
+        assert len(results) == 1
+        assert results[0]["status_code"] == 500
 
     def test_permissions(self):
         self.assert_admin_only(self.list_url())

@@ -1930,6 +1930,12 @@ Webhook update
     :statuscode 400: Some field is invalid
 
 
+.. http:get:: /api/v3/projects/(str:project_slug)/webhooks/(int:webhook_id)/exchanges/
+
+    Retrieve the latest HTTP exchanges of the webhook, newest first.
+    Each one has ``id``, ``date``, ``status_code``, ``request_headers``, ``request_body``,
+    ``response_headers`` and ``response_body``.
+
 Webhook delete
 ++++++++++++++
 

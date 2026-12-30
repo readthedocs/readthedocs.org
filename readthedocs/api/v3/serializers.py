@@ -25,6 +25,7 @@ from readthedocs.core.permissions import AdminPermission
 from readthedocs.core.resolver import Resolver
 from readthedocs.core.utils import slugify
 from readthedocs.core.utils.extend import SettingsOverrideObject
+from readthedocs.integrations.models import HttpExchange
 from readthedocs.notifications.messages import registry
 from readthedocs.notifications.models import Notification
 from readthedocs.oauth.models import RemoteOrganization
@@ -1505,6 +1506,20 @@ class EmailNotificationSerializer(serializers.ModelSerializer):
     def create(self, validated_data):
         # Like the dashboard, adding the same email twice keeps a single notification.
         return EmailHook.objects.get_or_create(**validated_data)[0]
+
+
+class HttpExchangeSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = HttpExchange
+        fields = [
+            "id",
+            "date",
+            "status_code",
+            "request_headers",
+            "request_body",
+            "response_headers",
+            "response_body",
+        ]
 
 
 class WebhookLinksSerializer(ProjectResourceLinksSerializer):

@@ -73,6 +73,7 @@ from .serializers import BuildCreateSerializer
 from .serializers import BuildSerializer
 from .serializers import EmailNotificationSerializer
 from .serializers import EnvironmentVariableSerializer
+from .serializers import HttpExchangeSerializer
 from .serializers import NotificationSerializer
 from .serializers import OrganizationSerializer
 from .serializers import ProjectCreateSerializer
@@ -716,6 +717,12 @@ class WebhooksViewSet(ProjectResourceViewSetMixin, UpdateMixin, ModelViewSet):
     model = WebHook
     lookup_url_kwarg = "webhook_pk"
     serializer_class = WebhookSerializer
+
+    @action(detail=True, methods=["get"])
+    def exchanges(self, request, **kwargs):
+        """The latest HTTP exchanges of the webhook, as the dashboard shows them."""
+        page = self.paginate_queryset(self.get_object().exchanges.order_by("-date"))
+        return self.get_paginated_response(HttpExchangeSerializer(page, many=True).data)
 
 
 class RemoteRepositoryViewSet(
