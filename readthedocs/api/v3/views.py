@@ -32,7 +32,6 @@ from readthedocs.builds.constants import BUILD_FINAL_STATES
 from readthedocs.builds.constants import EXTERNAL
 from readthedocs.builds.models import Build
 from readthedocs.builds.models import Version
-from readthedocs.core.tasks import delete_object
 from readthedocs.core.utils import cancel_build
 from readthedocs.core.utils import trigger_build
 from readthedocs.core.utils.extend import SettingsOverrideObject
@@ -248,16 +247,6 @@ class ProjectsViewSetBase(
         """
         project = super().perform_create(serializer)
         self.finish_import_project(self.request, project)
-
-    def destroy(self, request, *args, **kwargs):
-        """Queue the project for deletion, like the dashboard does."""
-        project = self.get_object()
-        delete_object.delay(
-            model_name=project._meta.label,
-            pk=project.pk,
-            user_id=request.user.pk,
-        )
-        return Response(status=status.HTTP_204_NO_CONTENT)
 
     @action(detail=True, methods=["get", "patch"])
     def addons(self, request, project_slug):

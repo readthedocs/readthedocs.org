@@ -7,13 +7,17 @@ Pull requests: the first one (this branch, `claude/api-v3-dashboard-parity`).
 API v3 endpoints for the project settings that were only available in the dashboard,
 so clients that talk only to API v3 (the planned MCP server and the CLI) can manage a project.
 It covers custom domains, email notifications, webhooks, Git integrations, automation rules,
-addons configuration, adding and removing translations, deleting a project and cancelling a build.
+addons configuration, adding and removing translations, and cancelling a build.
 
 ## Decisions
 
 ### Eric
 
 - API v3 should reach parity with what the dashboard can do, so the MCP server can be built on top of it.
+- Deleting a project is not in the API for now (2026-12-30). API tokens have full access and never
+  expire, so a leaked token or a confused agent could delete every project a user administers.
+  It was built and removed; Eric picked "Leave delete out for now" over requiring the slug in the
+  body or shipping it as is. It can come back once tokens can be read-only or expire.
 
 ## Implementer's calls
 
@@ -31,7 +35,6 @@ addons configuration, adding and removing translations, deleting a project and c
   sent with only `version_match_pattern` is saved as `custom-match`. Both came out of the usability
   review (https://claude.ai/artifact/C7wHsCjqpT1fQK9bstp6CC), which also lists the security findings.
 - Updates return 204 and deletes return 204, like the existing API v3 endpoints.
-  Project deletion is queued with `delete_object`, like the dashboard.
 - No new entries in the project `_links`: the project JSON is compared in full by tests here and in
   readthedocs-corporate, and adding links would need a companion change there.
 - GitHub App integrations are listed but can't be deleted or synced (403), the dashboard returns 404.

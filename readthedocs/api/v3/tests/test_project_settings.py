@@ -534,25 +534,6 @@ class ProjectActionsTests(ProjectResourceTestMixin):
             kwargs={"parent_lookup_main_language_project__slug": self.project.slug},
         )
 
-    @mock.patch("readthedocs.api.v3.views.delete_object")
-    def test_delete_project(self, delete_object):
-        response = self.client.delete(self.project_url)
-        assert response.status_code == 204
-        delete_object.delay.assert_called_once_with(
-            model_name="projects.Project",
-            pk=self.project.pk,
-            user_id=self.me.pk,
-        )
-
-    @mock.patch("readthedocs.api.v3.views.delete_object")
-    def test_delete_others_project(self, delete_object):
-        url = reverse("projects-detail", kwargs={"project_slug": self.others_project.slug})
-        assert self.client.delete(url).status_code == 403
-
-        self.client.logout()
-        assert self.client.delete(self.project_url).status_code == 401
-        delete_object.delay.assert_not_called()
-
     def test_update_project_settings(self):
         response = self.client.patch(
             self.project_url,

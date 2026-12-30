@@ -503,31 +503,6 @@ Project update
     :statuscode 204: Updated successfully
 
 
-Project delete
-++++++++++++++
-
-.. http:delete:: /api/v3/projects/(string:project_slug)/
-
-    Delete a project, with all its versions, builds and documentation.
-    The project is deleted in the background, so it can take a while to disappear.
-
-    .. warning::
-
-       This can't be undone.
-
-    **Example request**:
-
-    .. code-block:: bash
-
-        $ curl \
-          -X DELETE \
-          -H "Authorization: Token <token>" https://app.readthedocs.org/api/v3/projects/pip/
-
-    :requestheader Authorization: token to authenticate.
-
-    :statuscode 204: Project queued for deletion
-
-
 Project versions sync
 +++++++++++++++++++++
 
