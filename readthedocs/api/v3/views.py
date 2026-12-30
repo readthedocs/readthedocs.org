@@ -860,7 +860,7 @@ class OrganizationsTeamsViewSet(
 
     def get_queryset(self):
         organization = self._get_parent_organization()
-        return organization.teams.all()
+        return organization.teams.prefetch_related("projects")
 
 
 class OrganizationsTeamsMembersViewSet(
