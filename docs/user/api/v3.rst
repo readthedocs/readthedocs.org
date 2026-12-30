@@ -2031,6 +2031,21 @@ Organization details
         }
 
 
+Organization update
++++++++++++++++++++
+
+.. http:patch:: /api/v3/organizations/(string:organization_slug)/
+
+    Update the name, billing email, description or URL of an organization.
+    Only owners of the organization can do it, and the slug doesn't change.
+
+    :<json string name: Name of the organization, up to 32 characters.
+    :<json string email: Billing email address.
+    :<json string description: Short description.
+    :<json string url: Website of the organization.
+
+    :statuscode 204: Updated successfully
+
 Organization projects list
 ++++++++++++++++++++++++++
 

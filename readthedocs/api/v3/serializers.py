@@ -1410,6 +1410,15 @@ class TeamMemberCreateSerializer(OrganizationAccessSerializer):
         return {"team": self.context["team"]}
 
 
+class OrganizationUpdateSerializer(serializers.ModelSerializer):
+    # The same limit as the dashboard form: the name is part of the slug of new projects.
+    name = serializers.CharField(max_length=32)
+
+    class Meta:
+        model = Organization
+        fields = ("name", "email", "description", "url")
+
+
 class InvitationSerializer(serializers.ModelSerializer):
     """A pending invitation to a project, an organization or a team."""
 
