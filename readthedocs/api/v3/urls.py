@@ -1,6 +1,7 @@
 from .routers import DefaultRouterWithNesting
 from .views import BuildsCreateViewSet
 from .views import BuildsViewSet
+from .views import EmailNotificationsViewSet
 from .views import EnvironmentVariablesViewSet
 from .views import NotificationsBuildViewSet
 from .views import NotificationsForUserViewSet
@@ -17,6 +18,7 @@ from .views import SubprojectRelationshipViewSet
 from .views import TranslationRelationshipViewSet
 from .views import UsersViewSet
 from .views import VersionsViewSet
+from .views import WebhooksViewSet
 
 
 router = DefaultRouterWithNesting()
@@ -109,6 +111,24 @@ projects.register(
     r"environmentvariables",
     EnvironmentVariablesViewSet,
     basename="projects-environmentvariables",
+    parents_query_lookups=["project__slug"],
+)
+
+# allows /api/v3/projects/pip/email-notifications/
+# allows /api/v3/projects/pip/email-notifications/1053/
+projects.register(
+    r"email-notifications",
+    EmailNotificationsViewSet,
+    basename="projects-email-notifications",
+    parents_query_lookups=["project__slug"],
+)
+
+# allows /api/v3/projects/pip/webhooks/
+# allows /api/v3/projects/pip/webhooks/1053/
+projects.register(
+    r"webhooks",
+    WebhooksViewSet,
+    basename="projects-webhooks",
     parents_query_lookups=["project__slug"],
 )
 

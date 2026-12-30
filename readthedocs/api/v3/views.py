@@ -44,9 +44,11 @@ from readthedocs.organizations.models import Organization
 from readthedocs.organizations.models import Team
 from readthedocs.projects.constants import SUBPROJECT_ALIAS_REGEX
 from readthedocs.projects.models import Domain
+from readthedocs.projects.models import EmailHook
 from readthedocs.projects.models import EnvironmentVariable
 from readthedocs.projects.models import Project
 from readthedocs.projects.models import ProjectRelationship
+from readthedocs.projects.models import WebHook
 from readthedocs.projects.views.mixins import ProjectImportMixin
 from readthedocs.redirects.models import Redirect
 
@@ -69,6 +71,7 @@ from .permissions import IsProjectAdmin
 from .renderers import AlphabeticalSortedJSONRenderer
 from .serializers import BuildCreateSerializer
 from .serializers import BuildSerializer
+from .serializers import EmailNotificationSerializer
 from .serializers import EnvironmentVariableSerializer
 from .serializers import NotificationSerializer
 from .serializers import OrganizationSerializer
@@ -87,6 +90,7 @@ from .serializers import TranslationCreateSerializer
 from .serializers import UserSerializer
 from .serializers import VersionSerializer
 from .serializers import VersionUpdateSerializer
+from .serializers import WebhookSerializer
 from .throttling import PollingAnonRateThrottle
 from .throttling import PollingUserRateThrottle
 
@@ -695,6 +699,23 @@ class ProjectResourceViewSetMixin(
 
     def perform_create(self, serializer):
         serializer.save(project=self._get_parent_project())
+
+
+class EmailNotificationsViewSet(
+    ProjectResourceViewSetMixin,
+    CreateModelMixin,
+    DestroyModelMixin,
+    ReadOnlyModelViewSet,
+):
+    model = EmailHook
+    lookup_url_kwarg = "emailnotification_pk"
+    serializer_class = EmailNotificationSerializer
+
+
+class WebhooksViewSet(ProjectResourceViewSetMixin, UpdateMixin, ModelViewSet):
+    model = WebHook
+    lookup_url_kwarg = "webhook_pk"
+    serializer_class = WebhookSerializer
 
 
 class RemoteRepositoryViewSet(

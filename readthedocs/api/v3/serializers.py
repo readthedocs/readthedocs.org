@@ -1,4 +1,5 @@
 import datetime
+import json
 import urllib
 
 from django.conf import settings
@@ -33,9 +34,13 @@ from readthedocs.organizations.models import Team
 from readthedocs.projects.constants import LANGUAGES
 from readthedocs.projects.constants import PROGRAMMING_LANGUAGES
 from readthedocs.projects.forms import TranslationForm
+from readthedocs.projects.forms import WebHookForm
+from readthedocs.projects.models import EmailHook
 from readthedocs.projects.models import EnvironmentVariable
 from readthedocs.projects.models import Project
 from readthedocs.projects.models import ProjectRelationship
+from readthedocs.projects.models import WebHook
+from readthedocs.projects.models import WebHookEvent
 from readthedocs.projects.validators import validate_environment_variable_size
 from readthedocs.projects.validators import validate_subproject_alias
 from readthedocs.redirects.constants import TYPE_CHOICES as REDIRECT_TYPE_CHOICES
@@ -1475,6 +1480,74 @@ class ProjectResourceLinksSerializer(BaseLinksSerializer):
     def get_project(self, obj):
         path = reverse("projects-detail", kwargs={"project_slug": obj.project.slug})
         return self._absolute_url(path)
+
+
+class EmailNotificationLinksSerializer(ProjectResourceLinksSerializer):
+    basename = "projects-email-notifications"
+    lookup_url_kwarg = "emailnotification_pk"
+
+
+class EmailNotificationSerializer(serializers.ModelSerializer):
+    project = serializers.SlugRelatedField(slug_field="slug", read_only=True)
+    _links = EmailNotificationLinksSerializer(source="*", read_only=True)
+
+    class Meta:
+        model = EmailHook
+        fields = [
+            "pk",
+            "created",
+            "modified",
+            "project",
+            "email",
+            "_links",
+        ]
+
+    def create(self, validated_data):
+        # Like the dashboard, adding the same email twice keeps a single notification.
+        return EmailHook.objects.get_or_create(**validated_data)[0]
+
+
+class WebhookLinksSerializer(ProjectResourceLinksSerializer):
+    basename = "projects-webhooks"
+    lookup_url_kwarg = "webhook_pk"
+
+
+class WebhookSerializer(serializers.ModelSerializer):
+    project = serializers.SlugRelatedField(slug_field="slug", read_only=True)
+    events = serializers.SlugRelatedField(
+        slug_field="name",
+        many=True,
+        allow_empty=False,
+        queryset=WebHookEvent.objects.all(),
+    )
+    payload = serializers.CharField(max_length=25000, required=False)
+    _links = WebhookLinksSerializer(source="*", read_only=True)
+
+    class Meta:
+        model = WebHook
+        fields = [
+            "pk",
+            "created",
+            "modified",
+            "project",
+            "url",
+            "events",
+            "payload",
+            "secret",
+            "_links",
+        ]
+        read_only_fields = ["secret"]
+
+    def validate_payload(self, payload):
+        try:
+            return json.dumps(json.loads(payload), indent=2)
+        except ValueError:
+            raise serializers.ValidationError(_("The payload must be a valid JSON object."))
+
+    def create(self, validated_data):
+        # Same default as the dashboard's form.
+        validated_data.setdefault("payload", WebHookForm().fields["payload"].initial)
+        return super().create(validated_data)
 
 
 class TranslationCreateSerializer(serializers.Serializer):

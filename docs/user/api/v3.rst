@@ -1688,6 +1688,266 @@ Environment variable delete
     :statuscode 204: Environment variable deleted successfully
 
 
+Email notifications
+~~~~~~~~~~~~~~~~~~~
+
+Email notifications are sent to these addresses when a build fails.
+See :doc:`/build-notifications` for more information.
+
+Email notification details
+++++++++++++++++++++++++++
+
+.. http:get:: /api/v3/projects/(str:project_slug)/email-notifications/(int:notification_id)/
+
+    **Example request**:
+
+    .. code-block:: bash
+
+        $ curl \
+          -X GET \
+          -H "Authorization: Token <token>" https://app.readthedocs.org/api/v3/projects/pip/email-notifications/1/
+
+    **Example response**:
+
+    .. sourcecode:: json
+
+        {
+            "_links": {
+                "_self": "https://app.readthedocs.org/api/v3/projects/pip/email-notifications/1/",
+                "project": "https://app.readthedocs.org/api/v3/projects/pip/"
+            },
+            "created": "2026-04-29T10:00:00Z",
+            "email": "docs@example.com",
+            "modified": "2026-04-29T12:00:00Z",
+            "pk": 1,
+            "project": "pip"
+        }
+
+    :requestheader Authorization: token to authenticate.
+
+    :statuscode 200: Success
+
+
+Email notifications listing
++++++++++++++++++++++++++++
+
+.. http:get:: /api/v3/projects/(str:project_slug)/email-notifications/
+
+    Retrieve the list of email notifications of this project,
+    each one in the same format as the details above.
+
+    **Example request**:
+
+    .. code-block:: bash
+
+        $ curl \
+          -X GET \
+          -H "Authorization: Token <token>" https://app.readthedocs.org/api/v3/projects/pip/email-notifications/
+
+    :requestheader Authorization: token to authenticate.
+
+    :statuscode 200: Success
+
+
+Email notification create
++++++++++++++++++++++++++
+
+.. http:post:: /api/v3/projects/(str:project_slug)/email-notifications/
+
+    **Example request**:
+
+    .. code-block:: bash
+
+        $ curl \
+          -X POST \
+          -H "Authorization: Token <token>" https://app.readthedocs.org/api/v3/projects/pip/email-notifications/ \
+          -H "Content-Type: application/json" \
+          -d @body.json
+
+    The content of ``body.json`` is like,
+
+    .. sourcecode:: json
+
+        {
+            "email": "docs@example.com"
+        }
+
+    The response is the new email notification, in the same format as the details above.
+
+    :requestheader Authorization: token to authenticate.
+
+    :statuscode 201: Email notification created successfully
+    :statuscode 400: Some field is invalid
+
+
+Email notification delete
++++++++++++++++++++++++++
+
+.. http:delete:: /api/v3/projects/(str:project_slug)/email-notifications/(int:notification_id)/
+
+    **Example request**:
+
+    .. code-block:: bash
+
+        $ curl \
+          -X DELETE \
+          -H "Authorization: Token <token>" https://app.readthedocs.org/api/v3/projects/pip/email-notifications/1/
+
+    :requestheader Authorization: token to authenticate.
+
+    :statuscode 204: Email notification deleted successfully
+
+
+Webhooks
+~~~~~~~~
+
+Webhooks send a request to a URL of your choice when a build is triggered, passes or fails.
+See :doc:`/build-notifications` for more information.
+
+Webhook details
++++++++++++++++
+
+.. http:get:: /api/v3/projects/(str:project_slug)/webhooks/(int:webhook_id)/
+
+    **Example request**:
+
+    .. code-block:: bash
+
+        $ curl \
+          -X GET \
+          -H "Authorization: Token <token>" https://app.readthedocs.org/api/v3/projects/pip/webhooks/1/
+
+    **Example response**:
+
+    .. sourcecode:: json
+
+        {
+            "_links": {
+                "_self": "https://app.readthedocs.org/api/v3/projects/pip/webhooks/1/",
+                "project": "https://app.readthedocs.org/api/v3/projects/pip/"
+            },
+            "created": "2026-04-29T10:00:00Z",
+            "events": [
+                "build:failed"
+            ],
+            "modified": "2026-04-29T12:00:00Z",
+            "payload": "{\n  \"build\": \"{{ build.id }}\"\n}",
+            "pk": 1,
+            "project": "pip",
+            "secret": "<secret>",
+            "url": "https://example.com/webhook/"
+        }
+
+    :requestheader Authorization: token to authenticate.
+
+    :statuscode 200: Success
+
+
+Webhooks listing
+++++++++++++++++
+
+.. http:get:: /api/v3/projects/(str:project_slug)/webhooks/
+
+    Retrieve the list of webhooks of this project,
+    each one in the same format as the details above.
+
+    **Example request**:
+
+    .. code-block:: bash
+
+        $ curl \
+          -X GET \
+          -H "Authorization: Token <token>" https://app.readthedocs.org/api/v3/projects/pip/webhooks/
+
+    :requestheader Authorization: token to authenticate.
+
+    :statuscode 200: Success
+
+
+Webhook create
+++++++++++++++
+
+.. http:post:: /api/v3/projects/(str:project_slug)/webhooks/
+
+    The ``payload`` is a string with the JSON document to send.
+    Leave it out to use the default payload.
+    The ``secret`` used to sign the payload is generated for you.
+
+    **Example request**:
+
+    .. code-block:: bash
+
+        $ curl \
+          -X POST \
+          -H "Authorization: Token <token>" https://app.readthedocs.org/api/v3/projects/pip/webhooks/ \
+          -H "Content-Type: application/json" \
+          -d @body.json
+
+    The content of ``body.json`` is like,
+
+    .. sourcecode:: json
+
+        {
+            "url": "https://example.com/webhook/",
+            "events": ["build:triggered", "build:passed", "build:failed"],
+            "payload": "{\"build\": \"{{ build.id }}\", \"event\": \"{{ event }}\"}"
+        }
+
+    The response is the new webhook, in the same format as the details above.
+
+    :requestheader Authorization: token to authenticate.
+
+    :statuscode 201: Webhook created successfully
+    :statuscode 400: Some field is invalid
+
+
+Webhook update
+++++++++++++++
+
+.. http:patch:: /api/v3/projects/(str:project_slug)/webhooks/(int:webhook_id)/
+
+    **Example request**:
+
+    .. code-block:: bash
+
+        $ curl \
+          -X PATCH \
+          -H "Authorization: Token <token>" https://app.readthedocs.org/api/v3/projects/pip/webhooks/1/ \
+          -H "Content-Type: application/json" \
+          -d @body.json
+
+    The content of ``body.json`` is like,
+
+    .. sourcecode:: json
+
+        {
+            "events": ["build:failed"]
+        }
+
+    :requestheader Authorization: token to authenticate.
+
+    :statuscode 204: Webhook updated successfully
+    :statuscode 400: Some field is invalid
+
+
+Webhook delete
+++++++++++++++
+
+.. http:delete:: /api/v3/projects/(str:project_slug)/webhooks/(int:webhook_id)/
+
+    **Example request**:
+
+    .. code-block:: bash
+
+        $ curl \
+          -X DELETE \
+          -H "Authorization: Token <token>" https://app.readthedocs.org/api/v3/projects/pip/webhooks/1/
+
+    :requestheader Authorization: token to authenticate.
+
+    :statuscode 204: Webhook deleted successfully
+
+
 Sharing methods
 ~~~~~~~~~~~~~~~
 

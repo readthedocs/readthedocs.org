@@ -2,10 +2,14 @@
 
 import json
 
+import django_dynamic_fixture as fixture
 from django.urls import reverse
 
 from readthedocs.builds.constants import BUILD_STATE_CANCELLED
 from readthedocs.builds.constants import BUILD_STATE_TRIGGERED
+from readthedocs.projects.models import EmailHook
+from readthedocs.projects.models import WebHook
+from readthedocs.projects.models import WebHookEvent
 
 from .mixins import APIEndpointMixin
 
@@ -45,6 +49,122 @@ class ProjectResourceTestMixin(APIEndpointMixin):
         self.client.credentials(HTTP_AUTHORIZATION=f"Token {self.others_token.key}")
         assert self.client.get(url).status_code == 403
         assert self.client.post(url, {}).status_code == 403
+
+
+class EmailNotificationsEndpointTests(ProjectResourceTestMixin):
+    basename = "projects-email-notifications"
+    lookup_url_kwarg = "emailnotification_pk"
+
+    def setUp(self):
+        super().setUp()
+        self.email = fixture.get(EmailHook, project=self.project, email="docs@example.com")
+
+    def test_permissions(self):
+        self.assert_admin_only(self.list_url())
+
+    def test_list(self):
+        response = self.client.get(self.list_url())
+        assert response.status_code == 200
+        assert [email["email"] for email in response.json()["results"]] == ["docs@example.com"]
+
+    def test_create(self):
+        response = self.client.post(self.list_url(), {"email": "team@example.com"})
+        assert response.status_code == 201
+        assert self.project.emailhook_notifications.filter(email="team@example.com").exists()
+
+    def test_create_existing_email(self):
+        response = self.client.post(self.list_url(), {"email": "docs@example.com"})
+        assert response.status_code == 201
+        assert response.json()["pk"] == self.email.pk
+        assert self.project.emailhook_notifications.count() == 1
+
+    def test_create_invalid_email(self):
+        response = self.client.post(self.list_url(), {"email": "not-an-email"})
+        assert response.status_code == 400
+
+    def test_delete(self):
+        response = self.client.delete(self.detail_url(self.email))
+        assert response.status_code == 204
+        assert not self.project.emailhook_notifications.exists()
+
+
+class WebhooksEndpointTests(ProjectResourceTestMixin):
+    basename = "projects-webhooks"
+    lookup_url_kwarg = "webhook_pk"
+
+    def setUp(self):
+        super().setUp()
+        for name, _ in WebHookEvent.EVENTS:
+            WebHookEvent.objects.get_or_create(name=name)
+        self.webhook = fixture.get(
+            WebHook,
+            project=self.project,
+            url="https://example.com/hook/",
+            payload="{}",
+            events=[WebHookEvent.objects.get(name=WebHookEvent.BUILD_FAILED)],
+        )
+
+    def test_permissions(self):
+        self.assert_admin_only(self.list_url())
+
+    def test_detail(self):
+        response = self.client.get(self.detail_url(self.webhook))
+        assert response.status_code == 200
+        data = response.json()
+        assert data["url"] == "https://example.com/hook/"
+        assert data["events"] == ["build:failed"]
+        assert data["secret"] == self.webhook.secret
+
+    def test_create(self):
+        response = self.client.post(
+            self.list_url(),
+            {
+                "url": "https://example.com/new/",
+                "events": ["build:passed", "build:failed"],
+                "payload": '{"build": "{{ build.id }}"}',
+                "secret": "ignored",
+            },
+            format="json",
+        )
+        assert response.status_code == 201
+        webhook = self.project.webhook_notifications.get(url="https://example.com/new/")
+        assert set(webhook.events.values_list("name", flat=True)) == {
+            "build:passed",
+            "build:failed",
+        }
+        assert webhook.payload == '{\n  "build": "{{ build.id }}"\n}'
+        assert webhook.secret != "ignored"
+        assert response.json()["secret"] == webhook.secret
+
+    def test_create_default_payload(self):
+        response = self.client.post(
+            self.list_url(),
+            {"url": "https://example.com/new/", "events": ["build:failed"]},
+            format="json",
+        )
+        assert response.status_code == 201
+        assert json.loads(response.json()["payload"])["slug"] == "{{ project.slug }}"
+
+    def test_create_invalid(self):
+        response = self.client.post(
+            self.list_url(),
+            {"url": "https://example.com/new/", "events": ["build:unknown"], "payload": "{"},
+            format="json",
+        )
+        assert response.status_code == 400
+        assert set(response.json()) == {"events", "payload"}
+
+    def test_update(self):
+        response = self.client.patch(
+            self.detail_url(self.webhook), {"events": ["build:triggered"]}, format="json"
+        )
+        assert response.status_code == 204
+        assert list(self.webhook.events.values_list("name", flat=True)) == ["build:triggered"]
+
+    def test_delete(self):
+        response = self.client.delete(self.detail_url(self.webhook))
+        assert response.status_code == 204
+        assert not self.project.webhook_notifications.exists()
 
 
 class ProjectActionsTests(ProjectResourceTestMixin):
