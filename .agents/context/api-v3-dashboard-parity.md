@@ -29,13 +29,14 @@ addons configuration, adding and removing translations, and cancelling a build.
 
 - Left out on purpose because API tokens have full access and never expire:
   project maintainers and invitations, project API tokens and account settings.
-- Organization teams, team members and owners live on the branch `claude/api-v3-parity-organizations`,
-  stacked on the base. Only organization owners can use them, like the dashboard. Adding a person
-  goes through the dashboard forms, so someone outside the organization gets an invitation and is
-  never added directly. Whether these endpoints should refuse the full-access user token and wait
-  for scoped tokens is an open question (see below). Also left out: search and traffic analytics reports, removing the HTML of an
-  inactive version, changing a subproject alias, the advertising opt-out, and the integration and
-  webhook exchange logs.
+- Organization teams, team members, owners and pending invitations live on the branch
+  `claude/api-v3-parity-organizations`, stacked on the base. Only organization owners can use them,
+  like the dashboard. Adding a person goes through the dashboard forms, so someone outside the
+  organization gets an invitation and is never added directly.
+- Requests that change who has access are refused when they use the user's API token
+  (`NoUserTokenToGrantAccess`): that token has full access and never expires. They work with a
+  session, and scoped tokens will replace the check. The token plan and this work both recommend
+  this; Eric has not confirmed it yet (see "Open questions").
 - Domains and translations are validated by the dashboard forms (`DomainForm`, `TranslationForm`)
   from inside the serializers, so the DNS checks, limits and translation rules are the same in both.
   The other resources have plain serializers because their forms take text areas and comma separated values.

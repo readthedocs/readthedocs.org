@@ -7,6 +7,7 @@ from .views import NotificationsForUserViewSet
 from .views import NotificationsOrganizationViewSet
 from .views import NotificationsProjectViewSet
 from .views import NotificationsUserViewSet
+from .views import OrganizationsInvitationsViewSet
 from .views import OrganizationsOwnersViewSet
 from .views import OrganizationsTeamsMembersViewSet
 from .views import OrganizationsTeamsViewSet
@@ -165,6 +166,14 @@ organizations.register(
     "owners",
     OrganizationsOwnersViewSet,
     basename="organizations-owners",
+    parents_query_lookups=["organization__slug"],
+)
+
+# allows /api/v3/organizations/<slug>/invitations/
+organizations.register(
+    "invitations",
+    OrganizationsInvitationsViewSet,
+    basename="organizations-invitations",
     parents_query_lookups=["organization__slug"],
 )
 

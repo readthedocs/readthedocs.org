@@ -1,3 +1,6 @@
+from django.utils.translation import gettext_lazy as _
+from rest_framework.authtoken.models import Token
+from rest_framework.permissions import SAFE_METHODS
 from rest_framework.permissions import BasePermission
 
 from readthedocs.api.v3.models import RTDToken
@@ -74,3 +77,17 @@ class HasRTDTokenPermission(BasePermission):
     def has_permission(self, request, view):
         token = request.auth
         return isinstance(token, RTDToken) and token.has_permission(view.token_permission)
+
+
+class NoUserTokenToGrantAccess(BasePermission):
+    """
+    Refuse the user's API token on requests that change who has access.
+
+    That token has full access and never expires,
+    so these changes wait for tokens with limited permissions.
+    """
+
+    message = _("API tokens can't change who has access yet. Use the dashboard instead.")
+
+    def has_permission(self, request, view):
+        return request.method in SAFE_METHODS or not isinstance(request.auth, Token)

@@ -2163,6 +2163,13 @@ Organization teams list
 
 Teams, team members and owners can only be managed by the owners of the organization.
 
+.. note::
+
+   Requests that change who has access to an organization,
+   like adding a team member, are refused when they use an API token.
+   They will be enabled for tokens with limited permissions.
+   Until then, make these changes from the dashboard.
+
 Organization team details
 +++++++++++++++++++++++++
 
@@ -2295,6 +2302,40 @@ Organization owners
 
     :statuscode 204: Removed successfully
     :statuscode 400: The user is the last owner
+
+Organization invitations
+++++++++++++++++++++++++
+
+.. http:get:: /api/v3/organizations/(string:organization_slug)/invitations/
+
+    Retrieve the pending invitations to own the organization or to join one of its teams.
+
+    **Example response**:
+
+    .. sourcecode:: json
+
+       {
+          "count": 1,
+          "next": null,
+          "previous": null,
+          "results": [
+             {
+                "created": "2026-12-30T16:00:00Z",
+                "expiration_date": "2027-01-06T16:00:00Z",
+                "expired": false,
+                "id": 12,
+                "name": "pypa read-only",
+                "to": "writer@example.com",
+                "type": "team"
+             }
+          ]
+       }
+
+.. http:delete:: /api/v3/organizations/(string:organization_slug)/invitations/(int:invitation_id)/
+
+    Revoke an invitation.
+
+    :statuscode 204: Revoked successfully
 
 Remote organizations
 ~~~~~~~~~~~~~~~~~~~~

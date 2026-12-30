@@ -3,7 +3,6 @@ from django.contrib.auth.models import User
 from django.core import mail
 from django.test import override_settings
 from django.urls import reverse
-from rest_framework.authtoken.models import Token
 
 from readthedocs.invitations.models import Invitation
 from readthedocs.organizations.models import Organization
@@ -27,8 +26,11 @@ class OrganizationAccessEndpointTests(APIEndpointMixin):
         )
         self.member = fixture.get(User, username="member")
         self.organization.add_member(self.member, self.team)
-        self.member_token = fixture.get(Token, key="member", user=self.member)
-        self.client.credentials(HTTP_AUTHORIZATION=f"Token {self.token.key}")
+        self.client.force_login(self.me)
+
+    def _url(self, name, **kwargs):
+        kwargs["parent_lookup_organization__slug"] = self.organization.slug
+        return reverse(name, kwargs=kwargs)
 
     def _teams_url(self, team=None):
         kwargs = {"parent_lookup_organization__slug": self.organization.slug}
@@ -68,12 +70,71 @@ class OrganizationAccessEndpointTests(APIEndpointMixin):
                 self.client.logout()
                 assert getattr(self.client, method)(url).status_code == 401
 
-                for token in [self.others_token, self.member_token]:
-                    self.client.credentials(HTTP_AUTHORIZATION=f"Token {token.key}")
+                for user in [self.other, self.member]:
+                    self.client.force_login(user)
                     assert getattr(self.client, method)(url).status_code == 403
 
         assert self.team.members.count() == 1
         assert self.organization.owners.count() == 1
+
+    def test_tokens_cant_change_who_has_access(self):
+        self.client.logout()
+        self.client.credentials(HTTP_AUTHORIZATION=f"Token {self.token.key}")
+        assert self.client.get(self._teams_url()).status_code == 200
+        assert self.client.get(self._members_url()).status_code == 200
+        assert self.client.get(self._owners_url()).status_code == 200
+
+        self.organization.owners.add(self.member)
+        invitation = fixture.get(
+            Invitation, object=self.team, to_user=None, to_email="new@example.com"
+        )
+        requests = [
+            ("post", self._teams_url(), {"name": "Writers", "access": "admin"}),
+            ("patch", self._teams_url("docs"), {"access": "admin"}),
+            ("delete", self._teams_url("docs"), {}),
+            ("post", self._members_url(), {"username_or_email": self.other.username}),
+            ("delete", self._members_url("member"), {}),
+            ("post", self._owners_url(), {"username_or_email": self.other.username}),
+            ("delete", self._owners_url("member"), {}),
+            (
+                "delete",
+                self._url("organizations-invitations-detail", invitation_pk=invitation.pk),
+                {},
+            ),
+        ]
+        for method, url, data in requests:
+            response = getattr(self.client, method)(url, data)
+            assert response.status_code == 403
+            assert "API tokens" in response.json()["detail"]
+
+        self.team.refresh_from_db()
+        assert self.team.access == "readonly"
+        assert self.organization.teams.count() == 1
+        assert self.team.members.count() == 1
+        assert self.organization.owners.count() == 2
+        assert Invitation.objects.count() == 1
+
+    def test_invitations(self):
+        self.client.post(self._members_url(), {"username_or_email": "new@example.com"})
+        self.client.post(self._owners_url(), {"username_or_email": "member"})
+        # An invitation of another organization.
+        fixture.get(Invitation, object=fixture.get(Organization), to_user=self.other)
+
+        response = self.client.get(self._url("organizations-invitations-list"))
+        assert response.status_code == 200
+        results = response.json()["results"]
+        assert [(r["to"], r["type"], r["name"]) for r in results] == [
+            ("new@example.com", "team", "organization docs"),
+            ("member", "organization", self.organization.name),
+        ]
+
+        url = self._url("organizations-invitations-detail", invitation_pk=results[0]["id"])
+        assert self.client.delete(url).status_code == 204
+        assert not Invitation.objects.for_object(self.team).exists()
+
+        theirs = Invitation.objects.get(to_user=self.other)
+        url = self._url("organizations-invitations-detail", invitation_pk=theirs.pk)
+        assert self.client.delete(url).status_code == 404
 
     def test_team_detail(self):
         self.team.projects.add(self.project)

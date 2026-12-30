@@ -1410,6 +1410,18 @@ class TeamMemberCreateSerializer(OrganizationAccessSerializer):
         return {"team": self.context["team"]}
 
 
+class InvitationSerializer(serializers.ModelSerializer):
+    """A pending invitation to a project, an organization or a team."""
+
+    to = serializers.CharField(source="username")
+    type = serializers.CharField(source="object_type")
+    name = serializers.CharField(source="object_name")
+
+    class Meta:
+        model = Invitation
+        fields = ("id", "to", "type", "name", "created", "expiration_date", "expired")
+
+
 class OrganizationOwnerSerializer(serializers.ModelSerializer):
     username = serializers.CharField(source="owner.username")
 

@@ -31,6 +31,7 @@ from rest_framework.viewsets import ReadOnlyModelViewSet
 from rest_framework_extensions.mixins import NestedViewSetMixin
 
 from readthedocs.api.v2.permissions import ReadOnlyPermission
+from readthedocs.audit.models import AuditLog
 from readthedocs.builds.constants import BUILD_FINAL_STATES
 from readthedocs.builds.constants import EXTERNAL
 from readthedocs.builds.models import Build
@@ -39,6 +40,7 @@ from readthedocs.core.utils import cancel_build
 from readthedocs.core.utils import trigger_build
 from readthedocs.core.utils.extend import SettingsOverrideObject
 from readthedocs.core.views.hooks import trigger_sync_versions
+from readthedocs.invitations.models import Invitation
 from readthedocs.notifications.models import Notification
 from readthedocs.oauth.models import RemoteOrganization
 from readthedocs.oauth.models import RemoteRepository
@@ -71,10 +73,12 @@ from .permissions import IsCurrentUser
 from .permissions import IsOrganizationAdmin
 from .permissions import IsOrganizationAdminMember
 from .permissions import IsProjectAdmin
+from .permissions import NoUserTokenToGrantAccess
 from .renderers import AlphabeticalSortedJSONRenderer
 from .serializers import BuildCreateSerializer
 from .serializers import BuildSerializer
 from .serializers import EnvironmentVariableSerializer
+from .serializers import InvitationSerializer
 from .serializers import NotificationSerializer
 from .serializers import OrganizationOwnerCreateSerializer
 from .serializers import OrganizationOwnerSerializer
@@ -838,7 +842,7 @@ class OrganizationResourceViewSetMixin(
 ):
     """Access settings of an organization that only its owners can see and change."""
 
-    permission_classes = [IsAuthenticated & IsOrganizationAdmin]
+    permission_classes = [IsAuthenticated & IsOrganizationAdmin, NoUserTokenToGrantAccess]
 
     def get_serializer_context(self):
         context = super().get_serializer_context()
@@ -922,6 +926,37 @@ class OrganizationsOwnersViewSet(
         if self.get_queryset().count() <= 1:
             raise ValidationError(_("User is the last owner, can't be removed"))
         instance.delete()
+
+
+class InvitationViewSetMixin(ListModelMixin, DestroyModelMixin):
+    """List and revoke the pending invitations of an object, like the dashboard does."""
+
+    model = Invitation
+    serializer_class = InvitationSerializer
+    lookup_field = "pk"
+    lookup_url_kwarg = "invitation_pk"
+
+    def perform_destroy(self, instance):
+        instance.create_audit_log(
+            action=AuditLog.INVITATION_REVOKED,
+            request=self.request,
+            user=self.request.user,
+        )
+        instance.delete()
+
+
+class OrganizationsInvitationsViewSet(
+    OrganizationResourceViewSetMixin,
+    InvitationViewSetMixin,
+    GenericViewSet,
+):
+    def get_queryset(self):
+        """Invitations to own the organization or to join one of its teams."""
+        organization = self._get_parent_organization()
+        queryset = Invitation.objects.for_object(organization)
+        for team in organization.teams.all():
+            queryset |= Invitation.objects.for_object(team)
+        return queryset.select_related("to_user", "content_type").order_by("pk")
 
 
 class NotificationsOrganizationViewSet(
