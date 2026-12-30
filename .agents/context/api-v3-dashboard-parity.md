@@ -14,6 +14,10 @@ addons configuration, adding and removing translations, and cancelling a build.
 ### Eric
 
 - API v3 should reach parity with what the dashboard can do, so the MCP server can be built on top of it.
+- The work ships as a small base pull request plus one per area (domains, notifications,
+  integrations, automation rules, addons), each stacked on the base (2026-12-30). Eric picked this
+  over one 2,200-line pull request so reviews stay at 15 to 20 minutes and can be shared out;
+  it also matches "one area at a time" in the MCP design doc (readthedocs.org#13563).
 - Deleting a project is not in the API for now (2026-12-30). API tokens have full access and never
   expire, so a leaked token or a confused agent could delete every project a user administers.
   It was built and removed; Eric picked "Leave delete out for now" over requiring the slug in the
