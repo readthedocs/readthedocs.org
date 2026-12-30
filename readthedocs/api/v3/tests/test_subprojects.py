@@ -515,3 +515,149 @@ class SubprojectsEndpointTests(APIEndpointMixin):
         response = self.client.delete(url)
         self.assertEqual(response.status_code, 204)
         self.assertEqual(self.project.subprojects.count(), 0)
+
+    def _get_subproject_detail_url(self, alias):
+        return reverse(
+            "projects-subprojects-detail",
+            kwargs={
+                "parent_lookup_parent__slug": self.project.slug,
+                "alias_slug": alias,
+            },
+        )
+
+    def test_projects_subprojects_detail_patch(self):
+        url = self._get_subproject_detail_url(self.project_relationship.alias)
+        data = {"alias": "new-alias"}
+
+        self.client.logout()
+        response = self.client.patch(url, data)
+        assert response.status_code == 401
+
+        self.client.credentials(HTTP_AUTHORIZATION=f"Token {self.others_token.key}")
+        response = self.client.patch(url, data)
+        assert response.status_code == 403
+
+        self.client.credentials(HTTP_AUTHORIZATION=f"Token {self.token.key}")
+        response = self.client.patch(url, data)
+        assert response.status_code == 200
+
+        self.project_relationship.refresh_from_db()
+        assert self.project_relationship.alias == "new-alias"
+        assert self.project_relationship.child == self.subproject
+
+        expected_response = self._get_response_dict("projects-subprojects-detail")
+        expected_response["alias"] = "new-alias"
+        expected_response["_links"]["_self"] = (
+            "https://readthedocs.org/api/v3/projects/project/subprojects/new-alias/"
+        )
+        expected_response["child"]["urls"]["documentation"] = (
+            "http://project.readthedocs.io/projects/new-alias/en/latest/"
+        )
+        assert response.json() == expected_response
+
+    def test_projects_subprojects_detail_put(self):
+        url = self._get_subproject_detail_url(self.project_relationship.alias)
+        self.client.credentials(HTTP_AUTHORIZATION=f"Token {self.token.key}")
+        response = self.client.put(url, {"alias": "new-alias"})
+        assert response.status_code == 200
+        self.project_relationship.refresh_from_db()
+        assert self.project_relationship.alias == "new-alias"
+
+    def test_projects_subprojects_detail_put_without_alias(self):
+        self.project_relationship.alias = "custom-alias"
+        self.project_relationship.save()
+        url = self._get_subproject_detail_url("custom-alias")
+        self.client.credentials(HTTP_AUTHORIZATION=f"Token {self.token.key}")
+
+        # A full update without an alias keeps the current one too.
+        response = self.client.put(url, {}, format="json")
+        assert response.status_code == 200
+        self.project_relationship.refresh_from_db()
+        assert self.project_relationship.alias == "custom-alias"
+
+    def test_projects_subprojects_detail_patch_without_alias(self):
+        self.project_relationship.alias = "custom-alias"
+        self.project_relationship.save()
+        url = self._get_subproject_detail_url("custom-alias")
+        self.client.credentials(HTTP_AUTHORIZATION=f"Token {self.token.key}")
+
+        # A partial update without an alias keeps the current one.
+        response = self.client.patch(url, {}, format="json")
+        assert response.status_code == 200
+        self.project_relationship.refresh_from_db()
+        assert self.project_relationship.alias == "custom-alias"
+
+        # An empty alias resets it to the child's slug, like on creation.
+        response = self.client.patch(url, {"alias": None}, format="json")
+        assert response.status_code == 200
+        self.project_relationship.refresh_from_db()
+        assert self.project_relationship.alias == self.subproject.slug
+
+    def test_projects_subprojects_detail_patch_child_is_not_editable(self):
+        newproject = self._create_new_project()
+        url = self._get_subproject_detail_url(self.project_relationship.alias)
+        self.client.credentials(HTTP_AUTHORIZATION=f"Token {self.token.key}")
+        response = self.client.patch(url, {"child": newproject.slug, "alias": "new-alias"})
+        assert response.status_code == 200
+        self.project_relationship.refresh_from_db()
+        assert self.project_relationship.child == self.subproject
+        assert self.project_relationship.alias == "new-alias"
+
+    def test_projects_subprojects_detail_patch_same_alias(self):
+        url = self._get_subproject_detail_url(self.project_relationship.alias)
+        self.client.credentials(HTTP_AUTHORIZATION=f"Token {self.token.key}")
+        response = self.client.patch(url, {"alias": self.project_relationship.alias})
+        assert response.status_code == 200
+
+    def test_projects_subprojects_detail_patch_unique_alias(self):
+        newproject = self._create_new_project()
+        self.project.add_subproject(newproject, alias="taken")
+        url = self._get_subproject_detail_url(self.project_relationship.alias)
+        self.client.credentials(HTTP_AUTHORIZATION=f"Token {self.token.key}")
+        response = self.client.patch(url, {"alias": "taken"})
+        assert response.status_code == 400
+        assert "A subproject with this alias already exists" in response.json()["alias"]
+        self.project_relationship.refresh_from_db()
+        assert self.project_relationship.alias == "subproject"
+
+    def test_projects_subprojects_detail_patch_invalid_alias(self):
+        url = self._get_subproject_detail_url(self.project_relationship.alias)
+        self.client.credentials(HTTP_AUTHORIZATION=f"Token {self.token.key}")
+        for alias in ["alias with spaces", "alias.with.periods", "alias!special$"]:
+            response = self.client.patch(url, {"alias": alias})
+            assert response.status_code == 400, f"Alias '{alias}' should be invalid"
+        self.project_relationship.refresh_from_db()
+        assert self.project_relationship.alias == "subproject"
+
+    def test_projects_subprojects_detail_patch_slash_in_alias(self):
+        url = self._get_subproject_detail_url(self.project_relationship.alias)
+        self.client.credentials(HTTP_AUTHORIZATION=f"Token {self.token.key}")
+        response = self.client.patch(url, {"alias": "api/python"})
+        assert response.status_code == 400
+
+        get(
+            Feature,
+            feature_id=Feature.ALLOW_SLASHES_IN_SUBPROJECT_ALIAS,
+            projects=[self.project],
+        )
+        response = self.client.patch(url, {"alias": "api/python"})
+        assert response.status_code == 200
+        assert response.json()["alias"] == "api/python"
+
+    def test_projects_subprojects_detail_patch_others_project(self):
+        newproject = self._create_new_project()
+        project_relationship = self.others_project.add_subproject(newproject)
+        self.client.credentials(HTTP_AUTHORIZATION=f"Token {self.token.key}")
+        response = self.client.patch(
+            reverse(
+                "projects-subprojects-detail",
+                kwargs={
+                    "parent_lookup_parent__slug": self.others_project.slug,
+                    "alias_slug": project_relationship.alias,
+                },
+            ),
+            {"alias": "new-alias"},
+        )
+        assert response.status_code == 403
+        project_relationship.refresh_from_db()
+        assert project_relationship.alias == newproject.slug
