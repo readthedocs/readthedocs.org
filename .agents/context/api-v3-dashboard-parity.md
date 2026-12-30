@@ -22,12 +22,18 @@ addons configuration, adding and removing translations, and cancelling a build.
   expire, so a leaked token or a confused agent could delete every project a user administers.
   It was built and removed; Eric picked "Leave delete out for now" over requiring the slug in the
   body or shipping it as is. It can come back once tokens can be read-only or expire.
+- Read the Docs for Business is fully supported: "Yea fully support business. Why wouldn't we?"
+  (2026-12-30). Every area has to pass under the Business settings too.
 
 ## Implementer's calls
 
-- Scope is project settings only. Left out on purpose because API tokens have full access and never expire:
-  project maintainers and invitations, project API tokens, organization owners, teams and members,
-  and account settings. Also left out: search and traffic analytics reports, removing the HTML of an
+- Left out on purpose because API tokens have full access and never expire:
+  project maintainers and invitations, project API tokens and account settings.
+- Organization teams, team members and owners live on the branch `claude/api-v3-parity-organizations`,
+  stacked on the base. Only organization owners can use them, like the dashboard. Adding a person
+  goes through the dashboard forms, so someone outside the organization gets an invitation and is
+  never added directly. Whether these endpoints should refuse the full-access user token and wait
+  for scoped tokens is an open question (see below). Also left out: search and traffic analytics reports, removing the HTML of an
   inactive version, changing a subproject alias, the advertising opt-out, and the integration and
   webhook exchange logs.
 - Domains and translations are validated by the dashboard forms (`DomainForm`, `TranslationForm`)
@@ -44,7 +50,17 @@ addons configuration, adding and removing translations, and cancelling a build.
 - GitHub App integrations are listed but can't be deleted or synced (403), the dashboard returns 404.
 - Automation rule priority is read-only, the `move` action changes it, as in the dashboard.
 
+## Open questions
+
+- Should the endpoints that grant access (team members, owners, team projects) refuse the old
+  full-access user token and only accept a scoped token once those exist? The token plan
+  recommends it; Eric has not answered.
+
 ## Known gaps
+
+- Organizations: editing the organization itself (name, email, description, URL) and listing or
+  revoking pending invitations are not in the API. The organization detail view lives in
+  readthedocs-corporate, so the edit needs a change there.
 
 - `PATCH /projects/<slug>/` doesn't expose `search_indexing_enabled` and `n_consecutive_failed_builds`,
   the dashboard only shows them in some states.

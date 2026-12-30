@@ -4,6 +4,7 @@ import urllib
 from django.conf import settings
 from django.contrib.auth.models import User
 from django.db.models import Q
+from django.forms.models import model_to_dict
 from django.urls import reverse
 from django.utils.translation import gettext as _
 from rest_flex_fields import FlexFieldsModelSerializer
@@ -24,12 +25,18 @@ from readthedocs.core.permissions import AdminPermission
 from readthedocs.core.resolver import Resolver
 from readthedocs.core.utils import slugify
 from readthedocs.core.utils.extend import SettingsOverrideObject
+from readthedocs.invitations.models import Invitation
 from readthedocs.notifications.messages import registry
 from readthedocs.notifications.models import Notification
 from readthedocs.oauth.models import RemoteOrganization
 from readthedocs.oauth.models import RemoteRepository
+from readthedocs.organizations.forms import OrganizationOwnerForm
+from readthedocs.organizations.forms import OrganizationTeamBasicForm
+from readthedocs.organizations.forms import OrganizationTeamMemberForm
 from readthedocs.organizations.models import Organization
+from readthedocs.organizations.models import OrganizationOwner
 from readthedocs.organizations.models import Team
+from readthedocs.organizations.models import TeamMember
 from readthedocs.projects.constants import LANGUAGES
 from readthedocs.projects.constants import PROGRAMMING_LANGUAGES
 from readthedocs.projects.forms import TranslationForm
@@ -1314,11 +1321,14 @@ class OrganizationLinksSerializer(BaseLinksSerializer):
 
 
 class TeamSerializer(FlexFieldsModelSerializer):
-    # TODO: add ``projects`` as flex field when we have a
-    # /organizations/<slug>/teams/<slug>/projects endpoint
-
-    created = serializers.DateTimeField(source="pub_date")
-    modified = serializers.DateTimeField(source="modified_date")
+    created = serializers.DateTimeField(source="pub_date", read_only=True)
+    modified = serializers.DateTimeField(source="modified_date", read_only=True)
+    projects = serializers.SlugRelatedField(
+        many=True,
+        slug_field="slug",
+        queryset=Project.objects.all(),
+        required=False,
+    )
 
     class Meta:
         model = Team
@@ -1328,11 +1338,92 @@ class TeamSerializer(FlexFieldsModelSerializer):
             "created",
             "modified",
             "access",
+            "projects",
         )
+        read_only_fields = ("slug",)
 
         expandable_fields = {
             "members": (UserSerializer, {"many": True}),
         }
+
+    def validate_projects(self, projects):
+        organization = self.context["organization"]
+        allowed = set(organization.projects.values_list("pk", flat=True))
+        if any(project.pk not in allowed for project in projects):
+            raise serializers.ValidationError(_("Project does not belong to the organization."))
+        return projects
+
+    def validate(self, attrs):
+        """Validate the team with the form from the dashboard."""
+        form_class = OrganizationTeamBasicForm
+        data = {}
+        if self.instance:
+            data = model_to_dict(self.instance, fields=form_class._meta.fields)
+        data.update({key: value for key, value in attrs.items() if key != "projects"})
+        self.form = form_class(
+            data,
+            instance=self.instance,
+            organization=self.context["organization"],
+        )
+        if not self.form.is_valid():
+            raise_form_errors(self.form)
+        return attrs
+
+    def save(self, **kwargs):
+        self.instance = self.form.save()
+        if "projects" in self.validated_data:
+            self.instance.projects.set(self.validated_data["projects"])
+        return self.instance
+
+
+class OrganizationAccessSerializer(serializers.Serializer):
+    """Add an owner or a team member the same way the dashboard does."""
+
+    username_or_email = serializers.CharField(write_only=True)
+    invited = serializers.BooleanField(read_only=True)
+
+    form_class = None
+
+    def validate(self, attrs):
+        self.form = self.form_class(attrs, request=self.context["request"], **self.form_kwargs())
+        if not self.form.is_valid():
+            raise_form_errors(self.form)
+        return attrs
+
+    def save(self, **kwargs):
+        result = self.form.save()
+        self.instance = {"invited": isinstance(result, Invitation)}
+        return self.instance
+
+
+class OrganizationOwnerCreateSerializer(OrganizationAccessSerializer):
+    form_class = OrganizationOwnerForm
+
+    def form_kwargs(self):
+        return {"organization": self.context["organization"]}
+
+
+class TeamMemberCreateSerializer(OrganizationAccessSerializer):
+    form_class = OrganizationTeamMemberForm
+
+    def form_kwargs(self):
+        return {"team": self.context["team"]}
+
+
+class OrganizationOwnerSerializer(serializers.ModelSerializer):
+    username = serializers.CharField(source="owner.username")
+
+    class Meta:
+        model = OrganizationOwner
+        fields = ("username",)
+
+
+class TeamMemberSerializer(serializers.ModelSerializer):
+    username = serializers.CharField(source="member.username")
+
+    class Meta:
+        model = TeamMember
+        fields = ("username",)
 
 
 class OrganizationSerializer(serializers.ModelSerializer):

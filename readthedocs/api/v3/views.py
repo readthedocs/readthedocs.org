@@ -4,12 +4,15 @@ from django.contrib.contenttypes.models import ContentType
 from django.db.models import Exists
 from django.db.models import OuterRef
 from django.db.models import Prefetch
+from django.shortcuts import get_object_or_404
+from django.utils.translation import gettext as _
 from rest_flex_fields import is_expanded
 from rest_flex_fields.views import FlexFieldsMixin
 from rest_framework import status
 from rest_framework.authentication import SessionAuthentication
 from rest_framework.authentication import TokenAuthentication
 from rest_framework.decorators import action
+from rest_framework.exceptions import ValidationError
 from rest_framework.metadata import SimpleMetadata
 from rest_framework.mixins import CreateModelMixin
 from rest_framework.mixins import DestroyModelMixin
@@ -41,7 +44,9 @@ from readthedocs.oauth.models import RemoteOrganization
 from readthedocs.oauth.models import RemoteRepository
 from readthedocs.oauth.models import RemoteRepositoryRelation
 from readthedocs.organizations.models import Organization
+from readthedocs.organizations.models import OrganizationOwner
 from readthedocs.organizations.models import Team
+from readthedocs.organizations.models import TeamMember
 from readthedocs.projects.constants import SUBPROJECT_ALIAS_REGEX
 from readthedocs.projects.models import Domain
 from readthedocs.projects.models import EnvironmentVariable
@@ -71,6 +76,8 @@ from .serializers import BuildCreateSerializer
 from .serializers import BuildSerializer
 from .serializers import EnvironmentVariableSerializer
 from .serializers import NotificationSerializer
+from .serializers import OrganizationOwnerCreateSerializer
+from .serializers import OrganizationOwnerSerializer
 from .serializers import OrganizationSerializer
 from .serializers import ProjectCreateSerializer
 from .serializers import ProjectSerializer
@@ -82,6 +89,8 @@ from .serializers import RemoteRepositorySerializer
 from .serializers import SubprojectCreateSerializer
 from .serializers import SubprojectDestroySerializer
 from .serializers import SubprojectSerializer
+from .serializers import TeamMemberCreateSerializer
+from .serializers import TeamMemberSerializer
 from .serializers import TeamSerializer
 from .serializers import TranslationCreateSerializer
 from .serializers import UserSerializer
@@ -822,22 +831,97 @@ class OrganizationsProjectsViewSet(
         return f"Organizations Projects {self.suffix}"
 
 
-class OrganizationsTeamsViewSet(
+class OrganizationResourceViewSetMixin(
     APIv3Settings,
     NestedViewSetMixin,
     OrganizationQuerySetMixin,
+):
+    """Access settings of an organization that only its owners can see and change."""
+
+    permission_classes = [IsAuthenticated & IsOrganizationAdmin]
+
+    def get_serializer_context(self):
+        context = super().get_serializer_context()
+        context["organization"] = self._get_parent_organization()
+        return context
+
+
+class OrganizationsTeamsViewSet(
+    OrganizationResourceViewSetMixin,
     FlexFieldsMixin,
-    ListModelMixin,
-    GenericViewSet,
+    UpdateMixin,
+    ModelViewSet,
 ):
     model = Team
     serializer_class = TeamSerializer
-    permission_classes = [IsAuthenticated & IsOrganizationAdmin]
+    lookup_field = "slug"
+    lookup_url_kwarg = "team_slug"
     permit_list_expands = ["members"]
 
     def get_queryset(self):
         organization = self._get_parent_organization()
         return organization.teams.all()
+
+
+class OrganizationsTeamsMembersViewSet(
+    OrganizationResourceViewSetMixin,
+    ListModelMixin,
+    CreateModelMixin,
+    DestroyModelMixin,
+    GenericViewSet,
+):
+    model = TeamMember
+    lookup_field = "member__username"
+    lookup_url_kwarg = "member_username"
+
+    def _get_parent_team(self):
+        return get_object_or_404(
+            self._get_parent_organization().teams,
+            slug=self.kwargs["parent_lookup_team__slug"],
+        )
+
+    def get_queryset(self):
+        return TeamMember.objects.filter(
+            team=self._get_parent_team(),
+            member__isnull=False,
+        ).select_related("member")
+
+    def get_serializer_class(self):
+        if self.action == "create":
+            return TeamMemberCreateSerializer
+        return TeamMemberSerializer
+
+    def get_serializer_context(self):
+        context = super().get_serializer_context()
+        context["team"] = self._get_parent_team()
+        return context
+
+
+class OrganizationsOwnersViewSet(
+    OrganizationResourceViewSetMixin,
+    ListModelMixin,
+    CreateModelMixin,
+    DestroyModelMixin,
+    GenericViewSet,
+):
+    model = OrganizationOwner
+    lookup_field = "owner__username"
+    lookup_url_kwarg = "owner_username"
+
+    def get_queryset(self):
+        return OrganizationOwner.objects.filter(
+            organization=self._get_parent_organization(),
+        ).select_related("owner")
+
+    def get_serializer_class(self):
+        if self.action == "create":
+            return OrganizationOwnerCreateSerializer
+        return OrganizationOwnerSerializer
+
+    def perform_destroy(self, instance):
+        if self.get_queryset().count() <= 1:
+            raise ValidationError(_("User is the last owner, can't be removed"))
+        instance.delete()
 
 
 class NotificationsOrganizationViewSet(

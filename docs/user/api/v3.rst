@@ -2161,6 +2161,141 @@ Organization teams list
     :query string expand: Add additional fields in the response.
                           Allowed values are: ``members``.
 
+Teams, team members and owners can only be managed by the owners of the organization.
+
+Organization team details
++++++++++++++++++++++++++
+
+.. http:get:: /api/v3/organizations/(string:organization_slug)/teams/(string:team_slug)/
+
+    Retrieve a team, including the slugs of the projects it has access to.
+
+    **Example response**:
+
+    .. sourcecode:: json
+
+       {
+          "access": "readonly",
+          "created": "2024-07-01T21:19:55.593815Z",
+          "modified": "2024-07-01T21:19:55.593829Z",
+          "name": "Read Only",
+          "projects": ["pypa-pip"],
+          "slug": "read-only"
+       }
+
+Organization team create
+++++++++++++++++++++++++
+
+.. http:post:: /api/v3/organizations/(string:organization_slug)/teams/
+
+    Create a team.
+
+    **Example request**:
+
+    .. sourcecode:: bash
+
+        $ curl \
+          -X POST \
+          -H "Authorization: Token <token>" https://app.readthedocs.com/api/v3/organizations/pypa/teams/ \
+          -H "Content-Type: application/json" \
+          -d @body.json
+
+    The content of ``body.json`` is like,
+
+    .. sourcecode:: json
+
+       {
+          "name": "Writers",
+          "access": "readonly",
+          "projects": ["pypa-pip"]
+       }
+
+    :<json string name: Name of the team.
+    :<json string access: ``readonly`` or ``admin``.
+    :<json array projects: Slugs of the projects of the organization the team has access to. Optional.
+
+    :statuscode 201: Team created successfully
+    :statuscode 400: Some field is invalid
+
+Organization team update
+++++++++++++++++++++++++
+
+.. http:patch:: /api/v3/organizations/(string:organization_slug)/teams/(string:team_slug)/
+
+    Update the name, access or projects of a team.
+    ``projects`` replaces the whole list.
+
+    :statuscode 204: Updated successfully
+
+Organization team delete
+++++++++++++++++++++++++
+
+.. http:delete:: /api/v3/organizations/(string:organization_slug)/teams/(string:team_slug)/
+
+    Delete a team. Its members lose the access the team gave them.
+
+    :statuscode 204: Deleted successfully
+
+Organization team members
++++++++++++++++++++++++++
+
+.. http:get:: /api/v3/organizations/(string:organization_slug)/teams/(string:team_slug)/members/
+
+    Retrieve the members of a team.
+
+    **Example response**:
+
+    .. sourcecode:: json
+
+       {
+          "count": 1,
+          "next": null,
+          "previous": null,
+          "results": [{"username": "dstufft"}]
+       }
+
+.. http:post:: /api/v3/organizations/(string:organization_slug)/teams/(string:team_slug)/members/
+
+    Add a member to a team.
+    A user that already belongs to the organization is added right away.
+    Anyone else gets an invitation by email and joins when they accept it.
+
+    :<json string username_or_email: Username or email address of the person to add.
+    :>json boolean invited: ``true`` when an invitation was sent, ``false`` when the user was added.
+
+    :statuscode 201: Member added or invitation sent
+    :statuscode 400: The user doesn't exist or is already a member
+
+.. http:delete:: /api/v3/organizations/(string:organization_slug)/teams/(string:team_slug)/members/(string:username)/
+
+    Remove a member from a team.
+
+    :statuscode 204: Removed successfully
+
+Organization owners
++++++++++++++++++++
+
+.. http:get:: /api/v3/organizations/(string:organization_slug)/owners/
+
+    Retrieve the owners of an organization.
+
+.. http:post:: /api/v3/organizations/(string:organization_slug)/owners/
+
+    Invite a user to be an owner of the organization.
+    They become an owner when they accept the invitation.
+
+    :<json string username_or_email: Username or email address of an existing user.
+
+    :statuscode 201: Invitation sent
+    :statuscode 400: The user doesn't exist or is already an owner
+
+.. http:delete:: /api/v3/organizations/(string:organization_slug)/owners/(string:username)/
+
+    Remove an owner. The last owner can't be removed.
+
+    :statuscode 204: Removed successfully
+    :statuscode 400: The user is the last owner
+
 Remote organizations
 ~~~~~~~~~~~~~~~~~~~~
 
