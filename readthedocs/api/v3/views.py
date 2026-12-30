@@ -47,6 +47,7 @@ from readthedocs.projects.models import Domain
 from readthedocs.projects.models import EnvironmentVariable
 from readthedocs.projects.models import Project
 from readthedocs.projects.models import ProjectRelationship
+from readthedocs.projects.tasks.utils import clean_project_resources
 from readthedocs.projects.views.mixins import ProjectImportMixin
 from readthedocs.redirects.models import Redirect
 
@@ -424,6 +425,20 @@ class VersionsViewSet(
 
         version.post_save(was_active=was_active, was_uploaded=was_uploaded)
         return result
+
+    @action(detail=True, methods=["post"], url_path="delete-html")
+    def delete_html(self, request, **kwargs):
+        """Delete the built documentation of a version that isn't active."""
+        version = self.get_object()
+        if version.active:
+            return Response(
+                data={"error": "Can't delete HTML for an active version."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        version.built = False
+        version.save()
+        clean_project_resources(version.project, version)
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
     def get_queryset(self):
         """Overridden to allow internal versions only.

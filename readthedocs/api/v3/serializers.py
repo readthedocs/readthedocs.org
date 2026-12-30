@@ -796,6 +796,7 @@ class ProjectUpdateSerializerBase(TaggitSerializer, serializers.ModelSerializer)
             "tags",
             "git_checkout_command",
             "show_build_overview_in_comment",
+            "allow_promos",
             # Advanced Settings -> General Settings
             "default_version",
             "default_branch",

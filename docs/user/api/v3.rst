@@ -488,8 +488,11 @@ Project update
             "privacy_level": "public",
             "external_builds_privacy_level": "public",
             "show_build_overview_in_comment": true,
-            "git_checkout_command": null
+            "git_checkout_command": null,
+            "allow_promos": true
         }
+
+    Set ``allow_promos`` to ``false`` to opt the project out of advertising.
 
     .. note::
 
@@ -719,6 +722,17 @@ Version update
 
        You can't change the slug of versions managed by Read the Docs,
        like ``latest`` and ``stable``.
+
+Version HTML delete
++++++++++++++++++++
+
+.. http:post:: /api/v3/projects/(string:project_slug)/versions/(string:version_slug)/delete-html/
+
+    Delete the built documentation of a version that isn't active.
+
+    :statuscode 204: Deleted successfully
+    :statuscode 400: The version is active
+
 
 Builds
 ~~~~~~
