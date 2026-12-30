@@ -32,7 +32,9 @@ from readthedocs.organizations.models import Organization
 from readthedocs.organizations.models import Team
 from readthedocs.projects.constants import LANGUAGES
 from readthedocs.projects.constants import PROGRAMMING_LANGUAGES
+from readthedocs.projects.forms import DomainForm
 from readthedocs.projects.forms import TranslationForm
+from readthedocs.projects.models import Domain
 from readthedocs.projects.models import EnvironmentVariable
 from readthedocs.projects.models import Project
 from readthedocs.projects.models import ProjectRelationship
@@ -41,6 +43,8 @@ from readthedocs.projects.validators import validate_subproject_alias
 from readthedocs.redirects.constants import TYPE_CHOICES as REDIRECT_TYPE_CHOICES
 from readthedocs.redirects.models import Redirect
 from readthedocs.redirects.validators import validate_redirect
+from readthedocs.subscriptions.constants import TYPE_CNAME
+from readthedocs.subscriptions.products import get_feature
 
 
 class UserSerializer(serializers.ModelSerializer):
@@ -1475,6 +1479,69 @@ class ProjectResourceLinksSerializer(BaseLinksSerializer):
     def get_project(self, obj):
         path = reverse("projects-detail", kwargs={"project_slug": obj.project.slug})
         return self._absolute_url(path)
+
+
+class DomainLinksSerializer(ProjectResourceLinksSerializer):
+    basename = "projects-domains"
+    lookup_url_kwarg = "domain_pk"
+
+
+class DomainSerializer(serializers.ModelSerializer):
+    """
+    Custom domain of a project.
+
+    Validation is done by the dashboard form, so both apply the same rules.
+    """
+
+    project = serializers.SlugRelatedField(slug_field="slug", read_only=True)
+    _links = DomainLinksSerializer(source="*", read_only=True)
+
+    class Meta:
+        model = Domain
+        fields = [
+            "pk",
+            "created",
+            "modified",
+            "project",
+            "domain",
+            "canonical",
+            "https",
+            "ssl_status",
+            "_links",
+        ]
+        read_only_fields = ["ssl_status"]
+        # The form validates the domain.
+        extra_kwargs = {"domain": {"validators": []}}
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # Like in the dashboard, the domain can't be changed after it's created,
+        # and HTTPS can only be changed for existing domains.
+        if self.instance is None:
+            self.fields["https"].read_only = True
+        else:
+            self.fields["domain"].read_only = True
+
+    def validate(self, attrs):
+        project = self.context["project"]
+        if not get_feature(project, feature_type=TYPE_CNAME) or project.superproject:
+            raise serializers.ValidationError(_("Custom domains are not allowed on this project."))
+
+        data = attrs
+        if self.instance:
+            data = {"canonical": self.instance.canonical, "https": self.instance.https, **attrs}
+        self.form = DomainForm(data, instance=self.instance, project=project)
+        if not self.form.is_valid():
+            raise_form_errors(self.form)
+        return attrs
+
+    def create(self, validated_data):
+        return self.form.save()
+
+    def update(self, instance, validated_data):
+        domain = self.form.save()
+        domain.restart_validation_process()
+        return domain
 
 
 class TranslationCreateSerializer(serializers.Serializer):

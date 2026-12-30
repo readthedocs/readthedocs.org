@@ -69,6 +69,7 @@ from .permissions import IsProjectAdmin
 from .renderers import AlphabeticalSortedJSONRenderer
 from .serializers import BuildCreateSerializer
 from .serializers import BuildSerializer
+from .serializers import DomainSerializer
 from .serializers import EnvironmentVariableSerializer
 from .serializers import NotificationSerializer
 from .serializers import OrganizationSerializer
@@ -695,6 +696,12 @@ class ProjectResourceViewSetMixin(
 
     def perform_create(self, serializer):
         serializer.save(project=self._get_parent_project())
+
+
+class DomainsViewSet(ProjectResourceViewSetMixin, UpdateMixin, ModelViewSet):
+    model = Domain
+    lookup_url_kwarg = "domain_pk"
+    serializer_class = DomainSerializer
 
 
 class RemoteRepositoryViewSet(

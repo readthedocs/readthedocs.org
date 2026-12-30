@@ -1,6 +1,7 @@
 from .routers import DefaultRouterWithNesting
 from .views import BuildsCreateViewSet
 from .views import BuildsViewSet
+from .views import DomainsViewSet
 from .views import EnvironmentVariablesViewSet
 from .views import NotificationsBuildViewSet
 from .views import NotificationsForUserViewSet
@@ -109,6 +110,15 @@ projects.register(
     r"environmentvariables",
     EnvironmentVariablesViewSet,
     basename="projects-environmentvariables",
+    parents_query_lookups=["project__slug"],
+)
+
+# allows /api/v3/projects/pip/domains/
+# allows /api/v3/projects/pip/domains/1053/
+projects.register(
+    r"domains",
+    DomainsViewSet,
+    basename="projects-domains",
     parents_query_lookups=["project__slug"],
 )
 
