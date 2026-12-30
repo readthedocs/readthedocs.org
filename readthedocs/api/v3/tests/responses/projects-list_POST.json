@@ -1,6 +1,7 @@
 {
     "_links": {
         "_self": "https://readthedocs.org/api/v3/projects/test-project/",
+        "addons": "https://readthedocs.org/api/v3/projects/test-project/addons/",
         "builds": "https://readthedocs.org/api/v3/projects/test-project/builds/",
         "environmentvariables": "https://readthedocs.org/api/v3/projects/test-project/environmentvariables/",
         "notifications": "https://readthedocs.org/api/v3/projects/test-project/notifications/",

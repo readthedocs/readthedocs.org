@@ -1,0 +1,32 @@
+{
+  "_links": {
+    "_self": "https://readthedocs.org/api/v3/projects/project/addons/",
+    "project": "https://readthedocs.org/api/v3/projects/project/"
+  },
+  "analytics_enabled": false,
+  "created": "2019-04-29T10:00:00Z",
+  "customscript_enabled": false,
+  "customscript_src": null,
+  "doc_diff_enabled": true,
+  "enabled": true,
+  "filetreediff_enabled": true,
+  "filetreediff_ignored_files": null,
+  "flyout_enabled": true,
+  "flyout_position": null,
+  "flyout_sorting": "semver-readthedocs-compatible",
+  "flyout_sorting_custom_pattern": null,
+  "flyout_sorting_latest_stable_at_beginning": true,
+  "hotkeys_enabled": true,
+  "linkpreviews_enabled": false,
+  "linkpreviews_selector": null,
+  "modified": "2019-04-29T12:00:00Z",
+  "notifications_enabled": true,
+  "notifications_show_on_external": false,
+  "notifications_show_on_latest": true,
+  "notifications_show_on_non_stable": true,
+  "options_base_version": null,
+  "options_root_selector": null,
+  "project": "project",
+  "search_enabled": true,
+  "search_show_subprojects_filter": true
+}

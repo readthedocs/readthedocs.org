@@ -31,6 +31,7 @@ from readthedocs.api.v2.permissions import ReadOnlyPermission
 from readthedocs.builds.constants import EXTERNAL
 from readthedocs.builds.models import Build
 from readthedocs.builds.models import Version
+from readthedocs.core.history import set_change_reason
 from readthedocs.core.utils import trigger_build
 from readthedocs.core.utils.extend import SettingsOverrideObject
 from readthedocs.core.views.hooks import trigger_sync_versions
@@ -41,6 +42,7 @@ from readthedocs.oauth.models import RemoteRepositoryRelation
 from readthedocs.organizations.models import Organization
 from readthedocs.organizations.models import Team
 from readthedocs.projects.constants import SUBPROJECT_ALIAS_REGEX
+from readthedocs.projects.models import AddonsConfig
 from readthedocs.projects.models import Domain
 from readthedocs.projects.models import EnvironmentVariable
 from readthedocs.projects.models import Project
@@ -65,6 +67,7 @@ from .permissions import IsOrganizationAdmin
 from .permissions import IsOrganizationAdminMember
 from .permissions import IsProjectAdmin
 from .renderers import AlphabeticalSortedJSONRenderer
+from .serializers import AddonsConfigSerializer
 from .serializers import BuildCreateSerializer
 from .serializers import BuildSerializer
 from .serializers import EnvironmentVariableSerializer
@@ -140,7 +143,7 @@ class ProjectsViewSetBase(
         if self.action in ("create", "list"):
             permission_classes = [IsAuthenticated]
         # Actions that change the state of the project require admin permissions on the project.
-        elif self.action in ("update", "partial_update", "destroy", "sync_versions"):
+        elif self.action in ("update", "partial_update", "destroy", "sync_versions", "addons"):
             permission_classes = [IsAuthenticated & IsProjectAdmin]
         # Any other action is read-only.
         else:
@@ -168,6 +171,9 @@ class ProjectsViewSetBase(
 
         if self.action in ("update", "partial_update"):
             return ProjectUpdateSerializer
+
+        if self.action == "addons":
+            return AddonsConfigSerializer
 
         # Default serializer so that sync_versions works with the BrowseableAPI
         return ProjectSerializer
@@ -263,6 +269,32 @@ class ProjectsViewSetBase(
             data.update({"triggered": False})
             code = status.HTTP_400_BAD_REQUEST
         return Response(data=data, status=code)
+
+    @action(detail=True, methods=["get", "put", "patch"])
+    def addons(self, request, project_slug):
+        """
+        Retrieve or update the addons settings of a project.
+
+        PUT and PATCH return ``204 No Content`` on success, like the other update endpoints.
+        """
+        project = self.get_object()
+        # Projects get their ``AddonsConfig`` on creation,
+        # but create it here in case it doesn't exist yet.
+        addons, _ = AddonsConfig.objects.get_or_create(project=project)
+
+        if request.method == "GET":
+            serializer = self.get_serializer(addons)
+            return Response(serializer.data)
+
+        serializer = self.get_serializer(
+            addons,
+            data=request.data,
+            partial=request.method == "PATCH",
+        )
+        serializer.is_valid(raise_exception=True)
+        set_change_reason(addons, self.get_change_reason())
+        serializer.save()
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 class ProjectsViewSet(SettingsOverrideObject):

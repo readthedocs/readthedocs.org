@@ -19,6 +19,7 @@
       "projects": [{
         "_links": {
           "_self": "https://readthedocs.org/api/v3/projects/project/",
+          "addons": "https://readthedocs.org/api/v3/projects/project/addons/",
           "builds": "https://readthedocs.org/api/v3/projects/project/builds/",
           "environmentvariables": "https://readthedocs.org/api/v3/projects/project/environmentvariables/",
           "notifications": "https://readthedocs.org/api/v3/projects/project/notifications/",

@@ -46,6 +46,7 @@
             ],
             "_links": {
                 "_self": "https://readthedocs.org/api/v3/projects/project/",
+                "addons": "https://readthedocs.org/api/v3/projects/project/addons/",
                 "versions": "https://readthedocs.org/api/v3/projects/project/versions/",
                 "builds": "https://readthedocs.org/api/v3/projects/project/builds/",
                 "environmentvariables": "https://readthedocs.org/api/v3/projects/project/environmentvariables/",

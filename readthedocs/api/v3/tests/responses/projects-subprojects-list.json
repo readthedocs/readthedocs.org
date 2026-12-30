@@ -12,6 +12,7 @@
             "child": {
                 "_links": {
                     "_self": "https://readthedocs.org/api/v3/projects/subproject/",
+                    "addons": "https://readthedocs.org/api/v3/projects/subproject/addons/",
                     "builds": "https://readthedocs.org/api/v3/projects/subproject/builds/",
                     "environmentvariables": "https://readthedocs.org/api/v3/projects/subproject/environmentvariables/",
                     "notifications": "https://readthedocs.org/api/v3/projects/subproject/notifications/",
