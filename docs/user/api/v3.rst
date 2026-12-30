@@ -202,6 +202,8 @@ Projects list
     :query string slug: return projects with matching slug
     :query string language: language code as ``en``, ``es``, ``ru``, etc.
     :query string programming_language: programming language code as ``py``, ``js``, etc.
+    :query string access: ``member`` to also return the projects you can read but don't manage,
+                          for example through a read-only team. Only the projects you manage are returned by default.
 
     The ``results`` in response is an array of project data,
     which is same as :http:get:`/api/v3/projects/(string:project_slug)/`.

@@ -18,6 +18,14 @@ from .mixins import APIEndpointMixin
 )
 @mock.patch("readthedocs.projects.tasks.builds.update_docs_task", mock.MagicMock())
 class ProjectsEndpointTests(APIEndpointMixin):
+    def test_projects_list_access_member(self):
+        url = reverse("projects-list")
+        self.client.credentials(HTTP_AUTHORIZATION=f"Token {self.token.key}")
+        response = self.client.get(url, {"access": "member"})
+        assert response.status_code == 200
+        slugs = [project["slug"] for project in response.json()["results"]]
+        assert slugs == [self.project.slug]
+
     def test_projects_list(self):
         url = reverse("projects-list")
 

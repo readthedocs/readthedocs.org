@@ -176,7 +176,10 @@ class ProjectsViewSetBase(
         return ProjectSerializer
 
     def get_queryset(self):
-        if self.action == "list":
+        if self.action == "list" and self.request.GET.get("access") == "member":
+            # Opt in to also list the projects the user can only read.
+            queryset = Project.objects.for_user(self.request.user)
+        elif self.action == "list":
             # When listing, return all the projects where the user is admin.
             queryset = self.admin_projects(self.request.user)
         else:
