@@ -59,9 +59,9 @@ addons configuration, adding and removing translations, and cancelling a build.
 
 ## Known gaps
 
-- Organizations: editing the organization itself (name, email, description, URL) and listing or
-  revoking pending invitations are not in the API. The organization detail view lives in
-  readthedocs-corporate, so the edit needs a change there.
+- Organizations: the Business-only `auto_join_email_users` team field is not in the API.
+  Updating an organization is served by the organization view in readthedocs-corporate
+  (branch `claude/api-v3-parity-organizations` there); this repository only has its serializer.
 
 - `PATCH /projects/<slug>/` doesn't expose `search_indexing_enabled` and `n_consecutive_failed_builds`,
   the dashboard only shows them in some states.
