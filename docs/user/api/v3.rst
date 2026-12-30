@@ -473,6 +473,7 @@ Project update
             "language": "ja",
             "programming_language": "py",
             "homepage": "https://app.readthedocs.org/",
+            "description": "Short description of the project",
             "tags" : [
                 "extension",
                 "mkdocs"
@@ -485,7 +486,9 @@ Project update
             "readthedocs_yaml_path": "docs/.readthedocs.yaml",
             "external_builds_enabled": true,
             "privacy_level": "public",
-            "external_builds_privacy_level": "public"
+            "external_builds_privacy_level": "public",
+            "show_build_overview_in_comment": true,
+            "git_checkout_command": null
         }
 
     .. note::
@@ -498,6 +501,31 @@ Project update
        Privacy levels are only available in :doc:`Read the Docs Business </commercial/index>`.
 
     :statuscode 204: Updated successfully
+
+
+Project delete
+++++++++++++++
+
+.. http:delete:: /api/v3/projects/(string:project_slug)/
+
+    Delete a project, with all its versions, builds and documentation.
+    The project is deleted in the background, so it can take a while to disappear.
+
+    .. warning::
+
+       This can't be undone.
+
+    **Example request**:
+
+    .. code-block:: bash
+
+        $ curl \
+          -X DELETE \
+          -H "Authorization: Token <token>" https://app.readthedocs.org/api/v3/projects/pip/
+
+    :requestheader Authorization: token to authenticate.
+
+    :statuscode 204: Project queued for deletion
 
 
 Project versions sync
@@ -925,6 +953,27 @@ Build triggering
     :statuscode 202: the build was triggered
 
 
+Build cancel
+++++++++++++
+
+.. http:post:: /api/v3/projects/(string:project_slug)/builds/(int:build_id)/cancel/
+
+    Cancel a build that hasn't finished yet.
+
+    **Example request**:
+
+    .. code-block:: bash
+
+        $ curl \
+          -X POST \
+          -H "Authorization: Token <token>" https://app.readthedocs.org/api/v3/projects/pip/builds/8592686/cancel/
+
+    :requestheader Authorization: token to authenticate.
+
+    :statuscode 204: the build was cancelled
+    :statuscode 400: the build has already finished
+
+
 Subprojects
 ~~~~~~~~~~~
 
@@ -1196,6 +1245,59 @@ Translations listing
 
     The ``results`` in response is an array of project data,
     which is same as :http:get:`/api/v3/projects/(string:project_slug)/`.
+
+
+Translation create
+++++++++++++++++++
+
+.. http:post:: /api/v3/projects/(str:project_slug)/translations/
+
+    Add one of your projects as a translation of this project.
+    The response is the translation, in the same format as `Project details <#project-details>`__.
+
+    **Example request**:
+
+    .. code-block:: bash
+
+        $ curl \
+          -X POST \
+          -H "Authorization: Token <token>" https://app.readthedocs.org/api/v3/projects/pip/translations/ \
+          -H "Content-Type: application/json" \
+          -d @body.json
+
+    The content of ``body.json`` is like,
+
+    .. sourcecode:: json
+
+        {
+            "project": "pip-es"
+        }
+
+    :requestheader Authorization: token to authenticate.
+
+    :statuscode 201: Translation created successfully
+    :statuscode 400: The project can't be a translation of this project
+
+
+Translation delete
+++++++++++++++++++
+
+.. http:delete:: /api/v3/projects/(str:project_slug)/translations/(str:translation_slug)/
+
+    Remove a translation from this project.
+    The translation becomes a separate project again, it isn't deleted.
+
+    **Example request**:
+
+    .. code-block:: bash
+
+        $ curl \
+          -X DELETE \
+          -H "Authorization: Token <token>" https://app.readthedocs.org/api/v3/projects/pip/translations/pip-es/
+
+    :requestheader Authorization: token to authenticate.
+
+    :statuscode 204: Translation removed successfully
 
 
 Redirects
@@ -1609,6 +1711,831 @@ Environment variable delete
     :requestheader Authorization: token to authenticate.
 
     :statuscode 204: Environment variable deleted successfully
+
+
+Custom domains
+~~~~~~~~~~~~~~
+
+Custom domains serve your documentation from a domain you own.
+See :doc:`/custom-domains` for more information.
+
+Custom domain details
++++++++++++++++++++++
+
+.. http:get:: /api/v3/projects/(str:project_slug)/domains/(int:domain_id)/
+
+    **Example request**:
+
+    .. code-block:: bash
+
+        $ curl \
+          -X GET \
+          -H "Authorization: Token <token>" https://app.readthedocs.org/api/v3/projects/pip/domains/1/
+
+    **Example response**:
+
+    .. sourcecode:: json
+
+        {
+            "_links": {
+                "_self": "https://app.readthedocs.org/api/v3/projects/pip/domains/1/",
+                "project": "https://app.readthedocs.org/api/v3/projects/pip/"
+            },
+            "canonical": true,
+            "created": "2026-04-29T10:00:00Z",
+            "domain": "docs.example.com",
+            "https": true,
+            "modified": "2026-04-29T12:00:00Z",
+            "pk": 1,
+            "project": "pip",
+            "ssl_status": "valid"
+        }
+
+    :requestheader Authorization: token to authenticate.
+
+    :statuscode 200: Success
+
+
+Custom domains listing
+++++++++++++++++++++++
+
+.. http:get:: /api/v3/projects/(str:project_slug)/domains/
+
+    Retrieve the list of custom domains of this project,
+    each one in the same format as the details above.
+
+    **Example request**:
+
+    .. code-block:: bash
+
+        $ curl \
+          -X GET \
+          -H "Authorization: Token <token>" https://app.readthedocs.org/api/v3/projects/pip/domains/
+
+    :requestheader Authorization: token to authenticate.
+
+    :statuscode 200: Success
+
+
+Custom domain create
+++++++++++++++++++++
+
+.. http:post:: /api/v3/projects/(str:project_slug)/domains/
+
+    **Example request**:
+
+    .. code-block:: bash
+
+        $ curl \
+          -X POST \
+          -H "Authorization: Token <token>" https://app.readthedocs.org/api/v3/projects/pip/domains/ \
+          -H "Content-Type: application/json" \
+          -d @body.json
+
+    The content of ``body.json`` is like,
+
+    .. sourcecode:: json
+
+        {
+            "domain": "docs.example.com",
+            "canonical": true
+        }
+
+    The response is the new custom domain, in the same format as the details above.
+
+    :requestheader Authorization: token to authenticate.
+
+    :statuscode 201: Custom domain created successfully
+    :statuscode 400: Some field is invalid
+
+
+Custom domain update
+++++++++++++++++++++
+
+.. http:patch:: /api/v3/projects/(str:project_slug)/domains/(int:domain_id)/
+
+    The ``domain`` can't be changed, delete the custom domain and create a new one instead.
+
+    **Example request**:
+
+    .. code-block:: bash
+
+        $ curl \
+          -X PATCH \
+          -H "Authorization: Token <token>" https://app.readthedocs.org/api/v3/projects/pip/domains/1/ \
+          -H "Content-Type: application/json" \
+          -d @body.json
+
+    The content of ``body.json`` is like,
+
+    .. sourcecode:: json
+
+        {
+            "canonical": false
+        }
+
+    :requestheader Authorization: token to authenticate.
+
+    :statuscode 204: Custom domain updated successfully
+    :statuscode 400: Some field is invalid
+
+
+Custom domain delete
+++++++++++++++++++++
+
+.. http:delete:: /api/v3/projects/(str:project_slug)/domains/(int:domain_id)/
+
+    **Example request**:
+
+    .. code-block:: bash
+
+        $ curl \
+          -X DELETE \
+          -H "Authorization: Token <token>" https://app.readthedocs.org/api/v3/projects/pip/domains/1/
+
+    :requestheader Authorization: token to authenticate.
+
+    :statuscode 204: Custom domain deleted successfully
+
+
+Email notifications
+~~~~~~~~~~~~~~~~~~~
+
+Email notifications are sent to these addresses when a build fails.
+See :doc:`/build-notifications` for more information.
+
+Email notification details
+++++++++++++++++++++++++++
+
+.. http:get:: /api/v3/projects/(str:project_slug)/email-notifications/(int:notification_id)/
+
+    **Example request**:
+
+    .. code-block:: bash
+
+        $ curl \
+          -X GET \
+          -H "Authorization: Token <token>" https://app.readthedocs.org/api/v3/projects/pip/email-notifications/1/
+
+    **Example response**:
+
+    .. sourcecode:: json
+
+        {
+            "_links": {
+                "_self": "https://app.readthedocs.org/api/v3/projects/pip/email-notifications/1/",
+                "project": "https://app.readthedocs.org/api/v3/projects/pip/"
+            },
+            "created": "2026-04-29T10:00:00Z",
+            "email": "docs@example.com",
+            "modified": "2026-04-29T12:00:00Z",
+            "pk": 1,
+            "project": "pip"
+        }
+
+    :requestheader Authorization: token to authenticate.
+
+    :statuscode 200: Success
+
+
+Email notifications listing
++++++++++++++++++++++++++++
+
+.. http:get:: /api/v3/projects/(str:project_slug)/email-notifications/
+
+    Retrieve the list of email notifications of this project,
+    each one in the same format as the details above.
+
+    **Example request**:
+
+    .. code-block:: bash
+
+        $ curl \
+          -X GET \
+          -H "Authorization: Token <token>" https://app.readthedocs.org/api/v3/projects/pip/email-notifications/
+
+    :requestheader Authorization: token to authenticate.
+
+    :statuscode 200: Success
+
+
+Email notification create
++++++++++++++++++++++++++
+
+.. http:post:: /api/v3/projects/(str:project_slug)/email-notifications/
+
+    **Example request**:
+
+    .. code-block:: bash
+
+        $ curl \
+          -X POST \
+          -H "Authorization: Token <token>" https://app.readthedocs.org/api/v3/projects/pip/email-notifications/ \
+          -H "Content-Type: application/json" \
+          -d @body.json
+
+    The content of ``body.json`` is like,
+
+    .. sourcecode:: json
+
+        {
+            "email": "docs@example.com"
+        }
+
+    The response is the new email notification, in the same format as the details above.
+
+    :requestheader Authorization: token to authenticate.
+
+    :statuscode 201: Email notification created successfully
+    :statuscode 400: Some field is invalid
+
+
+Email notification delete
++++++++++++++++++++++++++
+
+.. http:delete:: /api/v3/projects/(str:project_slug)/email-notifications/(int:notification_id)/
+
+    **Example request**:
+
+    .. code-block:: bash
+
+        $ curl \
+          -X DELETE \
+          -H "Authorization: Token <token>" https://app.readthedocs.org/api/v3/projects/pip/email-notifications/1/
+
+    :requestheader Authorization: token to authenticate.
+
+    :statuscode 204: Email notification deleted successfully
+
+
+Webhooks
+~~~~~~~~
+
+Webhooks send a request to a URL of your choice when a build is triggered, passes or fails.
+See :doc:`/build-notifications` for more information.
+
+Webhook details
++++++++++++++++
+
+.. http:get:: /api/v3/projects/(str:project_slug)/webhooks/(int:webhook_id)/
+
+    **Example request**:
+
+    .. code-block:: bash
+
+        $ curl \
+          -X GET \
+          -H "Authorization: Token <token>" https://app.readthedocs.org/api/v3/projects/pip/webhooks/1/
+
+    **Example response**:
+
+    .. sourcecode:: json
+
+        {
+            "_links": {
+                "_self": "https://app.readthedocs.org/api/v3/projects/pip/webhooks/1/",
+                "project": "https://app.readthedocs.org/api/v3/projects/pip/"
+            },
+            "created": "2026-04-29T10:00:00Z",
+            "events": [
+                "build:failed"
+            ],
+            "modified": "2026-04-29T12:00:00Z",
+            "payload": "{\n  \"build\": \"{{ build.id }}\"\n}",
+            "pk": 1,
+            "project": "pip",
+            "secret": "<secret>",
+            "url": "https://example.com/webhook/"
+        }
+
+    :requestheader Authorization: token to authenticate.
+
+    :statuscode 200: Success
+
+
+Webhooks listing
+++++++++++++++++
+
+.. http:get:: /api/v3/projects/(str:project_slug)/webhooks/
+
+    Retrieve the list of webhooks of this project,
+    each one in the same format as the details above.
+
+    **Example request**:
+
+    .. code-block:: bash
+
+        $ curl \
+          -X GET \
+          -H "Authorization: Token <token>" https://app.readthedocs.org/api/v3/projects/pip/webhooks/
+
+    :requestheader Authorization: token to authenticate.
+
+    :statuscode 200: Success
+
+
+Webhook create
+++++++++++++++
+
+.. http:post:: /api/v3/projects/(str:project_slug)/webhooks/
+
+    The ``payload`` is a string with the JSON document to send.
+    The ``secret`` used to sign the payload is generated for you.
+
+    **Example request**:
+
+    .. code-block:: bash
+
+        $ curl \
+          -X POST \
+          -H "Authorization: Token <token>" https://app.readthedocs.org/api/v3/projects/pip/webhooks/ \
+          -H "Content-Type: application/json" \
+          -d @body.json
+
+    The content of ``body.json`` is like,
+
+    .. sourcecode:: json
+
+        {
+            "url": "https://example.com/webhook/",
+            "events": ["build:triggered", "build:passed", "build:failed"],
+            "payload": "{\"build\": \"{{ build.id }}\", \"event\": \"{{ event }}\"}"
+        }
+
+    The response is the new webhook, in the same format as the details above.
+
+    :requestheader Authorization: token to authenticate.
+
+    :statuscode 201: Webhook created successfully
+    :statuscode 400: Some field is invalid
+
+
+Webhook update
+++++++++++++++
+
+.. http:patch:: /api/v3/projects/(str:project_slug)/webhooks/(int:webhook_id)/
+
+    **Example request**:
+
+    .. code-block:: bash
+
+        $ curl \
+          -X PATCH \
+          -H "Authorization: Token <token>" https://app.readthedocs.org/api/v3/projects/pip/webhooks/1/ \
+          -H "Content-Type: application/json" \
+          -d @body.json
+
+    The content of ``body.json`` is like,
+
+    .. sourcecode:: json
+
+        {
+            "events": ["build:failed"]
+        }
+
+    :requestheader Authorization: token to authenticate.
+
+    :statuscode 204: Webhook updated successfully
+    :statuscode 400: Some field is invalid
+
+
+Webhook delete
+++++++++++++++
+
+.. http:delete:: /api/v3/projects/(str:project_slug)/webhooks/(int:webhook_id)/
+
+    **Example request**:
+
+    .. code-block:: bash
+
+        $ curl \
+          -X DELETE \
+          -H "Authorization: Token <token>" https://app.readthedocs.org/api/v3/projects/pip/webhooks/1/
+
+    :requestheader Authorization: token to authenticate.
+
+    :statuscode 204: Webhook deleted successfully
+
+
+Integrations
+~~~~~~~~~~~~
+
+Integrations receive events from your Git provider, like a push to your repository, to build your documentation.
+See :doc:`/guides/setup/git-repo-manual` for more information.
+
+Integration details
++++++++++++++++++++
+
+.. http:get:: /api/v3/projects/(str:project_slug)/integrations/(int:integration_id)/
+
+    **Example request**:
+
+    .. code-block:: bash
+
+        $ curl \
+          -X GET \
+          -H "Authorization: Token <token>" https://app.readthedocs.org/api/v3/projects/pip/integrations/1/
+
+    **Example response**:
+
+    .. sourcecode:: json
+
+        {
+            "_links": {
+                "_self": "https://app.readthedocs.org/api/v3/projects/pip/integrations/1/",
+                "project": "https://app.readthedocs.org/api/v3/projects/pip/",
+                "webhook": "https://app.readthedocs.org/api/v2/webhook/pip/1/"
+            },
+            "created": "2026-04-29T10:00:00Z",
+            "modified": "2026-04-29T12:00:00Z",
+            "pk": 1,
+            "project": "pip",
+            "secret": "<secret>",
+            "type": "github_webhook"
+        }
+
+    :requestheader Authorization: token to authenticate.
+
+    :statuscode 200: Success
+
+
+Integrations listing
+++++++++++++++++++++
+
+.. http:get:: /api/v3/projects/(str:project_slug)/integrations/
+
+    Retrieve the list of integrations of this project,
+    each one in the same format as the details above.
+
+    **Example request**:
+
+    .. code-block:: bash
+
+        $ curl \
+          -X GET \
+          -H "Authorization: Token <token>" https://app.readthedocs.org/api/v3/projects/pip/integrations/
+
+    :requestheader Authorization: token to authenticate.
+
+    :statuscode 200: Success
+
+
+Integration create
+++++++++++++++++++
+
+.. http:post:: /api/v3/projects/(str:project_slug)/integrations/
+
+    The ``type`` is one of ``github_webhook``, ``gitlab_webhook``, ``bitbucket_webhook`` or ``api_webhook``.
+    Read the Docs tries to create the webhook on your Git provider when your account is connected to it.
+    Otherwise, use ``_links.webhook`` and ``secret`` from the response to create the webhook on your Git provider.
+
+    **Example request**:
+
+    .. code-block:: bash
+
+        $ curl \
+          -X POST \
+          -H "Authorization: Token <token>" https://app.readthedocs.org/api/v3/projects/pip/integrations/ \
+          -H "Content-Type: application/json" \
+          -d @body.json
+
+    The content of ``body.json`` is like,
+
+    .. sourcecode:: json
+
+        {
+            "type": "github_webhook"
+        }
+
+    The response is the new integration, in the same format as the details above.
+
+    :requestheader Authorization: token to authenticate.
+
+    :statuscode 201: Integration created successfully
+    :statuscode 400: Some field is invalid
+
+
+Integration sync
+++++++++++++++++
+
+.. http:post:: /api/v3/projects/(str:project_slug)/integrations/(int:integration_id)/sync/
+
+    Create or update the webhook on your Git provider.
+
+    **Example request**:
+
+    .. code-block:: bash
+
+        $ curl \
+          -X POST \
+          -H "Authorization: Token <token>" https://app.readthedocs.org/api/v3/projects/pip/integrations/1/sync/
+
+    :requestheader Authorization: token to authenticate.
+
+    :statuscode 200: The webhook was created or updated on your Git provider
+    :statuscode 400: The webhook couldn't be created, your account may not have access to the repository
+
+
+Integration delete
+++++++++++++++++++
+
+.. http:delete:: /api/v3/projects/(str:project_slug)/integrations/(int:integration_id)/
+
+    **Example request**:
+
+    .. code-block:: bash
+
+        $ curl \
+          -X DELETE \
+          -H "Authorization: Token <token>" https://app.readthedocs.org/api/v3/projects/pip/integrations/1/
+
+    :requestheader Authorization: token to authenticate.
+
+    :statuscode 204: Integration deleted successfully
+
+
+Automation rules
+~~~~~~~~~~~~~~~~
+
+Automation rules run an action on the versions that match them, like activating new tags.
+See :doc:`/automation-rules` for more information.
+
+Automation rule details
++++++++++++++++++++++++
+
+.. http:get:: /api/v3/projects/(str:project_slug)/automation-rules/(int:rule_id)/
+
+    **Example request**:
+
+    .. code-block:: bash
+
+        $ curl \
+          -X GET \
+          -H "Authorization: Token <token>" https://app.readthedocs.org/api/v3/projects/pip/automation-rules/1/
+
+    **Example response**:
+
+    .. sourcecode:: json
+
+        {
+            "_links": {
+                "_self": "https://app.readthedocs.org/api/v3/projects/pip/automation-rules/1/",
+                "project": "https://app.readthedocs.org/api/v3/projects/pip/"
+            },
+            "action": "activate-version",
+            "created": "2026-04-29T10:00:00Z",
+            "description": "Activate new releases",
+            "enabled": true,
+            "modified": "2026-04-29T12:00:00Z",
+            "pk": 1,
+            "priority": 0,
+            "project": "pip",
+            "version_match_pattern": null,
+            "version_predefined_match_pattern": "semver-versions",
+            "version_types": [
+                "tag"
+            ],
+            "webhook_commit_message_match_pattern": null,
+            "webhook_files_match_pattern": null,
+            "webhook_labels_match_pattern": null
+        }
+
+    :requestheader Authorization: token to authenticate.
+
+    :statuscode 200: Success
+
+
+Automation rules listing
+++++++++++++++++++++++++
+
+.. http:get:: /api/v3/projects/(str:project_slug)/automation-rules/
+
+    Retrieve the list of automation rules of this project,
+    each one in the same format as the details above.
+
+    **Example request**:
+
+    .. code-block:: bash
+
+        $ curl \
+          -X GET \
+          -H "Authorization: Token <token>" https://app.readthedocs.org/api/v3/projects/pip/automation-rules/
+
+    :requestheader Authorization: token to authenticate.
+
+    :statuscode 200: Success
+
+
+Automation rule create
+++++++++++++++++++++++
+
+.. http:post:: /api/v3/projects/(str:project_slug)/automation-rules/
+
+    :<json array version_types: one or more of ``branch``, ``tag`` and ``external`` (pull requests).
+    :<json string version_predefined_match_pattern: ``all-versions``, ``semver-versions``,
+        or ``custom-match`` to use the regular expression from ``version_match_pattern``.
+    :<json string action: one of ``activate-version``, ``hide-version``, ``make-version-public``,
+        ``make-version-private``, ``set-default-version``, ``delete-version`` or ``trigger-build``.
+
+    **Example request**:
+
+    .. code-block:: bash
+
+        $ curl \
+          -X POST \
+          -H "Authorization: Token <token>" https://app.readthedocs.org/api/v3/projects/pip/automation-rules/ \
+          -H "Content-Type: application/json" \
+          -d @body.json
+
+    The content of ``body.json`` is like,
+
+    .. sourcecode:: json
+
+        {
+            "description": "Build pull requests that change the docs",
+            "version_types": ["external"],
+            "version_predefined_match_pattern": "all-versions",
+            "webhook_files_match_pattern": ["docs/*", ".readthedocs.yaml"],
+            "action": "trigger-build"
+        }
+
+    The response is the new automation rule, in the same format as the details above.
+
+    :requestheader Authorization: token to authenticate.
+
+    :statuscode 201: Automation rule created successfully
+    :statuscode 400: Some field is invalid
+
+
+Automation rule update
+++++++++++++++++++++++
+
+.. http:patch:: /api/v3/projects/(str:project_slug)/automation-rules/(int:rule_id)/
+
+    **Example request**:
+
+    .. code-block:: bash
+
+        $ curl \
+          -X PATCH \
+          -H "Authorization: Token <token>" https://app.readthedocs.org/api/v3/projects/pip/automation-rules/1/ \
+          -H "Content-Type: application/json" \
+          -d @body.json
+
+    The content of ``body.json`` is like,
+
+    .. sourcecode:: json
+
+        {
+            "enabled": false
+        }
+
+    :requestheader Authorization: token to authenticate.
+
+    :statuscode 204: Automation rule updated successfully
+    :statuscode 400: Some field is invalid
+
+
+Automation rule move
+++++++++++++++++++++
+
+.. http:post:: /api/v3/projects/(str:project_slug)/automation-rules/(int:rule_id)/move/
+
+    Rules run in order of ``priority``.
+    Move a rule up the list with a negative number of ``steps``, or down with a positive one.
+
+    **Example request**:
+
+    .. code-block:: bash
+
+        $ curl \
+          -X POST \
+          -H "Authorization: Token <token>" https://app.readthedocs.org/api/v3/projects/pip/automation-rules/1/move/ \
+          -H "Content-Type: application/json" \
+          -d @body.json
+
+    The content of ``body.json`` is like,
+
+    .. sourcecode:: json
+
+        {
+            "steps": -1
+        }
+
+    :requestheader Authorization: token to authenticate.
+
+    :statuscode 204: Automation rule moved successfully
+
+
+Automation rule delete
+++++++++++++++++++++++
+
+.. http:delete:: /api/v3/projects/(str:project_slug)/automation-rules/(int:rule_id)/
+
+    **Example request**:
+
+    .. code-block:: bash
+
+        $ curl \
+          -X DELETE \
+          -H "Authorization: Token <token>" https://app.readthedocs.org/api/v3/projects/pip/automation-rules/1/
+
+    :requestheader Authorization: token to authenticate.
+
+    :statuscode 204: Automation rule deleted successfully
+
+
+Addons
+~~~~~~
+
+Addons add features like the flyout menu, search and visual diff to your documentation.
+See :doc:`/addons` for more information.
+
+Addons details
+++++++++++++++
+
+.. http:get:: /api/v3/projects/(str:project_slug)/addons/
+
+    Retrieve the addons configuration of a project.
+
+    **Example request**:
+
+    .. code-block:: bash
+
+        $ curl \
+          -X GET \
+          -H "Authorization: Token <token>" https://app.readthedocs.org/api/v3/projects/pip/addons/
+
+    **Example response**:
+
+    .. sourcecode:: json
+
+        {
+            "analytics_enabled": false,
+            "customscript_enabled": false,
+            "customscript_src": null,
+            "doc_diff_enabled": true,
+            "enabled": true,
+            "filetreediff_enabled": true,
+            "filetreediff_ignored_files": null,
+            "flyout_enabled": true,
+            "flyout_position": null,
+            "flyout_sorting": "semver-readthedocs-compatible",
+            "flyout_sorting_custom_pattern": null,
+            "flyout_sorting_latest_stable_at_beginning": true,
+            "hotkeys_enabled": true,
+            "linkpreviews_enabled": false,
+            "linkpreviews_selector": null,
+            "notifications_enabled": true,
+            "notifications_show_on_external": false,
+            "notifications_show_on_latest": true,
+            "notifications_show_on_non_stable": true,
+            "options_base_version": null,
+            "options_root_selector": null,
+            "search_enabled": true,
+            "search_show_subprojects_filter": true
+        }
+
+    :requestheader Authorization: token to authenticate.
+
+    :statuscode 200: Success
+
+
+Addons update
++++++++++++++
+
+.. http:patch:: /api/v3/projects/(str:project_slug)/addons/
+
+    Update the addons configuration of a project, send only the fields to change.
+    ``options_base_version`` is the slug of a version of the project.
+
+    **Example request**:
+
+    .. code-block:: bash
+
+        $ curl \
+          -X PATCH \
+          -H "Authorization: Token <token>" https://app.readthedocs.org/api/v3/projects/pip/addons/ \
+          -H "Content-Type: application/json" \
+          -d @body.json
+
+    The content of ``body.json`` is like,
+
+    .. sourcecode:: json
+
+        {
+            "analytics_enabled": true,
+            "flyout_position": "bottom-left"
+        }
+
+    .. note::
+
+       ``enabled`` can only be changed in :doc:`Read the Docs Business </commercial/index>`.
+
+    :requestheader Authorization: token to authenticate.
+
+    :statuscode 204: Updated successfully
+    :statuscode 400: Some field is invalid
 
 
 Sharing methods

@@ -28,23 +28,32 @@ from rest_framework.viewsets import ReadOnlyModelViewSet
 from rest_framework_extensions.mixins import NestedViewSetMixin
 
 from readthedocs.api.v2.permissions import ReadOnlyPermission
+from readthedocs.builds.constants import BUILD_FINAL_STATES
 from readthedocs.builds.constants import EXTERNAL
 from readthedocs.builds.models import Build
 from readthedocs.builds.models import Version
+from readthedocs.core.tasks import delete_object
+from readthedocs.core.utils import cancel_build
 from readthedocs.core.utils import trigger_build
 from readthedocs.core.utils.extend import SettingsOverrideObject
 from readthedocs.core.views.hooks import trigger_sync_versions
+from readthedocs.integrations.models import Integration
 from readthedocs.notifications.models import Notification
 from readthedocs.oauth.models import RemoteOrganization
 from readthedocs.oauth.models import RemoteRepository
 from readthedocs.oauth.models import RemoteRepositoryRelation
+from readthedocs.oauth.tasks import attach_webhook
 from readthedocs.organizations.models import Organization
 from readthedocs.organizations.models import Team
 from readthedocs.projects.constants import SUBPROJECT_ALIAS_REGEX
+from readthedocs.projects.models import AutomationRule
 from readthedocs.projects.models import Domain
+from readthedocs.projects.models import EmailHook
 from readthedocs.projects.models import EnvironmentVariable
 from readthedocs.projects.models import Project
 from readthedocs.projects.models import ProjectRelationship
+from readthedocs.projects.models import WebHook
+from readthedocs.projects.notifications import MESSAGE_PROJECT_DEPRECATED_WEBHOOK
 from readthedocs.projects.views.mixins import ProjectImportMixin
 from readthedocs.redirects.models import Redirect
 
@@ -65,9 +74,15 @@ from .permissions import IsOrganizationAdmin
 from .permissions import IsOrganizationAdminMember
 from .permissions import IsProjectAdmin
 from .renderers import AlphabeticalSortedJSONRenderer
+from .serializers import AddonsConfigSerializer
+from .serializers import AutomationRuleMoveSerializer
+from .serializers import AutomationRuleSerializer
 from .serializers import BuildCreateSerializer
 from .serializers import BuildSerializer
+from .serializers import DomainSerializer
+from .serializers import EmailNotificationSerializer
 from .serializers import EnvironmentVariableSerializer
+from .serializers import IntegrationSerializer
 from .serializers import NotificationSerializer
 from .serializers import OrganizationSerializer
 from .serializers import ProjectCreateSerializer
@@ -81,9 +96,11 @@ from .serializers import SubprojectCreateSerializer
 from .serializers import SubprojectDestroySerializer
 from .serializers import SubprojectSerializer
 from .serializers import TeamSerializer
+from .serializers import TranslationCreateSerializer
 from .serializers import UserSerializer
 from .serializers import VersionSerializer
 from .serializers import VersionUpdateSerializer
+from .serializers import WebhookSerializer
 from .throttling import PollingAnonRateThrottle
 from .throttling import PollingUserRateThrottle
 
@@ -140,7 +157,7 @@ class ProjectsViewSetBase(
         if self.action in ("create", "list"):
             permission_classes = [IsAuthenticated]
         # Actions that change the state of the project require admin permissions on the project.
-        elif self.action in ("update", "partial_update", "destroy", "sync_versions"):
+        elif self.action in ("update", "partial_update", "destroy", "sync_versions", "addons"):
             permission_classes = [IsAuthenticated & IsProjectAdmin]
         # Any other action is read-only.
         else:
@@ -168,6 +185,9 @@ class ProjectsViewSetBase(
 
         if self.action in ("update", "partial_update"):
             return ProjectUpdateSerializer
+
+        if self.action == "addons":
+            return AddonsConfigSerializer
 
         # Default serializer so that sync_versions works with the BrowseableAPI
         return ProjectSerializer
@@ -228,6 +248,28 @@ class ProjectsViewSetBase(
         """
         project = super().perform_create(serializer)
         self.finish_import_project(self.request, project)
+
+    def destroy(self, request, *args, **kwargs):
+        """Queue the project for deletion, like the dashboard does."""
+        project = self.get_object()
+        delete_object.delay(
+            model_name=project._meta.label,
+            pk=project.pk,
+            user_id=request.user.pk,
+        )
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+    @action(detail=True, methods=["get", "patch"])
+    def addons(self, request, project_slug):
+        """Retrieve or update the addons configuration of a ``Project``."""
+        addons = self.get_object().addons
+        if request.method == "GET":
+            return Response(self.get_serializer(addons).data)
+
+        serializer = self.get_serializer(addons, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
     @action(detail=True, methods=["get"])
     def superproject(self, request, project_slug):
@@ -328,6 +370,8 @@ class TranslationRelationshipViewSet(
     NestedViewSetMixin,
     ProjectQuerySetMixin,
     FlexFieldsMixin,
+    CreateModelMixin,
+    DestroyModelMixin,
     ListModelMixin,
     GenericViewSet,
 ):
@@ -337,8 +381,29 @@ class TranslationRelationshipViewSet(
     model = Project
     lookup_field = "slug"
     lookup_url_kwarg = "project_slug"
-    serializer_class = ProjectSerializer
     permission_classes = [ReadOnlyPermission | (IsAuthenticated & IsProjectAdmin)]
+
+    def get_serializer_class(self):
+        if self.action == "create":
+            return TranslationCreateSerializer
+        return ProjectSerializer
+
+    def get_serializer_context(self):
+        context = super().get_serializer_context()
+        context["parent"] = self._get_parent_project()
+        return context
+
+    def create(self, request, *args, **kwargs):
+        """Add a Project as a translation of another Project."""
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        translation = serializer.save()
+        data = ProjectSerializer(translation).data
+        return Response(data, status=status.HTTP_201_CREATED)
+
+    def perform_destroy(self, instance):
+        """Remove the translation from the project, the translation itself isn't deleted."""
+        self._get_parent_project().translations.remove(instance)
 
 
 # Inherit order is important here. ``NestedViewSetMixin`` has to be on the left
@@ -439,6 +504,18 @@ class BuildsViewSet(
         return (
             super().get_queryset().select_related("version", "project", "readthedocs_yaml_config")
         )
+
+    @action(detail=True, methods=["post"])
+    def cancel(self, request, **kwargs):
+        """Cancel a build that hasn't finished yet."""
+        build = self.get_object()
+        if build.state in BUILD_FINAL_STATES:
+            return Response(
+                data={"error": "The build has already finished."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        cancel_build(build)
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 class BuildsCreateViewSet(BuildsViewSet, CreateModelMixin):
@@ -634,6 +711,127 @@ class EnvironmentVariablesViewSet(
             }
         )
         serializer.save()
+
+
+class ProjectResourceViewSetMixin(
+    APIv3Settings,
+    NestedViewSetMixin,
+    ProjectQuerySetMixin,
+    FlexFieldsMixin,
+):
+    """Settings of a project that only its admins can see and change."""
+
+    lookup_field = "pk"
+    permission_classes = (IsAuthenticated & IsProjectAdmin,)
+
+    def get_queryset(self):
+        return self.model.objects.filter(project=self._get_parent_project())
+
+    def get_serializer_context(self):
+        context = super().get_serializer_context()
+        context["project"] = self._get_parent_project()
+        return context
+
+    def perform_create(self, serializer):
+        serializer.save(project=self._get_parent_project())
+
+
+class DomainsViewSet(ProjectResourceViewSetMixin, UpdateMixin, ModelViewSet):
+    model = Domain
+    lookup_url_kwarg = "domain_pk"
+    serializer_class = DomainSerializer
+
+
+class EmailNotificationsViewSet(
+    ProjectResourceViewSetMixin,
+    CreateModelMixin,
+    DestroyModelMixin,
+    ReadOnlyModelViewSet,
+):
+    model = EmailHook
+    lookup_url_kwarg = "emailnotification_pk"
+    serializer_class = EmailNotificationSerializer
+
+
+class WebhooksViewSet(ProjectResourceViewSetMixin, UpdateMixin, ModelViewSet):
+    model = WebHook
+    lookup_url_kwarg = "webhook_pk"
+    serializer_class = WebhookSerializer
+
+
+class IntegrationsViewSet(
+    ProjectResourceViewSetMixin,
+    CreateModelMixin,
+    DestroyModelMixin,
+    ReadOnlyModelViewSet,
+):
+    model = Integration
+    lookup_url_kwarg = "integration_pk"
+    serializer_class = IntegrationSerializer
+
+    def _get_webhook_integration(self):
+        """Integrations that aren't webhooks (the GitHub App) can only be read."""
+        integration = Integration.objects.subclass(self.get_object())
+        if integration.is_remote_only:
+            self.permission_denied(self.request, message="This integration can't be changed.")
+        return integration
+
+    def perform_create(self, serializer):
+        super().perform_create(serializer)
+        integration = serializer.instance
+        if integration.has_sync:
+            attach_webhook(
+                project_pk=integration.project.pk,
+                user_pk=self.request.user.pk,
+                integration=integration,
+            )
+
+    def perform_destroy(self, instance):
+        self._get_webhook_integration()
+        project = instance.project
+        instance.delete()
+        # Dismiss the notification about removing the GitHub webhook.
+        if (
+            project.is_github_app_project
+            and not project.integrations.filter(
+                integration_type=Integration.GITHUB_WEBHOOK
+            ).exists()
+        ):
+            Notification.objects.cancel(
+                attached_to=project,
+                message_id=MESSAGE_PROJECT_DEPRECATED_WEBHOOK,
+            )
+
+    @action(detail=True, methods=["post"])
+    def sync(self, request, **kwargs):
+        """Create or update the webhook on the Git provider."""
+        integration = self._get_webhook_integration()
+        synced = attach_webhook(
+            project_pk=integration.project.pk,
+            user_pk=request.user.pk,
+            integration=integration,
+        )
+        code = status.HTTP_200_OK if synced else status.HTTP_400_BAD_REQUEST
+        return Response({"synced": bool(synced)}, status=code)
+
+
+class AutomationRulesViewSet(ProjectResourceViewSetMixin, UpdateMixin, ModelViewSet):
+    model = AutomationRule
+    lookup_url_kwarg = "automationrule_pk"
+
+    def get_serializer_class(self):
+        if self.action == "move":
+            return AutomationRuleMoveSerializer
+        return AutomationRuleSerializer
+
+    @action(detail=True, methods=["post"])
+    def move(self, request, **kwargs):
+        """Change the priority of the rule by moving it up or down the list."""
+        rule = self.get_object()
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        rule.move(serializer.validated_data["steps"])
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 class RemoteRepositoryViewSet(

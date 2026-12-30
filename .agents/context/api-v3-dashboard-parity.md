@@ -1,0 +1,62 @@
+# API v3 dashboard parity
+
+Pull requests: the first one (this branch, `claude/api-v3-dashboard-parity`).
+
+## What it is
+
+API v3 endpoints for the project settings that were only available in the dashboard,
+so clients that talk only to API v3 (the planned MCP server and the CLI) can manage a project.
+It covers custom domains, email notifications, webhooks, Git integrations, automation rules,
+addons configuration, adding and removing translations, deleting a project and cancelling a build.
+
+## Decisions
+
+### Eric
+
+- API v3 should reach parity with what the dashboard can do, so the MCP server can be built on top of it.
+
+## Implementer's calls
+
+- Scope is project settings only. Left out on purpose because API tokens have full access and never expire:
+  project maintainers and invitations, project API tokens, organization owners, teams and members,
+  and account settings. Also left out: search and traffic analytics reports, removing the HTML of an
+  inactive version, changing a subproject alias, the advertising opt-out, and the integration and
+  webhook exchange logs.
+- Domains and translations are validated by the dashboard forms (`DomainForm`, `TranslationForm`)
+  from inside the serializers, so the DNS checks, limits and translation rules are the same in both.
+  The other resources have plain serializers because their forms take text areas and comma separated values.
+- Webhook and integration secrets are returned to project admins, like the dashboard shows them.
+  They can't be set through the API.
+- Updates return 204 and deletes return 204, like the existing API v3 endpoints.
+  Project deletion is queued with `delete_object`, like the dashboard.
+- No new entries in the project `_links`: the project JSON is compared in full by tests here and in
+  readthedocs-corporate, and adding links would need a companion change there.
+- GitHub App integrations are listed but can't be deleted or synced (403), the dashboard returns 404.
+- Automation rule priority is read-only, the `move` action changes it, as in the dashboard.
+
+## Known gaps
+
+- `PATCH /projects/<slug>/` doesn't expose `search_indexing_enabled` and `n_consecutive_failed_builds`,
+  the dashboard only shows them in some states.
+- `show_build_overview_in_comment` is accepted for any project, the dashboard only shows it for GitHub App projects.
+
+## Map of the code
+
+- `readthedocs/api/v3/views.py`: `ProjectResourceViewSetMixin` is the base for the new admin-only
+  resources nested under a project. `addons`, `destroy` and `cancel` are on the existing projects and builds viewsets.
+- `readthedocs/api/v3/serializers.py`: new serializers are at the end. `raise_form_errors` turns
+  dashboard form errors into API errors.
+- `readthedocs/api/v3/urls.py`: routes. readthedocs-corporate reuses this router, so the endpoints exist on both sites.
+- `readthedocs/api/v3/tests/test_project_settings.py`: tests for everything above.
+- `docs/user/api/v3.rst`: reference docs.
+
+## Traps
+
+- Test fixtures create projects with a fixed id, which skips creating the `AddonsConfig`; tests create it.
+- The test project plan allows 2 custom domains.
+
+## How to check
+
+```bash
+tox -e py314 -- -k "test_project_settings" --reuse-db --nomigrations
+```

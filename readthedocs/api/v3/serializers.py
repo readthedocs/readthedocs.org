@@ -1,4 +1,6 @@
 import datetime
+import json
+import re
 import urllib
 
 from django.conf import settings
@@ -12,8 +14,12 @@ from rest_framework import serializers
 from taggit.serializers import TaggitSerializer
 from taggit.serializers import TagListSerializerField
 
+from readthedocs.builds.constants import CUSTOM_MATCH
+from readthedocs.builds.constants import INTERNAL
 from readthedocs.builds.constants import LATEST
 from readthedocs.builds.constants import STABLE
+from readthedocs.builds.constants import UNKNOWN
+from readthedocs.builds.constants import VERSION_TYPES
 from readthedocs.builds.models import Build
 from readthedocs.builds.models import BuildCommandResult
 from readthedocs.builds.models import Version
@@ -24,22 +30,34 @@ from readthedocs.core.permissions import AdminPermission
 from readthedocs.core.resolver import Resolver
 from readthedocs.core.utils import slugify
 from readthedocs.core.utils.extend import SettingsOverrideObject
+from readthedocs.integrations.models import Integration
 from readthedocs.notifications.messages import registry
 from readthedocs.notifications.models import Notification
 from readthedocs.oauth.models import RemoteOrganization
 from readthedocs.oauth.models import RemoteRepository
 from readthedocs.organizations.models import Organization
 from readthedocs.organizations.models import Team
+from readthedocs.projects.constants import ADDONS_FLYOUT_SORTING_CUSTOM_PATTERN
 from readthedocs.projects.constants import LANGUAGES
 from readthedocs.projects.constants import PROGRAMMING_LANGUAGES
+from readthedocs.projects.forms import DomainForm
+from readthedocs.projects.forms import TranslationForm
+from readthedocs.projects.models import AddonsConfig
+from readthedocs.projects.models import AutomationRule
+from readthedocs.projects.models import Domain
+from readthedocs.projects.models import EmailHook
 from readthedocs.projects.models import EnvironmentVariable
 from readthedocs.projects.models import Project
 from readthedocs.projects.models import ProjectRelationship
+from readthedocs.projects.models import WebHook
+from readthedocs.projects.models import WebHookEvent
 from readthedocs.projects.validators import validate_environment_variable_size
 from readthedocs.projects.validators import validate_subproject_alias
 from readthedocs.redirects.constants import TYPE_CHOICES as REDIRECT_TYPE_CHOICES
 from readthedocs.redirects.models import Redirect
 from readthedocs.redirects.validators import validate_redirect
+from readthedocs.subscriptions.constants import TYPE_CNAME
+from readthedocs.subscriptions.products import get_feature
 
 
 class UserSerializer(serializers.ModelSerializer):
@@ -698,6 +716,7 @@ class ProjectCreateSerializerBase(TaggitSerializer, serializers.ModelSerializer)
         # to keep other attributes like validators, help_text, etc.
         extra_kwargs = {
             "homepage": {"source": "project_url"},
+            "show_build_overview_in_comment": {"required": False},
         }
 
     def __init__(self, *args, **kwargs):
@@ -775,6 +794,11 @@ class ProjectUpdateSerializerBase(TaggitSerializer, serializers.ModelSerializer)
 
     repository = RepositorySerializer(source="*")
     tags = TagListSerializerField(required=False)
+    git_checkout_command = serializers.ListField(
+        child=serializers.CharField(),
+        allow_null=True,
+        required=False,
+    )
 
     class Meta:
         model = Project
@@ -785,7 +809,10 @@ class ProjectUpdateSerializerBase(TaggitSerializer, serializers.ModelSerializer)
             "language",
             "programming_language",
             "homepage",
+            "description",
             "tags",
+            "git_checkout_command",
+            "show_build_overview_in_comment",
             # Advanced Settings -> General Settings
             "default_version",
             "default_branch",
@@ -804,6 +831,7 @@ class ProjectUpdateSerializerBase(TaggitSerializer, serializers.ModelSerializer)
         # to keep other attributes like validators, help_text, etc.
         extra_kwargs = {
             "homepage": {"source": "project_url"},
+            "show_build_overview_in_comment": {"required": False},
         }
 
     def __init__(self, *args, **kwargs):
@@ -1430,3 +1458,369 @@ class RemoteRepositorySerializer(FlexFieldsModelSerializer):
             .prefetch_related("users")
         )
         return ProjectSerializer(projects, many=True).data
+
+
+def raise_form_errors(form):
+    """Raise the errors of a dashboard form as an API validation error."""
+    raise serializers.ValidationError(
+        {
+            "non_field_errors" if field == "__all__" else field: list(messages)
+            for field, messages in form.errors.items()
+        }
+    )
+
+
+class ProjectResourceLinksSerializer(BaseLinksSerializer):
+    """Links for a resource nested under a project and looked up by its primary key."""
+
+    basename = None
+    lookup_url_kwarg = None
+
+    _self = serializers.SerializerMethodField()
+    project = serializers.SerializerMethodField()
+
+    def get__self(self, obj):
+        path = reverse(
+            f"{self.basename}-detail",
+            kwargs={
+                "parent_lookup_project__slug": obj.project.slug,
+                self.lookup_url_kwarg: obj.pk,
+            },
+        )
+        return self._absolute_url(path)
+
+    def get_project(self, obj):
+        path = reverse("projects-detail", kwargs={"project_slug": obj.project.slug})
+        return self._absolute_url(path)
+
+
+class AddonsConfigSerializer(serializers.ModelSerializer):
+    options_base_version = serializers.SlugRelatedField(
+        slug_field="slug",
+        queryset=Version.objects.none(),
+        allow_null=True,
+        required=False,
+    )
+    filetreediff_ignored_files = serializers.ListField(
+        child=serializers.CharField(),
+        allow_null=True,
+        required=False,
+    )
+
+    class Meta:
+        model = AddonsConfig
+        fields = [
+            "enabled",
+            "options_root_selector",
+            "options_base_version",
+            "analytics_enabled",
+            "customscript_enabled",
+            "customscript_src",
+            "doc_diff_enabled",
+            "filetreediff_enabled",
+            "filetreediff_ignored_files",
+            "flyout_enabled",
+            "flyout_sorting",
+            "flyout_sorting_latest_stable_at_beginning",
+            "flyout_sorting_custom_pattern",
+            "flyout_position",
+            "hotkeys_enabled",
+            "search_enabled",
+            "search_show_subprojects_filter",
+            "linkpreviews_enabled",
+            "linkpreviews_selector",
+            "notifications_enabled",
+            "notifications_show_on_latest",
+            "notifications_show_on_non_stable",
+            "notifications_show_on_external",
+        ]
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["options_base_version"].queryset = self.instance.project.versions(
+            manager=INTERNAL
+        )
+        # Addons can only be disabled completely on Read the Docs for Business.
+        if not settings.RTD_ALLOW_ORGANIZATIONS:
+            self.fields["enabled"].read_only = True
+
+    def validate(self, attrs):
+        sorting = attrs.get("flyout_sorting", self.instance.flyout_sorting)
+        pattern = attrs.get(
+            "flyout_sorting_custom_pattern", self.instance.flyout_sorting_custom_pattern
+        )
+        if sorting == ADDONS_FLYOUT_SORTING_CUSTOM_PATTERN and not pattern:
+            raise serializers.ValidationError(
+                _("The flyout sorting custom pattern is required when selecting a custom pattern.")
+            )
+        return attrs
+
+
+class DomainLinksSerializer(ProjectResourceLinksSerializer):
+    basename = "projects-domains"
+    lookup_url_kwarg = "domain_pk"
+
+
+class DomainSerializer(serializers.ModelSerializer):
+    """
+    Custom domain of a project.
+
+    Validation is done by the dashboard form, so both apply the same rules.
+    """
+
+    project = serializers.SlugRelatedField(slug_field="slug", read_only=True)
+    _links = DomainLinksSerializer(source="*", read_only=True)
+
+    class Meta:
+        model = Domain
+        fields = [
+            "pk",
+            "created",
+            "modified",
+            "project",
+            "domain",
+            "canonical",
+            "https",
+            "ssl_status",
+            "_links",
+        ]
+        read_only_fields = ["ssl_status"]
+        # The form validates the domain.
+        extra_kwargs = {"domain": {"validators": []}}
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # Like in the dashboard, the domain can't be changed after it's created,
+        # and HTTPS can only be changed for existing domains.
+        if self.instance is None:
+            self.fields["https"].read_only = True
+        else:
+            self.fields["domain"].read_only = True
+
+    def validate(self, attrs):
+        project = self.context["project"]
+        if not get_feature(project, feature_type=TYPE_CNAME) or project.superproject:
+            raise serializers.ValidationError(_("Custom domains are not allowed on this project."))
+
+        data = attrs
+        if self.instance:
+            data = {"canonical": self.instance.canonical, "https": self.instance.https, **attrs}
+        self.form = DomainForm(data, instance=self.instance, project=project)
+        if not self.form.is_valid():
+            raise_form_errors(self.form)
+        return attrs
+
+    def create(self, validated_data):
+        return self.form.save()
+
+    def update(self, instance, validated_data):
+        domain = self.form.save()
+        domain.restart_validation_process()
+        return domain
+
+
+class EmailNotificationLinksSerializer(ProjectResourceLinksSerializer):
+    basename = "projects-email-notifications"
+    lookup_url_kwarg = "emailnotification_pk"
+
+
+class EmailNotificationSerializer(serializers.ModelSerializer):
+    project = serializers.SlugRelatedField(slug_field="slug", read_only=True)
+    _links = EmailNotificationLinksSerializer(source="*", read_only=True)
+
+    class Meta:
+        model = EmailHook
+        fields = [
+            "pk",
+            "created",
+            "modified",
+            "project",
+            "email",
+            "_links",
+        ]
+
+    def create(self, validated_data):
+        # Like the dashboard, adding the same email twice keeps a single notification.
+        return EmailHook.objects.get_or_create(**validated_data)[0]
+
+
+class WebhookLinksSerializer(ProjectResourceLinksSerializer):
+    basename = "projects-webhooks"
+    lookup_url_kwarg = "webhook_pk"
+
+
+class WebhookSerializer(serializers.ModelSerializer):
+    project = serializers.SlugRelatedField(slug_field="slug", read_only=True)
+    events = serializers.SlugRelatedField(
+        slug_field="name",
+        many=True,
+        allow_empty=False,
+        queryset=WebHookEvent.objects.all(),
+    )
+    payload = serializers.CharField(max_length=25000)
+    _links = WebhookLinksSerializer(source="*", read_only=True)
+
+    class Meta:
+        model = WebHook
+        fields = [
+            "pk",
+            "created",
+            "modified",
+            "project",
+            "url",
+            "events",
+            "payload",
+            "secret",
+            "_links",
+        ]
+        read_only_fields = ["secret"]
+
+    def validate_payload(self, payload):
+        try:
+            return json.dumps(json.loads(payload), indent=2)
+        except ValueError:
+            raise serializers.ValidationError(_("The payload must be a valid JSON object."))
+
+
+class IntegrationLinksSerializer(ProjectResourceLinksSerializer):
+    basename = "projects-integrations"
+    lookup_url_kwarg = "integration_pk"
+
+    webhook = serializers.SerializerMethodField()
+
+    def get_webhook(self, obj):
+        """URL the Git provider sends its events to."""
+        if obj.integration_type == Integration.GITHUBAPP:
+            return None
+        path = reverse(
+            "api_webhook",
+            kwargs={"project_slug": obj.project.slug, "integration_pk": obj.pk},
+        )
+        return self._absolute_url(path)
+
+
+class IntegrationSerializer(serializers.ModelSerializer):
+    project = serializers.SlugRelatedField(slug_field="slug", read_only=True)
+    type = serializers.ChoiceField(
+        source="integration_type",
+        choices=Integration.WEBHOOK_INTEGRATIONS,
+    )
+    _links = IntegrationLinksSerializer(source="*", read_only=True)
+
+    class Meta:
+        model = Integration
+        fields = [
+            "pk",
+            "created",
+            "modified",
+            "project",
+            "type",
+            "secret",
+            "_links",
+        ]
+        read_only_fields = ["secret"]
+
+    def create(self, validated_data):
+        # The manager creates the model of the integration type.
+        return Integration.objects.create(**validated_data)
+
+
+class AutomationRuleLinksSerializer(ProjectResourceLinksSerializer):
+    basename = "projects-automation-rules"
+    lookup_url_kwarg = "automationrule_pk"
+
+
+class AutomationRuleSerializer(serializers.ModelSerializer):
+    project = serializers.SlugRelatedField(slug_field="slug", read_only=True)
+    version_types = serializers.ListField(
+        child=serializers.ChoiceField(
+            choices=[(value, name) for value, name in VERSION_TYPES if value != UNKNOWN]
+        ),
+        allow_empty=False,
+    )
+    webhook_files_match_pattern = serializers.ListField(
+        child=serializers.CharField(),
+        allow_null=True,
+        required=False,
+    )
+    _links = AutomationRuleLinksSerializer(source="*", read_only=True)
+
+    class Meta:
+        model = AutomationRule
+        fields = [
+            "pk",
+            "created",
+            "modified",
+            "project",
+            "priority",
+            "enabled",
+            "description",
+            "version_types",
+            "version_predefined_match_pattern",
+            "version_match_pattern",
+            "webhook_files_match_pattern",
+            "webhook_labels_match_pattern",
+            "webhook_commit_message_match_pattern",
+            "action",
+            "_links",
+        ]
+        # The priority is changed with the ``move`` action.
+        read_only_fields = ["priority"]
+
+    def _validate_regex(self, value):
+        if not value:
+            return None
+        try:
+            re.compile(value)
+        except re.error:
+            raise serializers.ValidationError(_("Invalid Python regular expression."))
+        return value
+
+    validate_version_match_pattern = _validate_regex
+    validate_webhook_labels_match_pattern = _validate_regex
+    validate_webhook_commit_message_match_pattern = _validate_regex
+
+    def validate(self, attrs):
+        predefined = attrs.get(
+            "version_predefined_match_pattern",
+            getattr(self.instance, "version_predefined_match_pattern", None),
+        )
+        pattern = attrs.get(
+            "version_match_pattern",
+            getattr(self.instance, "version_match_pattern", None),
+        )
+        if predefined == CUSTOM_MATCH and not pattern:
+            raise serializers.ValidationError(
+                {"version_match_pattern": _("A custom match requires a pattern.")}
+            )
+        return attrs
+
+
+class AutomationRuleMoveSerializer(serializers.Serializer):
+    steps = serializers.IntegerField(
+        help_text=_("Number of positions to move the rule, a negative number moves it up."),
+    )
+
+
+class TranslationCreateSerializer(serializers.Serializer):
+    """
+    Add a project as a translation of another one.
+
+    Validation is done by the dashboard form, so both apply the same rules.
+    """
+
+    project = serializers.SlugField(help_text=_("Slug of the project to add as a translation."))
+
+    def validate(self, attrs):
+        self.form = TranslationForm(
+            attrs,
+            parent=self.context["parent"],
+            user=self.context["request"].user,
+        )
+        if not self.form.is_valid():
+            raise_form_errors(self.form)
+        return attrs
+
+    def create(self, validated_data):
+        self.form.save()
+        return self.form.translation

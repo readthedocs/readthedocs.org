@@ -1,7 +1,11 @@
 from .routers import DefaultRouterWithNesting
+from .views import AutomationRulesViewSet
 from .views import BuildsCreateViewSet
 from .views import BuildsViewSet
+from .views import DomainsViewSet
+from .views import EmailNotificationsViewSet
 from .views import EnvironmentVariablesViewSet
+from .views import IntegrationsViewSet
 from .views import NotificationsBuildViewSet
 from .views import NotificationsForUserViewSet
 from .views import NotificationsOrganizationViewSet
@@ -17,6 +21,7 @@ from .views import SubprojectRelationshipViewSet
 from .views import TranslationRelationshipViewSet
 from .views import UsersViewSet
 from .views import VersionsViewSet
+from .views import WebhooksViewSet
 
 
 router = DefaultRouterWithNesting()
@@ -25,6 +30,7 @@ router = DefaultRouterWithNesting()
 # allows /api/v3/projects/pip/
 # allows /api/v3/projects/pip/superproject/
 # allows /api/v3/projects/pip/sync-versions/
+# allows /api/v3/projects/pip/addons/
 projects = router.register(
     r"projects",
     ProjectsViewSet,
@@ -78,6 +84,7 @@ versions.register(
 
 # allows /api/v3/projects/pip/builds/
 # allows /api/v3/projects/pip/builds/1053/
+# allows /api/v3/projects/pip/builds/1053/cancel/
 builds = projects.register(
     r"builds",
     BuildsViewSet,
@@ -108,6 +115,53 @@ projects.register(
     r"environmentvariables",
     EnvironmentVariablesViewSet,
     basename="projects-environmentvariables",
+    parents_query_lookups=["project__slug"],
+)
+
+# allows /api/v3/projects/pip/domains/
+# allows /api/v3/projects/pip/domains/1053/
+projects.register(
+    r"domains",
+    DomainsViewSet,
+    basename="projects-domains",
+    parents_query_lookups=["project__slug"],
+)
+
+# allows /api/v3/projects/pip/email-notifications/
+# allows /api/v3/projects/pip/email-notifications/1053/
+projects.register(
+    r"email-notifications",
+    EmailNotificationsViewSet,
+    basename="projects-email-notifications",
+    parents_query_lookups=["project__slug"],
+)
+
+# allows /api/v3/projects/pip/webhooks/
+# allows /api/v3/projects/pip/webhooks/1053/
+projects.register(
+    r"webhooks",
+    WebhooksViewSet,
+    basename="projects-webhooks",
+    parents_query_lookups=["project__slug"],
+)
+
+# allows /api/v3/projects/pip/integrations/
+# allows /api/v3/projects/pip/integrations/1053/
+# allows /api/v3/projects/pip/integrations/1053/sync/
+projects.register(
+    r"integrations",
+    IntegrationsViewSet,
+    basename="projects-integrations",
+    parents_query_lookups=["project__slug"],
+)
+
+# allows /api/v3/projects/pip/automation-rules/
+# allows /api/v3/projects/pip/automation-rules/1053/
+# allows /api/v3/projects/pip/automation-rules/1053/move/
+projects.register(
+    r"automation-rules",
+    AutomationRulesViewSet,
+    basename="projects-automation-rules",
     parents_query_lookups=["project__slug"],
 )
 
