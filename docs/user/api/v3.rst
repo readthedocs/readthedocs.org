@@ -473,6 +473,7 @@ Project update
             "language": "ja",
             "programming_language": "py",
             "homepage": "https://app.readthedocs.org/",
+            "description": "Short description of the project",
             "tags" : [
                 "extension",
                 "mkdocs"
@@ -485,7 +486,9 @@ Project update
             "readthedocs_yaml_path": "docs/.readthedocs.yaml",
             "external_builds_enabled": true,
             "privacy_level": "public",
-            "external_builds_privacy_level": "public"
+            "external_builds_privacy_level": "public",
+            "show_build_overview_in_comment": true,
+            "git_checkout_command": null
         }
 
     .. note::
@@ -925,6 +928,27 @@ Build triggering
     :statuscode 202: the build was triggered
 
 
+Build cancel
+++++++++++++
+
+.. http:post:: /api/v3/projects/(string:project_slug)/builds/(int:build_id)/cancel/
+
+    Cancel a build that hasn't finished yet.
+
+    **Example request**:
+
+    .. code-block:: bash
+
+        $ curl \
+          -X POST \
+          -H "Authorization: Token <token>" https://app.readthedocs.org/api/v3/projects/pip/builds/8592686/cancel/
+
+    :requestheader Authorization: token to authenticate.
+
+    :statuscode 204: the build was cancelled
+    :statuscode 400: the build has already finished
+
+
 Subprojects
 ~~~~~~~~~~~
 
@@ -1196,6 +1220,59 @@ Translations listing
 
     The ``results`` in response is an array of project data,
     which is same as :http:get:`/api/v3/projects/(string:project_slug)/`.
+
+
+Translation create
+++++++++++++++++++
+
+.. http:post:: /api/v3/projects/(str:project_slug)/translations/
+
+    Add one of your projects as a translation of this project.
+    The response is the translation, in the same format as `Project details <#project-details>`__.
+
+    **Example request**:
+
+    .. code-block:: bash
+
+        $ curl \
+          -X POST \
+          -H "Authorization: Token <token>" https://app.readthedocs.org/api/v3/projects/pip/translations/ \
+          -H "Content-Type: application/json" \
+          -d @body.json
+
+    The content of ``body.json`` is like,
+
+    .. sourcecode:: json
+
+        {
+            "project": "pip-es"
+        }
+
+    :requestheader Authorization: token to authenticate.
+
+    :statuscode 201: Translation created successfully
+    :statuscode 400: The project can't be a translation of this project
+
+
+Translation delete
+++++++++++++++++++
+
+.. http:delete:: /api/v3/projects/(str:project_slug)/translations/(str:translation_slug)/
+
+    Remove a translation from this project.
+    The translation becomes a separate project again, it isn't deleted.
+
+    **Example request**:
+
+    .. code-block:: bash
+
+        $ curl \
+          -X DELETE \
+          -H "Authorization: Token <token>" https://app.readthedocs.org/api/v3/projects/pip/translations/pip-es/
+
+    :requestheader Authorization: token to authenticate.
+
+    :statuscode 204: Translation removed successfully
 
 
 Redirects

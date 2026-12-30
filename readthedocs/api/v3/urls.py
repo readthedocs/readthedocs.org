@@ -78,6 +78,7 @@ versions.register(
 
 # allows /api/v3/projects/pip/builds/
 # allows /api/v3/projects/pip/builds/1053/
+# allows /api/v3/projects/pip/builds/1053/cancel/
 builds = projects.register(
     r"builds",
     BuildsViewSet,

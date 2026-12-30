@@ -28,9 +28,11 @@ from rest_framework.viewsets import ReadOnlyModelViewSet
 from rest_framework_extensions.mixins import NestedViewSetMixin
 
 from readthedocs.api.v2.permissions import ReadOnlyPermission
+from readthedocs.builds.constants import BUILD_FINAL_STATES
 from readthedocs.builds.constants import EXTERNAL
 from readthedocs.builds.models import Build
 from readthedocs.builds.models import Version
+from readthedocs.core.utils import cancel_build
 from readthedocs.core.utils import trigger_build
 from readthedocs.core.utils.extend import SettingsOverrideObject
 from readthedocs.core.views.hooks import trigger_sync_versions
@@ -81,6 +83,7 @@ from .serializers import SubprojectCreateSerializer
 from .serializers import SubprojectDestroySerializer
 from .serializers import SubprojectSerializer
 from .serializers import TeamSerializer
+from .serializers import TranslationCreateSerializer
 from .serializers import UserSerializer
 from .serializers import VersionSerializer
 from .serializers import VersionUpdateSerializer
@@ -328,6 +331,8 @@ class TranslationRelationshipViewSet(
     NestedViewSetMixin,
     ProjectQuerySetMixin,
     FlexFieldsMixin,
+    CreateModelMixin,
+    DestroyModelMixin,
     ListModelMixin,
     GenericViewSet,
 ):
@@ -337,8 +342,29 @@ class TranslationRelationshipViewSet(
     model = Project
     lookup_field = "slug"
     lookup_url_kwarg = "project_slug"
-    serializer_class = ProjectSerializer
     permission_classes = [ReadOnlyPermission | (IsAuthenticated & IsProjectAdmin)]
+
+    def get_serializer_class(self):
+        if self.action == "create":
+            return TranslationCreateSerializer
+        return ProjectSerializer
+
+    def get_serializer_context(self):
+        context = super().get_serializer_context()
+        context["parent"] = self._get_parent_project()
+        return context
+
+    def create(self, request, *args, **kwargs):
+        """Add a Project as a translation of another Project."""
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        translation = serializer.save()
+        data = ProjectSerializer(translation).data
+        return Response(data, status=status.HTTP_201_CREATED)
+
+    def perform_destroy(self, instance):
+        """Remove the translation from the project, the translation itself isn't deleted."""
+        self._get_parent_project().translations.remove(instance)
 
 
 # Inherit order is important here. ``NestedViewSetMixin`` has to be on the left
@@ -439,6 +465,18 @@ class BuildsViewSet(
         return (
             super().get_queryset().select_related("version", "project", "readthedocs_yaml_config")
         )
+
+    @action(detail=True, methods=["post"])
+    def cancel(self, request, **kwargs):
+        """Cancel a build that hasn't finished yet."""
+        build = self.get_object()
+        if build.state in BUILD_FINAL_STATES:
+            return Response(
+                data={"error": "The build has already finished."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        cancel_build(build)
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 class BuildsCreateViewSet(BuildsViewSet, CreateModelMixin):
@@ -634,6 +672,29 @@ class EnvironmentVariablesViewSet(
             }
         )
         serializer.save()
+
+
+class ProjectResourceViewSetMixin(
+    APIv3Settings,
+    NestedViewSetMixin,
+    ProjectQuerySetMixin,
+    FlexFieldsMixin,
+):
+    """Settings of a project that only its admins can see and change."""
+
+    lookup_field = "pk"
+    permission_classes = (IsAuthenticated & IsProjectAdmin,)
+
+    def get_queryset(self):
+        return self.model.objects.filter(project=self._get_parent_project())
+
+    def get_serializer_context(self):
+        context = super().get_serializer_context()
+        context["project"] = self._get_parent_project()
+        return context
+
+    def perform_create(self, serializer):
+        serializer.save(project=self._get_parent_project())
 
 
 class RemoteRepositoryViewSet(

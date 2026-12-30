@@ -32,6 +32,7 @@ from readthedocs.organizations.models import Organization
 from readthedocs.organizations.models import Team
 from readthedocs.projects.constants import LANGUAGES
 from readthedocs.projects.constants import PROGRAMMING_LANGUAGES
+from readthedocs.projects.forms import TranslationForm
 from readthedocs.projects.models import EnvironmentVariable
 from readthedocs.projects.models import Project
 from readthedocs.projects.models import ProjectRelationship
@@ -698,6 +699,7 @@ class ProjectCreateSerializerBase(TaggitSerializer, serializers.ModelSerializer)
         # to keep other attributes like validators, help_text, etc.
         extra_kwargs = {
             "homepage": {"source": "project_url"},
+            "show_build_overview_in_comment": {"required": False},
         }
 
     def __init__(self, *args, **kwargs):
@@ -775,6 +777,11 @@ class ProjectUpdateSerializerBase(TaggitSerializer, serializers.ModelSerializer)
 
     repository = RepositorySerializer(source="*")
     tags = TagListSerializerField(required=False)
+    git_checkout_command = serializers.ListField(
+        child=serializers.CharField(),
+        allow_null=True,
+        required=False,
+    )
 
     class Meta:
         model = Project
@@ -785,7 +792,10 @@ class ProjectUpdateSerializerBase(TaggitSerializer, serializers.ModelSerializer)
             "language",
             "programming_language",
             "homepage",
+            "description",
             "tags",
+            "git_checkout_command",
+            "show_build_overview_in_comment",
             # Advanced Settings -> General Settings
             "default_version",
             "default_branch",
@@ -804,6 +814,7 @@ class ProjectUpdateSerializerBase(TaggitSerializer, serializers.ModelSerializer)
         # to keep other attributes like validators, help_text, etc.
         extra_kwargs = {
             "homepage": {"source": "project_url"},
+            "show_build_overview_in_comment": {"required": False},
         }
 
     def __init__(self, *args, **kwargs):
@@ -1430,3 +1441,61 @@ class RemoteRepositorySerializer(FlexFieldsModelSerializer):
             .prefetch_related("users")
         )
         return ProjectSerializer(projects, many=True).data
+
+
+def raise_form_errors(form):
+    """Raise the errors of a dashboard form as an API validation error."""
+    raise serializers.ValidationError(
+        {
+            "non_field_errors" if field == "__all__" else field: list(messages)
+            for field, messages in form.errors.items()
+        }
+    )
+
+
+class ProjectResourceLinksSerializer(BaseLinksSerializer):
+    """Links for a resource nested under a project and looked up by its primary key."""
+
+    basename = None
+    lookup_url_kwarg = None
+
+    _self = serializers.SerializerMethodField()
+    project = serializers.SerializerMethodField()
+
+    def get__self(self, obj):
+        path = reverse(
+            f"{self.basename}-detail",
+            kwargs={
+                "parent_lookup_project__slug": obj.project.slug,
+                self.lookup_url_kwarg: obj.pk,
+            },
+        )
+        return self._absolute_url(path)
+
+    def get_project(self, obj):
+        path = reverse("projects-detail", kwargs={"project_slug": obj.project.slug})
+        return self._absolute_url(path)
+
+
+class TranslationCreateSerializer(serializers.Serializer):
+    """
+    Add a project as a translation of another one.
+
+    Validation is done by the dashboard form, so both apply the same rules.
+    """
+
+    project = serializers.SlugField(help_text=_("Slug of the project to add as a translation."))
+
+    def validate(self, attrs):
+        self.form = TranslationForm(
+            attrs,
+            parent=self.context["parent"],
+            user=self.context["request"].user,
+        )
+        if not self.form.is_valid():
+            raise_form_errors(self.form)
+        return attrs
+
+    def create(self, validated_data):
+        self.form.save()
+        return self.form.translation
