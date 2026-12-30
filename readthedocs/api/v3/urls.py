@@ -2,6 +2,7 @@ from .routers import DefaultRouterWithNesting
 from .views import BuildsCreateViewSet
 from .views import BuildsViewSet
 from .views import EnvironmentVariablesViewSet
+from .views import IntegrationsViewSet
 from .views import NotificationsBuildViewSet
 from .views import NotificationsForUserViewSet
 from .views import NotificationsOrganizationViewSet
@@ -109,6 +110,16 @@ projects.register(
     r"environmentvariables",
     EnvironmentVariablesViewSet,
     basename="projects-environmentvariables",
+    parents_query_lookups=["project__slug"],
+)
+
+# allows /api/v3/projects/pip/integrations/
+# allows /api/v3/projects/pip/integrations/1053/
+# allows /api/v3/projects/pip/integrations/1053/sync/
+projects.register(
+    r"integrations",
+    IntegrationsViewSet,
+    basename="projects-integrations",
     parents_query_lookups=["project__slug"],
 )
 

@@ -36,10 +36,12 @@ from readthedocs.core.utils import cancel_build
 from readthedocs.core.utils import trigger_build
 from readthedocs.core.utils.extend import SettingsOverrideObject
 from readthedocs.core.views.hooks import trigger_sync_versions
+from readthedocs.integrations.models import Integration
 from readthedocs.notifications.models import Notification
 from readthedocs.oauth.models import RemoteOrganization
 from readthedocs.oauth.models import RemoteRepository
 from readthedocs.oauth.models import RemoteRepositoryRelation
+from readthedocs.oauth.tasks import attach_webhook
 from readthedocs.organizations.models import Organization
 from readthedocs.organizations.models import Team
 from readthedocs.projects.constants import SUBPROJECT_ALIAS_REGEX
@@ -47,6 +49,7 @@ from readthedocs.projects.models import Domain
 from readthedocs.projects.models import EnvironmentVariable
 from readthedocs.projects.models import Project
 from readthedocs.projects.models import ProjectRelationship
+from readthedocs.projects.notifications import MESSAGE_PROJECT_DEPRECATED_WEBHOOK
 from readthedocs.projects.views.mixins import ProjectImportMixin
 from readthedocs.redirects.models import Redirect
 
@@ -70,6 +73,7 @@ from .renderers import AlphabeticalSortedJSONRenderer
 from .serializers import BuildCreateSerializer
 from .serializers import BuildSerializer
 from .serializers import EnvironmentVariableSerializer
+from .serializers import IntegrationSerializer
 from .serializers import NotificationSerializer
 from .serializers import OrganizationSerializer
 from .serializers import ProjectCreateSerializer
@@ -695,6 +699,62 @@ class ProjectResourceViewSetMixin(
 
     def perform_create(self, serializer):
         serializer.save(project=self._get_parent_project())
+
+
+class IntegrationsViewSet(
+    ProjectResourceViewSetMixin,
+    CreateModelMixin,
+    DestroyModelMixin,
+    ReadOnlyModelViewSet,
+):
+    model = Integration
+    lookup_url_kwarg = "integration_pk"
+    serializer_class = IntegrationSerializer
+
+    def _get_webhook_integration(self):
+        """Integrations that aren't webhooks (the GitHub App) can only be read."""
+        integration = Integration.objects.subclass(self.get_object())
+        if integration.is_remote_only:
+            self.permission_denied(self.request, message="This integration can't be changed.")
+        return integration
+
+    def perform_create(self, serializer):
+        super().perform_create(serializer)
+        integration = serializer.instance
+        if integration.has_sync:
+            attach_webhook(
+                project_pk=integration.project.pk,
+                user_pk=self.request.user.pk,
+                integration=integration,
+            )
+
+    def perform_destroy(self, instance):
+        self._get_webhook_integration()
+        project = instance.project
+        instance.delete()
+        # Dismiss the notification about removing the GitHub webhook.
+        if (
+            project.is_github_app_project
+            and not project.integrations.filter(
+                integration_type=Integration.GITHUB_WEBHOOK
+            ).exists()
+        ):
+            Notification.objects.cancel(
+                attached_to=project,
+                message_id=MESSAGE_PROJECT_DEPRECATED_WEBHOOK,
+            )
+
+    @action(detail=True, methods=["post"])
+    def sync(self, request, **kwargs):
+        """Create or update the webhook on the Git provider."""
+        integration = self._get_webhook_integration()
+        synced = attach_webhook(
+            project_pk=integration.project.pk,
+            user_pk=request.user.pk,
+            integration=integration,
+        )
+        code = status.HTTP_200_OK if synced else status.HTTP_400_BAD_REQUEST
+        return Response({"synced": bool(synced)}, status=code)
 
 
 class RemoteRepositoryViewSet(

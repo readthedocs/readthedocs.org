@@ -1,11 +1,13 @@
 """Tests for the project settings that the dashboard exposes: domains, webhooks, integrations, etc."""
 
 import json
+from unittest import mock
 
 from django.urls import reverse
 
 from readthedocs.builds.constants import BUILD_STATE_CANCELLED
 from readthedocs.builds.constants import BUILD_STATE_TRIGGERED
+from readthedocs.integrations.models import Integration
 
 from .mixins import APIEndpointMixin
 
@@ -45,6 +47,74 @@ class ProjectResourceTestMixin(APIEndpointMixin):
         self.client.credentials(HTTP_AUTHORIZATION=f"Token {self.others_token.key}")
         assert self.client.get(url).status_code == 403
         assert self.client.post(url, {}).status_code == 403
+
+
+class IntegrationsEndpointTests(ProjectResourceTestMixin):
+    basename = "projects-integrations"
+    lookup_url_kwarg = "integration_pk"
+
+    def setUp(self):
+        super().setUp()
+        self.integration = Integration.objects.create(
+            project=self.project, integration_type=Integration.API_WEBHOOK
+        )
+
+    def test_permissions(self):
+        self.assert_admin_only(self.list_url())
+
+    def test_detail(self):
+        response = self.client.get(self.detail_url(self.integration))
+        assert response.status_code == 200
+        data = response.json()
+        assert data["type"] == "api_webhook"
+        assert data["secret"] == self.integration.secret
+        assert data["_links"]["webhook"].endswith(
+            f"/api/v2/webhook/project/{self.integration.pk}/"
+        )
+
+    @mock.patch("readthedocs.api.v3.views.attach_webhook")
+    def test_create(self, attach_webhook):
+        response = self.client.post(self.list_url(), {"type": "github_webhook"})
+        assert response.status_code == 201
+        integration = self.project.integrations.get(integration_type=Integration.GITHUB_WEBHOOK)
+        assert integration.secret
+        attach_webhook.assert_called_once_with(
+            project_pk=self.project.pk,
+            user_pk=self.me.pk,
+            integration=integration,
+        )
+
+    def test_create_github_app(self):
+        response = self.client.post(self.list_url(), {"type": "githubapp"})
+        assert response.status_code == 400
+
+    @mock.patch("readthedocs.api.v3.views.attach_webhook")
+    def test_sync(self, attach_webhook):
+        attach_webhook.return_value = True
+        response = self.client.post(self.detail_url(self.integration, suffix="sync"))
+        assert response.status_code == 200
+        assert response.json() == {"synced": True}
+
+        attach_webhook.return_value = False
+        response = self.client.post(self.detail_url(self.integration, suffix="sync"))
+        assert response.status_code == 400
+
+    def test_delete(self):
+        response = self.client.delete(self.detail_url(self.integration))
+        assert response.status_code == 204
+        assert not self.project.integrations.exists()
+
+    def test_github_app_integration_is_read_only(self):
+        integration = Integration.objects.create(
+            project=self.project, integration_type=Integration.GITHUBAPP
+        )
+        response = self.client.get(self.detail_url(integration))
+        assert response.status_code == 200
+        assert response.json()["type"] == "githubapp"
+        assert response.json()["_links"]["webhook"] is None
+
+        assert self.client.delete(self.detail_url(integration)).status_code == 403
+        assert self.client.post(self.detail_url(integration, suffix="sync")).status_code == 403
 
 
 class ProjectActionsTests(ProjectResourceTestMixin):

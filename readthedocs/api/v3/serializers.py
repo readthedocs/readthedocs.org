@@ -24,6 +24,7 @@ from readthedocs.core.permissions import AdminPermission
 from readthedocs.core.resolver import Resolver
 from readthedocs.core.utils import slugify
 from readthedocs.core.utils.extend import SettingsOverrideObject
+from readthedocs.integrations.models import Integration
 from readthedocs.notifications.messages import registry
 from readthedocs.notifications.models import Notification
 from readthedocs.oauth.models import RemoteOrganization
@@ -1475,6 +1476,49 @@ class ProjectResourceLinksSerializer(BaseLinksSerializer):
     def get_project(self, obj):
         path = reverse("projects-detail", kwargs={"project_slug": obj.project.slug})
         return self._absolute_url(path)
+
+
+class IntegrationLinksSerializer(ProjectResourceLinksSerializer):
+    basename = "projects-integrations"
+    lookup_url_kwarg = "integration_pk"
+
+    webhook = serializers.SerializerMethodField()
+
+    def get_webhook(self, obj):
+        """URL the Git provider sends its events to."""
+        if obj.integration_type == Integration.GITHUBAPP:
+            return None
+        path = reverse(
+            "api_webhook",
+            kwargs={"project_slug": obj.project.slug, "integration_pk": obj.pk},
+        )
+        return self._absolute_url(path)
+
+
+class IntegrationSerializer(serializers.ModelSerializer):
+    project = serializers.SlugRelatedField(slug_field="slug", read_only=True)
+    type = serializers.ChoiceField(
+        source="integration_type",
+        choices=Integration.WEBHOOK_INTEGRATIONS,
+    )
+    _links = IntegrationLinksSerializer(source="*", read_only=True)
+
+    class Meta:
+        model = Integration
+        fields = [
+            "pk",
+            "created",
+            "modified",
+            "project",
+            "type",
+            "secret",
+            "_links",
+        ]
+        read_only_fields = ["secret"]
+
+    def create(self, validated_data):
+        # The manager creates the model of the integration type.
+        return Integration.objects.create(**validated_data)
 
 
 class TranslationCreateSerializer(serializers.Serializer):
