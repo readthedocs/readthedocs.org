@@ -168,7 +168,15 @@ class OrganizationAccessEndpointTests(APIEndpointMixin):
             {"name": "Writers", "access": "admin", "projects": [self.others_project.slug]},
         )
         assert response.status_code == 400
-        assert "projects" in response.json()
+        error = response.json()
+
+        response = self.client.post(
+            self._teams_url(),
+            {"name": "Writers", "access": "admin", "projects": ["not-a-project"]},
+        )
+        assert response.status_code == 400
+        assert response.json() == error
+        assert error == {"projects": ["Project does not belong to the organization."]}
         assert not self.organization.teams.filter(slug="writers").exists()
 
     def test_team_update(self):

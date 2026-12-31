@@ -1328,6 +1328,9 @@ class TeamSerializer(FlexFieldsModelSerializer):
         slug_field="slug",
         queryset=Project.objects.all(),
         required=False,
+        # The same error as for a project of another organization,
+        # so this can't be used to find out which slugs are taken.
+        error_messages={"does_not_exist": _("Project does not belong to the organization.")},
     )
 
     class Meta:
