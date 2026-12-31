@@ -144,7 +144,14 @@ class ProjectsViewSetBase(
         if self.action in ("create", "list"):
             permission_classes = [IsAuthenticated]
         # Actions that change the state of the project require admin permissions on the project.
-        elif self.action in ("update", "partial_update", "destroy", "sync_versions", "addons"):
+        elif self.action in (
+            "update",
+            "partial_update",
+            "destroy",
+            "sync_versions",
+            "addons",
+            "update_addons",
+        ):
             permission_classes = [IsAuthenticated & IsProjectAdmin]
         # Any other action is read-only.
         else:
@@ -173,7 +180,7 @@ class ProjectsViewSetBase(
         if self.action in ("update", "partial_update"):
             return ProjectUpdateSerializer
 
-        if self.action == "addons":
+        if self.action in ("addons", "update_addons"):
             return AddonsConfigSerializer
 
         # Default serializer so that sync_versions works with the BrowseableAPI
@@ -236,13 +243,15 @@ class ProjectsViewSetBase(
         project = super().perform_create(serializer)
         self.finish_import_project(self.request, project)
 
-    @action(detail=True, methods=["get", "patch"])
+    @action(detail=True, methods=["get"])
     def addons(self, request, project_slug):
-        """Retrieve or update the addons configuration of a ``Project``."""
-        addons = self.get_object().addons
-        if request.method == "GET":
-            return Response(self.get_serializer(addons).data)
+        """Retrieve the addons configuration of a ``Project``."""
+        return Response(self.get_serializer(self.get_object().addons).data)
 
+    @addons.mapping.patch
+    def update_addons(self, request, project_slug):
+        """Update the addons configuration of a ``Project``."""
+        addons = self.get_object().addons
         serializer = self.get_serializer(addons, data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
         serializer.save()
