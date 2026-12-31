@@ -13,6 +13,8 @@ from django.contrib import messages
 from django.contrib.auth import logout
 from django.contrib.auth.models import User
 from django.contrib.messages.views import SuccessMessageMixin
+from django.db import connection
+from django.db import transaction
 from django.http import Http404
 from django.http import HttpResponseRedirect
 from django.shortcuts import get_object_or_404
@@ -125,8 +127,21 @@ class AccountDelete(PrivateViewMixin, SuccessMessageMixin, FormView):
         user = self.get_object()
         logout(self.request)
         set_change_reason(user, self.get_change_reason())
-        user.delete()
+        with transaction.atomic():
+            self._delete_orphaned_bookmarks(user)
+            user.delete()
         return super().form_valid(form)
+
+    def _delete_orphaned_bookmarks(self, user):
+        # Leftover table from a removed app: it has no model in this repo, but
+        # rows referencing the user would otherwise block the delete.
+        if "bookmarks_bookmark" not in connection.introspection.table_names():
+            return
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "DELETE FROM bookmarks_bookmark WHERE user_id = %s",
+                [user.pk],
+            )
 
     def get_form(self, data=None, files=None, **kwargs):
         kwargs["instance"] = self.get_object()
