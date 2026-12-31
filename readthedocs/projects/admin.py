@@ -100,9 +100,9 @@ class ProjectOwnerBannedFilter(admin.SimpleListFilter):
 
     def queryset(self, request, queryset):
         if self.value() == self.OWNER_BANNED:
-            return queryset.filter(users__profile__banned=True)
+            return queryset.filter(_owner_banned=True)
         if self.value() == self.NOT_OWNER_BANNED:
-            return queryset.filter(users__profile__banned=False)
+            return queryset.filter(_owner_banned=False)
         return queryset
 
 
@@ -112,6 +112,8 @@ class ProjectSpamThreshold(admin.SimpleListFilter):
     title = "Spam Threshold"
     parameter_name = "spam_threshold"
 
+    LOW = "low"
+    HIGH = "high"
     NOT_ENOUGH_SCORE = "not_enough_score"
     DONT_SHOW_ADS = "dont_show_ads"
     DENY_ON_ROBOTS = "deny_on_robots"
@@ -121,6 +123,18 @@ class ProjectSpamThreshold(admin.SimpleListFilter):
 
     def lookups(self, request, model_admin):
         return (
+            (
+                self.LOW,
+                _("Low (1-{})").format(
+                    settings.RTD_SPAM_THRESHOLD_DONT_SHOW_DASHBOARD,
+                ),
+            ),
+            (
+                self.HIGH,
+                _("High (>={})").format(
+                    settings.RTD_SPAM_THRESHOLD_DONT_SHOW_DASHBOARD,
+                ),
+            ),
             (
                 self.NOT_ENOUGH_SCORE,
                 _("Not spam (1-{})").format(
@@ -164,36 +178,34 @@ class ProjectSpamThreshold(admin.SimpleListFilter):
         )
 
     def queryset(self, request, queryset):
-        queryset = queryset.annotate(spam_score=Sum("spam_rules__value"))
-        if self.value() == self.NOT_ENOUGH_SCORE:
-            return queryset.filter(
-                spam_score__gte=1,
-                spam_score__lt=settings.RTD_SPAM_THRESHOLD_DONT_SHOW_ADS,
-            )
-        if self.value() == self.DONT_SHOW_ADS:
-            return queryset.filter(
-                spam_score__gte=settings.RTD_SPAM_THRESHOLD_DONT_SHOW_ADS,
-                spam_score__lt=settings.RTD_SPAM_THRESHOLD_DENY_ON_ROBOTS,
-            )
-        if self.value() == self.DENY_ON_ROBOTS:
-            return queryset.filter(
-                spam_score__gte=settings.RTD_SPAM_THRESHOLD_DENY_ON_ROBOTS,
-                spam_score__lt=settings.RTD_SPAM_THRESHOLD_DONT_SHOW_DASHBOARD,
-            )
-        if self.value() == self.DONT_SHOW_DASHBOARD:
-            return queryset.filter(
-                spam_score__gte=settings.RTD_SPAM_THRESHOLD_DONT_SHOW_DASHBOARD,
-                spam_score__lt=settings.RTD_SPAM_THRESHOLD_DONT_SERVE_DOCS,
-            )
-        if self.value() == self.DONT_SERVE_DOCS:
-            return queryset.filter(
-                spam_score__gte=settings.RTD_SPAM_THRESHOLD_DONT_SERVE_DOCS,
-                spam_score__lt=settings.RTD_SPAM_THRESHOLD_DELETE_PROJECT,
-            )
-        if self.value() == self.DELETE_PROJECT:
-            return queryset.filter(
-                spam_score__gte=settings.RTD_SPAM_THRESHOLD_DELETE_PROJECT,
-            )
+        ranges = {
+            self.LOW: (1, settings.RTD_SPAM_THRESHOLD_DONT_SHOW_DASHBOARD),
+            self.HIGH: (settings.RTD_SPAM_THRESHOLD_DONT_SHOW_DASHBOARD, None),
+            self.NOT_ENOUGH_SCORE: (1, settings.RTD_SPAM_THRESHOLD_DONT_SHOW_ADS),
+            self.DONT_SHOW_ADS: (
+                settings.RTD_SPAM_THRESHOLD_DONT_SHOW_ADS,
+                settings.RTD_SPAM_THRESHOLD_DENY_ON_ROBOTS,
+            ),
+            self.DENY_ON_ROBOTS: (
+                settings.RTD_SPAM_THRESHOLD_DENY_ON_ROBOTS,
+                settings.RTD_SPAM_THRESHOLD_DONT_SHOW_DASHBOARD,
+            ),
+            self.DONT_SHOW_DASHBOARD: (
+                settings.RTD_SPAM_THRESHOLD_DONT_SHOW_DASHBOARD,
+                settings.RTD_SPAM_THRESHOLD_DONT_SERVE_DOCS,
+            ),
+            self.DONT_SERVE_DOCS: (
+                settings.RTD_SPAM_THRESHOLD_DONT_SERVE_DOCS,
+                settings.RTD_SPAM_THRESHOLD_DELETE_PROJECT,
+            ),
+            self.DELETE_PROJECT: (settings.RTD_SPAM_THRESHOLD_DELETE_PROJECT, None),
+        }
+        if self.value() not in ranges:
+            return queryset
+        minimum, maximum = ranges[self.value()]
+        queryset = queryset.filter(_spam_score__gte=minimum)
+        if maximum is not None:
+            queryset = queryset.filter(_spam_score__lt=maximum)
         return queryset
 
 

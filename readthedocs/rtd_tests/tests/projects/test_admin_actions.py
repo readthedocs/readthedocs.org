@@ -54,6 +54,36 @@ class ProjectAdminActionsTest(TestCase):
         self.assertFalse(self.project.users.filter(profile__banned=True).exists())
         self.assertEqual(self.project.users.filter(profile__banned=False).count(), 2)
 
+    def test_filter_owner_not_banned(self):
+        banned_owner = fixture.get(User)
+        banned_owner.profile.banned = True
+        banned_owner.profile.save()
+        banned_project = fixture.get(
+            Project,
+            main_language_project=None,
+            users=[banned_owner, fixture.get(User)],
+        )
+        resp = self.client.get(
+            urls.reverse("admin:projects_project_changelist"),
+            {"project_owner_banned": "false"},
+        )
+        assert list(resp.context["cl"].queryset) == [self.project]
+
+    def test_filter_owner_banned(self):
+        banned_owner = fixture.get(User)
+        banned_owner.profile.banned = True
+        banned_owner.profile.save()
+        banned_project = fixture.get(
+            Project,
+            main_language_project=None,
+            users=[banned_owner, fixture.get(User)],
+        )
+        resp = self.client.get(
+            urls.reverse("admin:projects_project_changelist"),
+            {"project_owner_banned": "true"},
+        )
+        assert list(resp.context["cl"].queryset) == [banned_project]
+
     def test_project_mark_as_not_spam(self):
         spam_project = fixture.get(Project, is_spam=True)
         action_data = {
