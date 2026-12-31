@@ -1,10 +1,11 @@
 import pytest
+from allauth.account.models import EmailAddress
 from django.contrib.auth.models import User
 from django_dynamic_fixture import get
 
 from readthedocs.builds.models import Version
 from readthedocs.organizations.models import Organization, Team, TeamMember
-from readthedocs.projects.models import Project
+from readthedocs.projects.models import EmailHook, Project
 
 
 @pytest.mark.django_db
@@ -74,3 +75,88 @@ class TestProjectOrganizationSignal:
         assert {team_two} == set(Team.objects.all())
         assert TeamMember.objects.all().count() == 1
         assert User.objects.all().count() == 2
+    def test_delete_user_deletes_email_hooks(self):
+        """When deleting a user, delete build email notifications for their verified emails."""
+        user = get(User, email="alice@example.com")
+        another_user = get(User, email="bob@example.com")
+        get(
+            EmailAddress,
+            user=user,
+            email="alice@example.com",
+            verified=True,
+            primary=True,
+        )
+        get(
+            EmailAddress,
+            user=user,
+            email="alice-alt@example.com",
+            verified=True,
+            primary=False,
+        )
+        get(
+            EmailAddress,
+            user=user,
+            email="unverified@example.com",
+            verified=False,
+            primary=False,
+        )
+
+        shared_project = get(Project, slug="shared", users=[user, another_user])
+        other_project = get(Project, slug="other", users=[another_user])
+
+        get(EmailHook, project=shared_project, email="alice@example.com")
+        get(EmailHook, project=other_project, email="Alice-Alt@Example.com")
+        kept_other_user = get(
+            EmailHook, project=shared_project, email="bob@example.com"
+        )
+        kept_unverified = get(
+            EmailHook, project=other_project, email="unverified@example.com"
+        )
+
+        user.delete()
+
+        assert set(EmailHook.objects.all()) == {kept_other_user, kept_unverified}
+
+    def test_delete_user_without_email_address_deletes_primary_email_hook(self):
+        """Users without EmailAddress rows still have hooks for user.email removed."""
+        user = get(User, email="legacy@example.com")
+        another_user = get(User, email="bob@example.com")
+        project = get(Project, slug="shared", users=[user, another_user])
+
+        get(EmailHook, project=project, email="legacy@example.com")
+        kept = get(EmailHook, project=project, email="bob@example.com")
+
+        user.delete()
+
+        assert set(EmailHook.objects.all()) == {kept}
+
+    def test_delete_user_unverified_primary_email_keeps_email_hook(self):
+        """An unverified primary email must not remove existing EmailHooks."""
+        user = get(User, email="unverified@example.com")
+        get(
+            EmailAddress,
+            user=user,
+            email="unverified@example.com",
+            verified=False,
+            primary=True,
+        )
+        another_user = get(User, email="owner@example.com")
+        project = get(Project, slug="other", users=[another_user])
+
+        kept = get(EmailHook, project=project, email="unverified@example.com")
+
+        user.delete()
+
+        assert set(EmailHook.objects.all()) == {kept}
+
+    def test_delete_user_empty_email_keeps_email_hooks(self):
+        """A user with an empty email does not remove any EmailHooks."""
+        user = get(User, email="")
+        another_user = get(User, email="bob@example.com")
+        project = get(Project, slug="other", users=[another_user])
+
+        kept = get(EmailHook, project=project, email="bob@example.com")
+
+        user.delete()
+
+        assert set(EmailHook.objects.all()) == {kept}
