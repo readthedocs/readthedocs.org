@@ -43,6 +43,10 @@ addons configuration, adding and removing translations, and cancelling a build.
   readthedocs-corporate, and adding links would need a companion change there.
 - GitHub App integrations are listed but can't be deleted or synced (403), the dashboard returns 404.
 - Automation rule priority is read-only, the `move` action changes it, as in the dashboard.
+- Environment variables can be updated with PATCH, which the dashboard can't do.
+  A client that deletes and creates again loses the variable when the create fails, and the value can't be read back.
+- `git_checkout_command` is refused on direct upload projects, as the dashboard form drops it.
+  The other build settings the form drops are still accepted there, as on main.
 
 ## Known gaps
 

@@ -1671,6 +1671,28 @@ Environment variable create
 
        - The `public` field is optional. If set to `true`, the environment variable will be exposed in PR builds. Defaults to `false`.
 
+Environment variable update
++++++++++++++++++++++++++++
+
+.. http:patch:: /api/v3/projects/(str:project_slug)/environmentvariables/(int:environmentvariable_id)/
+
+    Change the value of an environment variable, or whether it's available to pull request builds.
+    The value is replaced in one request, so the variable is never missing in between.
+
+    **Example request**:
+
+    .. tabs::
+
+        .. code-tab:: bash
+
+            $ curl \
+              -X PATCH \
+              -H "Authorization: Token <token>" https://app.readthedocs.org/api/v3/projects/pip/environmentvariables/1/ \
+              -H "Content-Type: application/json" \
+              -d '{"value": "new value"}'
+
+    :statuscode 204: Updated successfully
+
 Environment variable delete
 +++++++++++++++++++++++++++
 

@@ -826,6 +826,13 @@ class ProjectUpdateSerializerBase(TaggitSerializer, serializers.ModelSerializer)
             self.fields.pop("privacy_level")
             self.fields.pop("external_builds_privacy_level")
 
+    def validate_git_checkout_command(self, value):
+        if value and self.instance.is_direct_upload:
+            raise serializers.ValidationError(
+                _("Direct upload projects aren't built, they don't have a checkout command.")
+            )
+        return value
+
 
 class ProjectUpdateSerializer(SettingsOverrideObject):
     _default_class = ProjectUpdateSerializerBase
@@ -1273,11 +1280,12 @@ class EnvironmentVariableSerializer(serializers.ModelSerializer):
         return super().create(validated_data)
 
     def update(self, instance, validated_data):
-        validate_environment_variable_size(
-            project=instance.project,
-            new_env_value=validated_data["value"],
-            error_class=serializers.ValidationError,
-        )
+        if "value" in validated_data:
+            validate_environment_variable_size(
+                project=instance.project,
+                new_env_value=validated_data["value"],
+                error_class=serializers.ValidationError,
+            )
         return super().update(instance, validated_data)
 
 

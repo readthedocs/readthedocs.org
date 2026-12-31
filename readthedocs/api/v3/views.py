@@ -665,6 +665,8 @@ class EnvironmentVariablesViewSet(
     NestedViewSetMixin,
     ProjectQuerySetMixin,
     FlexFieldsMixin,
+    UpdateMixin,
+    UpdateModelMixin,
     CreateModelMixin,
     DestroyModelMixin,
     ReadOnlyModelViewSet,
