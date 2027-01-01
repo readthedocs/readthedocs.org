@@ -3,6 +3,7 @@ from unittest import mock
 
 from django.conf import settings
 from django.contrib.auth.models import User
+from django.db import connection
 from django.test import TestCase, override_settings
 from django.urls import reverse
 from django_dynamic_fixture import get
@@ -95,6 +96,36 @@ class ProfileViewsTest(TestCase):
         self.assertFalse(
             User.objects.filter(username=self.user.username).exists(),
         )
+
+    def test_delete_account_with_orphaned_bookmarks(self):
+        # Regression test: rows in the legacy bookmarks_bookmark table (no model
+        # in this repo) reference the user and used to block the delete.
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "CREATE TABLE bookmarks_bookmark "
+                "(id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES auth_user(id))"
+            )
+            cursor.execute(
+                "INSERT INTO bookmarks_bookmark (user_id) VALUES (%s)",
+                [self.user.pk],
+            )
+            cursor.execute(
+                "INSERT INTO bookmarks_bookmark (user_id) VALUES (%s)",
+                [self.user.pk],
+            )
+
+        resp = self.client.post(
+            reverse("delete_account"),
+            data={
+                "username": self.user.username,
+            },
+        )
+        assert resp.status_code == 302
+        assert not User.objects.filter(username=self.user.username).exists()
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT count(*) FROM bookmarks_bookmark")
+            (count,) = cursor.fetchone()
+        assert count == 0
 
     def test_delete_account_banned_profile(self):
         self.user.profile.banned = True
