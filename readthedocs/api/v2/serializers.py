@@ -2,6 +2,7 @@
 
 from allauth.socialaccount.models import SocialAccount
 from django.core.exceptions import ObjectDoesNotExist
+from django.db import transaction
 from django.utils.translation import gettext as _
 from generic_relations.relations import GenericRelatedField
 from rest_framework import serializers
@@ -177,6 +178,38 @@ class VersionAdminSerializer(VersionSerializer):
     base_commit = serializers.SerializerMethodField()
     build_data = serializers.JSONField(required=False, write_only=True, allow_null=True)
 
+    build = serializers.PrimaryKeyRelatedField(
+        queryset=Build.objects.all(), required=False, write_only=True
+    )
+
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        build = attrs.get("build")
+        if build and (
+            not self.instance
+            or build.version_id != self.instance.pk
+            or build.project_id != self.instance.project_id
+            or (build.finished and not build.success)
+            or not attrs.get("built")
+        ):
+            raise serializers.ValidationError({"build": _("Invalid build for this version.")})
+        return attrs
+
+    @transaction.atomic
+    def update(self, instance, validated_data):
+        build = validated_data.get("build")
+        if validated_data.get("built") is True:
+            # Older runners publish without a build ID. Never leave a stale link.
+            validated_data["build"] = build
+            if build:
+                build.artifact_formats = ["html"] + [
+                    fmt for fmt in ("pdf", "epub", "htmlzip") if validated_data.get(f"has_{fmt}")
+                ]
+                build.save(update_fields=["artifact_formats"])
+        elif validated_data.get("built") is False:
+            validated_data["build"] = None
+        return super().update(instance, validated_data)
+
     def get_base_commit(self, obj):
         """Commit of the base version's latest build, so pull request builds can report if they contain it."""
         if not obj.is_external:
@@ -197,6 +230,7 @@ class VersionAdminSerializer(VersionSerializer):
 
     class Meta(VersionSerializer.Meta):
         fields = VersionSerializer.Meta.fields + [
+            "build",
             "base_commit",
             "build_data",
             "canonical_url",
@@ -305,6 +339,8 @@ class BuildAdminSerializer(BuildSerializer):
         # `healthcheck` is excluded to avoid updating it to `None` again during building.
         # See https://github.com/readthedocs/readthedocs.org/issues/12474
         exclude = ("healthcheck",)
+        # The runner can send a snapshot from before the version was published.
+        read_only_fields = ("artifact_formats",)
 
     def validate_state(self, value):
         """Only allow the state to move forward."""

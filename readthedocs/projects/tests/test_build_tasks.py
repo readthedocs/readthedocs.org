@@ -13,6 +13,8 @@ from django.conf import settings
 from django.test.utils import override_settings
 
 from readthedocs.allauth.providers.githubapp.provider import GitHubAppProvider
+from readthedocs.api.v2.serializers import BuildAdminReadOnlySerializer
+from readthedocs.api.v2.serializers import BuildAdminSerializer
 from readthedocs.api.v2.serializers import VersionAdminSerializer
 from readthedocs.builds.constants import (
     BRANCH,
@@ -167,6 +169,54 @@ class TestCustomConfigFile(BuildEnvironmentBase):
 
 
 class TestBuildTask(BuildEnvironmentBase):
+    def test_published_build(self):
+        build = fixture.get(Build, project=self.project, version=self.version, success=True)
+        snapshot = BuildAdminReadOnlySerializer(build).data
+        assert snapshot["artifact_formats"] is None
+        serializer = VersionAdminSerializer(
+            self.version,
+            data={"built": True, "build": build.pk, "has_pdf": True},
+            partial=True,
+        )
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        self.version.refresh_from_db()
+        assert self.version.build == build
+        assert self.version.build.artifact_formats == ["html", "pdf"]
+
+        # The runner reports its final state using the snapshot it took before publishing.
+        build.refresh_from_db()
+        final = BuildAdminSerializer(
+            build,
+            data={"state": BUILD_STATE_FINISHED, "artifact_formats": snapshot["artifact_formats"]},
+            partial=True,
+        )
+        final.is_valid(raise_exception=True)
+        final.save()
+        build.refresh_from_db()
+        assert build.state == BUILD_STATE_FINISHED
+        assert build.artifact_formats == ["html", "pdf"]
+
+        # A runner that doesn't send a build ID must clear the old reference.
+        serializer = VersionAdminSerializer(self.version, data={"built": True}, partial=True)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        self.version.refresh_from_db()
+        assert self.version.build is None
+
+    def test_reject_invalid_build(self):
+        other = fixture.get(Build, project=self.project, version=None)
+        failed = fixture.get(
+            Build, project=self.project, version=self.version, state=BUILD_STATE_FINISHED, success=False
+        )
+        for build in (other, failed):
+            serializer = VersionAdminSerializer(
+                self.version, data={"built": True, "build": build.pk}, partial=True
+            )
+            assert not serializer.is_valid()
+            assert "build" in serializer.errors
+
+
     @pytest.mark.parametrize(
         "formats,builders",
         (
@@ -416,6 +466,7 @@ class TestBuildTask(BuildEnvironmentBase):
             "addons": False,
             "build_data": None,
             "built": True,
+            "build": self.build.pk,
             "documentation_type": "mkdocs",
             "has_pdf": True,
             "has_epub": True,
@@ -802,6 +853,7 @@ class TestBuildTask(BuildEnvironmentBase):
             "addons": False,
             "build_data": None,
             "built": True,
+            "build": self.build.pk,
             "documentation_type": "sphinx",
             "has_pdf": True,
             "has_epub": True,
