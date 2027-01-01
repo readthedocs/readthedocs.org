@@ -104,18 +104,9 @@ class TestBuildCommandsPrivacy:
     @pytest.mark.parametrize(
         "user_type", ["anonymous", "other_user", "member", "superuser"]
     )
-    def test_command_list_matches_build_list(self, user_type):
+    def test_listings_are_disabled(self, user_type):
         user = self._users()[user_type]
         client = self._client(user)
 
-        # The listing endpoints are enabled when ALLOW_PRIVATE_REPOS is True.
-        build_response = client.get("/api/v2/build/", {"limit": 100})
-        command_response = client.get("/api/v2/command/", {"limit": 100})
-        assert build_response.status_code == 200
-        assert command_response.status_code == 200
-
-        visible_builds = {build["id"] for build in build_response.data["results"]}
-        builds_from_commands = {
-            command["build"] for command in command_response.data["results"]
-        }
-        assert builds_from_commands == visible_builds
+        assert client.get("/api/v2/build/", {"limit": 100}).status_code == 410
+        assert client.get("/api/v2/command/", {"limit": 100}).status_code == 410

@@ -327,6 +327,35 @@ class TestsBaseManifestSnapshot(TestCase):
         snapshot_base_manifest(self.pr_version, self.base_version)
         storage_open.assert_not_called()
 
+    @mock.patch.object(BuildMediaFileSystemStorageTest, "exists", return_value=True)
+    @mock.patch.object(BuildMediaFileSystemStorageTest, "open")
+    def test_snapshot_is_refreshed_when_the_pr_contains_the_base_manifest_commit(
+        self, storage_open, storage_exists
+    ):
+        self.base_build.commit = "base123"
+        self.base_build.save()
+        storage_open.side_effect = [
+            _mock_manifest(self.base_build.id, {"index.html": "fresh-hash"})(),
+            mock.MagicMock(),
+        ]
+        snapshot_base_manifest(self.pr_version, self.base_version, base_commit="base123")
+        # Two calls: read the live base manifest, then write the snapshot.
+        assert storage_open.call_count == 2
+
+    @mock.patch.object(BuildMediaFileSystemStorageTest, "exists", return_value=True)
+    @mock.patch.object(BuildMediaFileSystemStorageTest, "open")
+    def test_snapshot_is_kept_when_the_base_was_built_again(self, storage_open, storage_exists):
+        """The base manifest is newer than the commit the PR was checked against."""
+        self.base_build.commit = "newer456"
+        self.base_build.save()
+        storage_open.side_effect = [
+            _mock_manifest(self.base_build.id, {"index.html": "fresh-hash"})(),
+            mock.MagicMock(),
+        ]
+        snapshot_base_manifest(self.pr_version, self.base_version, base_commit="base123")
+        # Only the read of the live base manifest, no write.
+        assert storage_open.call_count == 1
+
 
 class TestsGetBaseVersion(TestCase):
     def setUp(self):

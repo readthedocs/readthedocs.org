@@ -33,9 +33,12 @@ Diátaxis Methodology
 --------------------
 
 The documentation you're reading is written using the Diátaxis framework.
-It has four major parts as summarized by this image:
+It has four major parts:
 
-.. image:: https://diataxis.fr/_images/diataxis.png
+* **Tutorials** teach a new user through a guided lesson.
+* **How-to guides** list the steps to complete a specific task.
+* **Reference** describes how things work, in full detail.
+* **Explanation** gives background and context for a topic.
 
 We recommend that you read more about it in the `official Diátaxis documentation <https://diataxis.fr/>`_.
 

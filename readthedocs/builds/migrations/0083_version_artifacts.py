@@ -7,7 +7,7 @@ from django_safemigrate import Safe
 class Migration(migrations.Migration):
     safe = Safe.before_deploy()
     dependencies = [
-        ("builds", "0080_version_ordering_ascending"),
+        ("builds", "0082_remove_redundant_indexes"),
     ]
 
     operations = [

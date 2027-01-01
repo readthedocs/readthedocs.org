@@ -198,7 +198,6 @@ messages = [
         email_action_label=_("Reconnect your Bitbucket account"),
         email_action_url='{% url "socialaccount_connections" %}',
     ),
-    # Copied from https://github.com/readthedocs/readthedocs.org/pull/13579
     Message(
         id=MESSAGE_OAUTH_GITHUB_APP_REPOSITORY_ACCESS_LOST,
         header=_("Repository access lost"),

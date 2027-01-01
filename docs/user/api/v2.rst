@@ -256,7 +256,8 @@ Build list
     :>json string next: URI for next set of Builds.
     :>json string previous: URI for previous set of Builds.
     :>json integer count: Total number of Builds.
-    :>json array results: Array of ``Build`` objects.
+    :>json array results: Array of ``Build`` objects, without their ``commands``.
+        Use the build detail endpoint to get the commands of a build.
 
     :query string project__slug: Narrow to builds for a specific ``Project``
     :query string commit: Narrow to builds for a specific ``commit``

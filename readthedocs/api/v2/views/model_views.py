@@ -53,6 +53,7 @@ from readthedocs.projects.models import Project
 from ..serializers import BuildAdminReadOnlySerializer
 from ..serializers import BuildAdminSerializer
 from ..serializers import BuildCommandSerializer
+from ..serializers import BuildListSerializer
 from ..serializers import BuildSerializer
 from ..serializers import DomainSerializer
 from ..serializers import NotificationSerializer
@@ -110,10 +111,6 @@ class DisableListEndpoint:
     """
 
     def list(self, *args, **kwargs):
-        # Using private repos will list resources the user has access to.
-        if settings.ALLOW_PRIVATE_REPOS:
-            return super().list(*args, **kwargs)
-
         disabled = True
 
         # DRF strips whitespaces from query params, and if the final string is empty
@@ -178,7 +175,7 @@ class UserSelectViewSet(viewsets.ReadOnlyModelViewSet):
         If an API key is present, we filter by the project associated with the key.
         Otherwise, we filter using our API manager method.
 
-        With this we check if the user/api key is authorized to acccess the object.
+        With this we check if the user/api key is authorized to access the object.
         """
         api_key = getattr(self.request, "build_api_key", None)
         if api_key:
@@ -285,7 +282,7 @@ class BuildViewSet(DisableListEndpoint, UpdateModelMixin, UserSelectViewSet):
         """
         Return the proper serializer for UI and Admin.
 
-        This ViewSet has a sligtly different pattern since we want to
+        This ViewSet has a slightly different pattern since we want to
         pre-process the `command` field before returning it to the user, and we
         also want to have a specific serializer for admins.
         """
@@ -295,6 +292,8 @@ class BuildViewSet(DisableListEndpoint, UpdateModelMixin, UserSelectViewSet):
             if self.action not in ["list", "retrieve"]:
                 return BuildAdminSerializer  # Staff write-only
             return BuildAdminReadOnlySerializer  # Staff read-only
+        if self.action == "list":
+            return BuildListSerializer
         return BuildSerializer  # Non-staff
 
     @decorators.action(

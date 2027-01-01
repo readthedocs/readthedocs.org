@@ -50,10 +50,14 @@ class BuildAdmin(admin.ModelAdmin):
         "date",
         "builder",
         "length",
+        "commit",
+        "base_commit",
         "readthedocs_yaml_path",
         "pretty_config",
     )
     readonly_fields = (
+        "commit",
+        "base_commit",
         "date",  # required to be read-only because it's a @property
         "pretty_config",  # required to be read-only because it's a @property
         "builder",

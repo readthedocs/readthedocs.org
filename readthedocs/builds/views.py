@@ -59,6 +59,19 @@ class BuildList(
 ):
     filterset_class = BuildListFilter
 
+    # Crawlers page through the whole build history of public projects,
+    # and deep pages are expensive to query.
+    max_builds_anonymous = 500
+
+    def get_queryset(self):
+        queryset = super().get_queryset()
+        if not self.request.user.is_authenticated:
+            # Limit the builds before checking their privacy level,
+            # otherwise all the builds from the project are read.
+            recent_builds = self.project.builds.order_by("-date").values("pk")
+            queryset = queryset.filter(pk__in=recent_builds[: self.max_builds_anonymous])
+        return queryset
+
     def _get_versions(self, project):
         project.versions(manager=INTERNAL).public(
             user=self.request.user,
@@ -91,6 +104,13 @@ class BuildList(
         )
         builds = self.get_filtered_queryset()
         context["build_qs"] = builds
+
+        if not self.request.user.is_authenticated:
+            # True if the project has more than ``max_builds_anonymous`` builds.
+            # Reads at most that many index entries, unlike ``count()``.
+            older_builds = self.project.builds.all()[self.max_builds_anonymous :]
+            if older_builds.exists():
+                context["max_builds"] = self.max_builds_anonymous
 
         return context
 

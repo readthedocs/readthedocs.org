@@ -90,6 +90,8 @@ class Version(TimeStampedModel):
         verbose_name=_("Project"),
         related_name="versions",
         on_delete=models.CASCADE,
+        # Covered by the unique index on (project, slug).
+        db_index=False,
     )
     type = models.CharField(
         _("Type"),
@@ -556,7 +558,7 @@ class Version(TimeStampedModel):
             # This usually happens when we haven't pulled the ``default_branch`` for LATEST.
             return "Unknown yet"
 
-        if re.match(r"^[0-9a-f]{40}$", self.identifier, re.I):
+        if re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", self.identifier, re.I):
             return self.identifier[:8]
         return self.identifier
 
@@ -706,6 +708,7 @@ class APIVersion(Version):
         self.project = APIProject(**kwargs.pop("project", {}))
         self.canonical_url = kwargs.pop("canonical_url", None)
         self.git_identifier = kwargs.pop("git_identifier", None)
+        self.base_commit = kwargs.pop("base_commit", None)
         # These fields only exist on the API return, not on the model, so we'll
         # remove them to avoid throwing exceptions due to unexpected fields
         for key in ["resource_uri", "absolute_url", "downloads"]:
@@ -771,6 +774,8 @@ class Build(models.Model):
         verbose_name=_("Project"),
         related_name="builds",
         on_delete=models.CASCADE,
+        # Covered by the index on (project, date).
+        db_index=False,
     )
     version = models.ForeignKey(
         Version,
@@ -778,6 +783,8 @@ class Build(models.Model):
         null=True,
         related_name="builds",
         on_delete=models.SET_NULL,
+        # Covered by the index on (version, date).
+        db_index=False,
     )
     type = models.CharField(
         _("Type"),
@@ -824,6 +831,13 @@ class Build(models.Model):
     # This is also used after the version is deleted.
     commit = models.CharField(
         _("Commit"),
+        max_length=255,
+        null=True,
+        blank=True,
+    )
+    # Set on pull request builds that contain the base version's latest built commit.
+    base_commit = models.CharField(
+        _("Base commit"),
         max_length=255,
         null=True,
         blank=True,
@@ -922,7 +936,6 @@ class Build(models.Model):
             # Useful for `/_/addons/` API endpoint.
             # Query: ``version.builds.filter(success=True, state=BUILD_STATE_FINISHED)``
             models.Index(fields=["version", "state", "date", "success"]),
-            models.Index(fields=["version", "state", "type"]),
         ]
 
     def __init__(self, *args, **kwargs):
@@ -1214,6 +1227,8 @@ class Build(models.Model):
         self.success = True
         self.builder = ""
         self.cold_storage = False
+        # A previous attempt's answer doesn't hold for this one.
+        self.base_commit = None
         self.commands.all().delete()
         self.notifications.all().delete()
         self.save()
